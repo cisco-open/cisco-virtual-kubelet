@@ -142,7 +142,17 @@ def evaluate_runs(
             "waiting", None, "main CI is still active for the frozen commit"
         )
     if successful:
-        return Readiness("ready", successful[0], "one successful main CI run qualifies")
+        success = successful[0]
+        # Canonical UTC timestamps sort chronologically. Equal-second outcomes
+        # cannot establish that the successful run superseded a failure.
+        if any(
+            run["conclusion"] != "success" and run["updated_at"] >= success["updated_at"]
+            for run in runs
+        ):
+            return Readiness(
+                "failed", None, "a main CI run failed or was inconclusive at or after the success"
+            )
+        return Readiness("ready", success, "one successful main CI run qualifies")
     if runs:
         return Readiness(
             "failed", None, "main CI finished without success for the frozen commit"
@@ -178,7 +188,7 @@ def github_api(path: str) -> Any:
 def load_runs(
     repository: str, commit: str, *, api_call: Callable[[str], Any] = github_api
 ) -> list[dict[str, Any]]:
-    """Bound search results and refetch each exact attempt before trusting it."""
+    """Bound search results and verify that each listed attempt is still current."""
     validate_identity(repository, commit)
     query = urllib.parse.urlencode(
         {"branch": "main", "event": "push", "head_sha": commit, "per_page": 100}
@@ -225,7 +235,9 @@ def load_runs(
         if run_id in seen:
             raise ReleaseCIError("duplicate workflow search result")
         seen.add(run_id)
-        run = api_call(f"/repos/{repository}/actions/runs/{run_id}/attempts/{attempt}")
+        # A historical attempt endpoint keeps returning the old success even
+        # after a rerun starts. Check the run's current attempt against the list.
+        run = api_call(f"/repos/{repository}/actions/runs/{run_id}")
         if (
             not isinstance(run, dict)
             or type(run.get("id")) is not int

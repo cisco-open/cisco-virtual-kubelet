@@ -65,7 +65,7 @@ class FakeAPI:
                 ],
             }
         for run in self.current:
-            if path.endswith(f'/runs/{run["id"]}/attempts/{run["run_attempt"]}'):
+            if path.endswith(f'/runs/{run["id"]}'):
                 return run
         raise AssertionError(path)
 
@@ -84,7 +84,10 @@ class EvaluateTests(unittest.TestCase):
 
     def test_old_failure_can_coexist_with_unique_success(self):
         self.assertEqual(
-            self.evaluate([make_run(id=1, conclusion="failure"), make_run()]).state,
+            self.evaluate([
+                make_run(id=1, conclusion="failure", updated_at="2026-10-30T11:58:00Z"),
+                make_run(),
+            ]).state,
             "ready",
         )
 
@@ -160,14 +163,14 @@ class EvaluateTests(unittest.TestCase):
 
 
 class LoadTests(unittest.TestCase):
-    def test_query_uses_exact_commit_and_refetches_attempt_without_success_filter(self):
+    def test_query_uses_exact_commit_and_refetches_current_run_without_success_filter(self):
         api = FakeAPI([[make_run(run_attempt=2)]])
         self.assertEqual(
             guard.load_runs(REPOSITORY, COMMIT, api_call=api)[0]["run_attempt"], 2
         )
         self.assertIn(f"branch=main&event=push&head_sha={COMMIT}", api.calls[0])
         self.assertNotIn("status=", api.calls[0])
-        self.assertTrue(api.calls[1].endswith("/runs/123/attempts/2"))
+        self.assertTrue(api.calls[1].endswith("/runs/123"))
 
     def test_pagination_refetches_every_candidate(self):
         runs = [make_run(id=n, conclusion="failure") for n in range(1, 102)]
@@ -214,7 +217,9 @@ class LoadTests(unittest.TestCase):
                 }
             run_id = int(path.split("/runs/")[1].split("/")[0])
             return make_run(
-                id=run_id, conclusion="success" if run_id == 1 else "failure"
+                id=run_id,
+                conclusion="success" if run_id == 1 else "failure",
+                updated_at="2026-10-30T12:00:00Z" if run_id == 1 else "2026-10-30T11:59:00Z",
             )
 
         runs = guard.load_runs(REPOSITORY, COMMIT, api_call=api)
@@ -276,7 +281,7 @@ class LoadTests(unittest.TestCase):
         def api(path):
             if "/workflows/" in path:
                 return {"total_count": 2, "workflow_runs": [make_run(), make_run(id=2)]}
-            if path.endswith("/runs/123/attempts/1"):
+            if path.endswith("/runs/123"):
                 return make_run()
             raise guard.ReleaseCIError("read failed")
 

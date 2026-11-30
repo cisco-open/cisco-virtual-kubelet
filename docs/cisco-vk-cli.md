@@ -13,7 +13,7 @@ Cisco Virtual Kubelet exposes two command-line surfaces:
 This reference targets `v2026.12.0`. The signed-archive example below pins that
 version; use it only after its assets appear on the
 [Releases page](https://github.com/cisco-open/cisco-virtual-kubelet/releases).
-Otherwise select the published October `v2026.10.0` baseline and its matching
+Until then, select the published November `v2026.11.1` baseline and its matching
 reference. November controller adapters and public-CA projection need the
 matching binary, CRDs and chart. Check `cisco-vk <command> --help` for the
 installed version.
@@ -57,7 +57,7 @@ signed checksum authority, and installs the plugin:
 set -euo pipefail
 
 # Set this to an asset-bearing release shown on the Releases page.
-# November target: use only after its signed assets are published.
+# Use the December version after its signed assets are published.
 VERSION=v2026.12.0
 OS="$(uname -s | tr '[:upper:]' '[:lower:]')"
 case "$OS" in

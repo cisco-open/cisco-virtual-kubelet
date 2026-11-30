@@ -155,7 +155,7 @@ jobs:
           ' "$summaries" > /dev/null
           : > "$candidates"
           while IFS=$'\t' read -r run_id attempt; do
-            gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${run_id}/attempts/${attempt}" \
+            gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${run_id}" \
               | jq -ce --argjson id "$run_id" --argjson attempt "$attempt" '
                   if .id == $id and .run_attempt == $attempt then .
                   else error("main CI run/attempt changed during lookup") end
@@ -177,9 +177,12 @@ jobs:
                   "action_required", "neutral", "skipped", "stale", "startup_failure"))
                 and (.updated_at | utc_timestamp)
                 and (.updated_at | fromdateiso8601) <= $cutoff)
-              and ([.[] | select(.conclusion == "success")] | length) == 1
+              and ([.[] | select(.conclusion == "success")] as $success
+                | ($success | length) == 1
+                and all(.[] | select(.conclusion != "success");
+                        .updated_at < $success[0].updated_at))
           ' "$candidates" > /dev/null || {
-            echo "::error::Exactly one successful smoke push on main for the frozen commit must finish before tagging; run wait_for_release_ci.py before creating a new tag."
+            echo "::error::A unique successful smoke push on main must follow all other outcomes for the frozen commit and finish before tagging; run wait_for_release_ci.py before creating a new tag."
             exit 1
           }
 

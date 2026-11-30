@@ -1050,14 +1050,14 @@ class ReleasePreflightShellTests(unittest.TestCase):
         ]
         if pages is None:
             pages = [{"total_count": len(summaries), "workflow_runs": summaries}]
-        attempts = {
-            f'{run.get("id")}:{run.get("run_attempt")}': run
+        current_runs = {
+            str(run.get("id")): run
             for run in runs if isinstance(run, dict)
         }
         if refetch is not None:
-            attempts.update(refetch)
+            current_runs.update(refetch)
         fixture = {
-            "origin": origin, "pages": pages, "attempts": attempts,
+            "origin": origin, "pages": pages, "current_runs": current_runs,
             "repository": CI_REPOSITORY, "commit": CI_COMMIT,
             "fail_stage": fail_stage,
         }
@@ -1093,7 +1093,15 @@ class ReleasePreflightShellTests(unittest.TestCase):
         cases = [
             ("unique success", [make_ci_run()], True),
             ("completion at cutoff", [make_ci_run(updated_at="2026-10-30T12:00:00Z")], True),
-            ("old failure plus success", [make_ci_run(id=1, conclusion="failure"), make_ci_run()], True),
+            ("old failure plus success", [make_ci_run(
+                id=1, conclusion="failure", updated_at="2026-10-30T11:58:00Z"
+            ), make_ci_run()], True),
+            ("new failure after success", [make_ci_run(
+                id=2, conclusion="failure", updated_at="2026-10-30T11:59:01Z"
+            ), make_ci_run()], False),
+            ("ambiguous same-second failure", [make_ci_run(), make_ci_run(
+                id=2, conclusion="failure"
+            )], False),
             ("dynamic name and path suffix", [make_ci_run(
                 name="renamed display title", path=".github/workflows/smoke.yml@refs/heads/main"
             )], True),
@@ -1181,7 +1189,7 @@ class ReleasePreflightShellTests(unittest.TestCase):
     def test_shell_rejects_refetch_mismatch_or_api_failure(self) -> None:
         for replacement in [make_ci_run(id=999), make_ci_run(run_attempt=2), None]:
             with self.subTest(replacement=replacement):
-                result, _ = self.run_guard([make_ci_run()], refetch={"123:1": replacement})
+                result, _ = self.run_guard([make_ci_run()], refetch={"123": replacement})
                 self.assertNotEqual(result.returncode, 0)
         for stage in ("origin", "search", "refetch"):
             with self.subTest(failed_api=stage):
@@ -1221,9 +1229,9 @@ else:
     stage = "refetch"
     prefix = f"repos/{repo}/actions/runs/"
     assert path.startswith(prefix), "unexpected metadata API endpoint"
-    run_id, separator, attempt = path.removeprefix(prefix).split("/")
-    assert separator == "attempts"
-    response = lambda: fixture["attempts"][f"{run_id}:{attempt}"]
+    run_id = path.removeprefix(prefix)
+    assert run_id.isdecimal(), "refetch must check the current run attempt"
+    response = lambda: fixture["current_runs"][run_id]
 with pathlib.Path(os.environ["FAKE_GH_CALLS"]).open("a") as output:
     output.write(json.dumps({"stage": stage, "path": path}) + "\n")
 if fixture["fail_stage"] == stage:
