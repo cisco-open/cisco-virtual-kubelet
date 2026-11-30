@@ -1,6 +1,6 @@
 module github.com/cisco/virtual-kubelet-cisco
 
-go 1.26.10
+go 1.26.11
 
 require (
 	github.com/go-logr/logr v1.4.4
@@ -31,7 +31,7 @@ require (
 	go.opentelemetry.io/otel/log v1.47.0
 	go.opentelemetry.io/otel/metric v1.47.0
 	go.opentelemetry.io/otel/sdk v1.47.0
-	go.opentelemetry.io/otel/sdk/log v0.21.0
+	go.opentelemetry.io/otel/sdk/log v1.47.0
 	go.opentelemetry.io/otel/sdk/metric v1.47.0
 	go.opentelemetry.io/otel/trace v1.47.0
 	go.opentelemetry.io/proto/otlp v1.11.0
