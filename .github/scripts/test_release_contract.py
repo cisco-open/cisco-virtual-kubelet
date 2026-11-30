@@ -136,7 +136,11 @@ class ReleaseContractTests(unittest.TestCase):
         self.assertGreaterEqual(release.count(".target_commitish == $commit"), 3)
         self.assertNotIn("ubuntu-latest", release)
         self.assertNotIn("1.25", dockerfile + lint_dockerfile + release)
-        for module in ("go.mod", "tools/terraform-provider-iosxeconfig/go.mod"):
+        for module in (
+            "go.mod",
+            "examples/ap-metrics/go.mod",
+            "tools/terraform-provider-iosxeconfig/go.mod",
+        ):
             with self.subTest(module=module):
                 self.assertRegex((ROOT / module).read_text(), r"(?m)^go 1\.26\.11$")
         for workflow in ("smoke.yml", "release.yml", "krew-index.yml", "lab-ci-static.yaml"):
@@ -306,7 +310,7 @@ class ReleaseContractTests(unittest.TestCase):
         self.assertIn("docs/releases/v2026.12.0-readiness.md", runbook)
         self.assertIn("2026.12.1", runbook)  # immutable-tag recovery version
         # Helm does not update CRDs; keep the complete reviewed-directory procedure
-        # for older installations even though December has no new schemas.
+        # to install the December CiscoDevice AP driver enum before using it.
         self.assertRegex(
             runbook,
             r"kubectl apply[^\n]*\\\n\s+-f cisco-virtual-kubelet/crds/",
@@ -398,7 +402,8 @@ class ReleaseContractTests(unittest.TestCase):
         ))
         required = {
             "index.md", "guides.md", "operator-guide.md", "reference/index.md",
-            "status.md", "releases/index.md", "releases/v2026.12.0.md",
+            "status.md", "configuration-ap.md", "releases/2026-12-ap-readiness.md",
+            "releases/index.md", "releases/v2026.12.0.md",
             "releases/v2026.12.0-readiness.md", "releases/v2026.11.1.md",
             "releases/v2026.11.1-readiness.md", "releases/v2026.11.0.md",
             "releases/v2026.11.0-readiness.md", "releases/v2026.10.0.md",
@@ -478,7 +483,7 @@ class ReleaseContractTests(unittest.TestCase):
         self.assertNotIn("govulncheck@latest", combined)
         self.assertEqual(
             combined.count("go run golang.org/x/vuln/cmd/govulncheck@v1.7.0 ./..."),
-            2,
+            3,
         )
         self.assertIn(
             '"$RUNNER_TEMP/krew-release-bot/krew-release-bot" action',

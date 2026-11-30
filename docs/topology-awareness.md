@@ -56,7 +56,9 @@ upgrade leaves, for enrolled devices.
 These pages target the unpublished `v2026.12.0` December candidate. October
 `v2026.10.0` introduced the foundation; November `v2026.11.1` introduced the
 staged activation, recovery and network-evidence extensions described here.
-December retains that scope and qualification, with no CRD changes. Upgrade the matching CRDs, admission policies,
+December retains that topology scope and qualification. The new `AP` driver
+value is for [standalone/compatibility AP app hosting](configuration-ap.md).
+AP managed topology and software campaigns are unqualified. Upgrade the matching CRDs, admission policies,
 chart, manager and workers together. Check [release records](releases/index.md)
 for publication status and [feature status](status.md) for qualification limits.
 

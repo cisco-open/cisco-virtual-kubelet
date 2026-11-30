@@ -18,9 +18,9 @@ using familiar Kubernetes workflows. Start with device setup and app hosting.
 [Releases page](https://github.com/cisco-open/cisco-virtual-kubelet/releases)
 determines publication status and artifact availability. Match your installed
 version to the [feature availability](status.md) and upgrade guidance. Use
-published November `v2026.11.1` until December is available. December preserves
-November's feature maturity and CRDs while updating security dependencies and
-CI/release reliability; see the [candidate notes](releases/v2026.12.0.md).
+published November `v2026.11.1` until December is available. December proposes opt-in Alpha
+[Catalyst AP app hosting](configuration-ap.md), security updates and CI reliability
+fixes. See the [candidate notes](releases/v2026.12.0.md).
 { .cvk-version-note }
 
 </div>
@@ -106,7 +106,7 @@ context.
 ### Feature maturity
 
 IOS-XE App-Hosting is Stable; NX-OS, configuration and telemetry are Beta.
-Controller adapters and `IOSXESoftwareRollout` campaigns are Alpha. Managed topology
+AP app hosting, controller adapters and `IOSXESoftwareRollout` campaigns are Alpha. Managed topology
 requires Kubernetes 1.35+ and separates app-hosting and network-management
 ServiceAccounts. Write-class gNOI requires explicit opt-in. PDB-aware drain is
 **disabled by default**, with no zero-downtime guarantee.

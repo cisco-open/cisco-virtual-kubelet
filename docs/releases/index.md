@@ -8,9 +8,11 @@ documentation.
 
 ## December 2026 candidate
 
-[December candidate notes](v2026.12.0.md) describe the security updates and
-CI/release reliability changes relative to published November `v2026.11.1`.
-The candidate preserves November's feature maturity, runtime gates and CRDs.
+[December candidate notes](v2026.12.0.md) cover opt-in Alpha
+[Catalyst AP app hosting](../configuration-ap.md), security updates and CI
+reliability changes relative to published November `v2026.11.1`. Existing
+November features retain their maturity. AP enrollment requires the December
+`CiscoDevice` CRD, which adds `AP` to the `spec.driver` enum.
 The [December preparation record](v2026.12.0-readiness.md) separates completed
 preflight from the remaining review, lab and exact-artifact qualification gates.
 

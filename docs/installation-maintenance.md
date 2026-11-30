@@ -79,7 +79,9 @@ kubectl wait --for=condition=Established --timeout=60s \
 kubectl get -f cisco-virtual-kubelet/crds/
 ```
 
-December leaves the published November CRDs unchanged. For installations
+December extends the November `CiscoDevice.spec.driver` enum with `AP`. Apply
+the updated CRD and upgrade to the matching controller before creating an AP
+`CiscoDevice`. See the [AP enrollment guide](configuration-ap.md). For installations
 upgrading from October, November refreshed 18 existing CRD manifests without
 adding new kinds. Four had substantive schema changes: `CiscoDevice`,
 `NetworkController`, `IOSXESoftwareRollout` and `IOSXESoftwareUpgrade`; the other

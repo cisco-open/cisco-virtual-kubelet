@@ -2,8 +2,8 @@
 
 This is the maintainer checklist for proposed December candidate **v2026.12.0**,
 compared with published **v2026.11.1**. Target release date: **1 December 2026**.
-The [canonical December notes](docs/releases/v2026.12.0.md) define the security
-and CI-reliability scope; the [preparation record](docs/releases/v2026.12.0-readiness.md)
+The [canonical December notes](docs/releases/v2026.12.0.md) define the Alpha AP, security
+and CI reliability scope. The [preparation record](docs/releases/v2026.12.0-readiness.md)
 separates preflight from the required final-candidate checks. Preparation does
 not authorize publication or establish hardware qualification.
 
@@ -88,7 +88,8 @@ publication, using the approved release-signing identity and the gates below.
 - [ ] Run the root Go tests with the pinned release toolchain (`go1.26.11`),
   `go vet ./...`, `go test -race ./...`,
   `go run golang.org/x/vuln/cmd/govulncheck@v1.7.0 ./...`, the same exact
-  vulnerability scan from `tools/terraform-provider-iosxeconfig`, and the hard
+  vulnerability scan from both `tools/terraform-provider-iosxeconfig` and
+  `examples/ap-metrics`, and the hard
   Trivy HIGH/CRITICAL scan of the built controller image; Helm 3 and Helm 4
   lint/template/install checks, Krew packaging tests, workflow `actionlint`,
   the hashed MkDocs install and `mkdocs build --strict`, the website license,
@@ -246,12 +247,12 @@ publication, using the approved release-signing identity and the gates below.
   site-relative links as tag-pinned GitHub links with the checked-in renderer
   before creating the curated GitHub draft; never edit the canonical MkDocs
   source just for GitHub.
-- [ ] Confirm the notes describe December's security and CI-reliability delta
-  from November. This candidate changes no device API, CRD schema or feature
-  maturity. AP #218, app-lifecycle #213, documentation-CI split #215 and Catalyst
-  Center #204 remain excluded. Review the complete generated CRD diff and use
-  the chart CRD procedure below; older installations retain their migration
-  obligations. Adding feature scope requires renewed review and qualification.
+- [ ] Confirm the notes cover Alpha AP app hosting, security updates and CI
+  reliability. Review the added CiscoDevice driver enum in both generated CRD
+  copies. Verify the [AP qualification record](docs/releases/2026-12-ap-readiness.md)
+  against the target model, firmware and combined candidate. The separate
+  Standard/Verified lifecycle (#213), docs-CI redesign (#215) and Catalyst
+  Center (#204) proposals are outside this release.
 - [ ] Do not claim the release is available until the draft has been published.
 
 ## 3. Create the draft before the tag
@@ -367,7 +368,7 @@ git push origin "refs/tags/${release_version}"
   the repository root.
 - [ ] Require both the pre-merge and exact tagged-image Trivy scans to report
   zero fixed HIGH/CRITICAL findings. The tagged-image scan is a hard gate even
-  though the image has already been pushed and signed. The root and Terraform
+  though the image has already been pushed and signed. The root, Terraform and AP exporter
   `govulncheck` gates must also be green.
 - [ ] Confirm the mutable `2026.12` and `latest` image aliases were promoted
   only after both tagged-image platform scans passed and all chart, plugin, and
@@ -382,8 +383,8 @@ abort rules below.
 ## 5. Helm upgrade: compare and apply the reviewed CRDs first
 
 Helm installs files under `crds/` on a fresh installation but does not update
-them during `helm upgrade`. December retains November's CRD schemas and runtime
-contracts. Compare the complete directory, including `networkcontrollers.cisco.vk`,
+them during `helm upgrade`. December extends the CiscoDevice schema to accept
+`spec.driver: AP`. Apply the updated CRDs before enrolling an AP. Compare the complete directory, including `networkcontrollers.cisco.vk`,
 `networkcontrollerconfigs.config.cisco.vk` and all configuration/operations
 schemas. Installations older than November still need its schema and managed
 runtime migration; consult the historical November notes for those changes.

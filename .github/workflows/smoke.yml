@@ -131,6 +131,16 @@ jobs:
       - name: Unit tests
         run: go test -race -count=1 ./...
 
+      # A nested module is not included by the root ./... pattern.
+      - name: AP metrics exporter tests and ARM64 build
+        working-directory: examples/ap-metrics
+        run: |
+          set -euo pipefail
+          go vet ./...
+          go test -race -count=1 ./...
+          # Verify redistribution inputs without relying on root-module cache contents.
+          GOMODCACHE="$(mktemp -d)" sh build.sh
+
       - name: gNOI lab runner and acceptance evidence safety tests (offline)
         run: |
           python3 -m unittest discover -s scripts/tests -p 'test_*.py' -v
@@ -789,12 +799,17 @@ jobs:
           cache-dependency-path: |
             go.sum
             tools/terraform-provider-iosxeconfig/go.sum
+            examples/ap-metrics/go.sum
 
       - name: Run controller govulncheck
         run: go run golang.org/x/vuln/cmd/govulncheck@v1.7.0 ./...
 
       - name: Run Terraform provider govulncheck
         working-directory: tools/terraform-provider-iosxeconfig
+        run: go run golang.org/x/vuln/cmd/govulncheck@v1.7.0 ./...
+
+      - name: Run AP metrics exporter govulncheck
+        working-directory: examples/ap-metrics
         run: go run golang.org/x/vuln/cmd/govulncheck@v1.7.0 ./...
 
   ygot-validate:

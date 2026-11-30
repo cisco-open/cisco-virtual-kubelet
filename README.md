@@ -7,16 +7,19 @@ A [Virtual Kubelet](https://github.com/virtual-kubelet/virtual-kubelet) provider
 
 ## Overview
 
-**Documentation for v2026.12.0 · unpublished December 1, 2026 candidate.** Until
-December is published on the
-[Releases page](https://github.com/cisco-open/cisco-virtual-kubelet/releases), use
-the published November `v2026.11.1` artifacts and matching documentation.
-December preserves November's feature maturity and CRDs while updating security
-dependencies and CI/release reliability. `v2026.11.0` remains rejected and
-unpublished after an embedded-source packaging check failed; do not use its
-staged artifacts. See [release records](docs/releases/index.md).
+**Documentation for v2026.12.0 · unpublished December 1, 2026 candidate.** The
+candidate proposes opt-in Alpha [Catalyst AP app hosting](docs/configuration-ap.md),
+security updates and CI reliability fixes. The AP driver uses the native IOx
+CAF HTTPS API. Physical AP qualification is pending. See the
+[AP assessment](docs/releases/2026-12-ap-readiness.md).
 
-This provider allows Kubernetes pods to be deployed as containers directly on Cisco devices, enabling edge computing scenarios where compute workloads run on network infrastructure. The provider communicates with Cisco devices over their native management APIs — RESTCONF on IOS-XE, and NX-API (CLI and REST/DME) on NX-OS — to manage the full container and device lifecycle.
+Until December is published on the
+[Releases page](https://github.com/cisco-open/cisco-virtual-kubelet/releases),
+use the published November `v2026.11.1` artifacts and matching documentation.
+`v2026.11.0` was rejected after an embedded-source packaging check failed.
+Its staged artifacts must not be used. See [release records](docs/releases/index.md).
+
+This provider allows Kubernetes pods to be deployed as containers directly on Cisco devices, enabling edge computing scenarios where compute workloads run on network infrastructure. The provider communicates with Cisco devices over their native management APIs — RESTCONF on IOS-XE, NX-API (CLI and REST/DME) on NX-OS, and CAF over HTTPS for AP app hosting — to manage the full container and device lifecycle.
 
 ### Key Features
 
@@ -30,6 +33,7 @@ This provider allows Kubernetes pods to be deployed as containers directly on Ci
 | **Resource Management** | GA | CPU, memory, and storage allocation per container |
 | **Flexible Networking** | GA | DHCP via Virtual Port Groups or AppGigabitEthernet; automatic IP discovery from device operational data |
 | **NX-OS Support** | Beta | App-hosting lifecycle over NX-API CLI and declarative `NXOSConfig` over NX-API REST/DME; covers the `system`, `feature`, `feature_set`, `vlan`, and `interface_ethernet` families |
+| **Catalyst AP app hosting** | Alpha / opt-in | Install and manage prebuilt IOx packages over CAF. Standalone/compatibility workers advertise at most two single-container Pods. Physical qualification is pending. |
 | **Software Lifecycle** | Beta | Stream verified images with gNOI or register IOS-XE device files through RESTCONF, then activate and verify through the `IOSXESoftwareUpgrade` CRD |
 | **Device Operations** | Beta | Run auditable `show` commands and read-only gNOI probes from Kubernetes via `DeviceOperation` CRD |
 | **Secure IOS-XE gNOI** | Beta | Verified TLS, IOS-XE secure-password metadata, and opt-in CSR-based OS-service certificate provisioning |
@@ -45,6 +49,7 @@ This provider allows Kubernetes pods to be deployed as containers directly on Ci
 - **Cisco Catalyst 8000V virtual routers**
 - **Cisco Catalyst 9000 switches**
 - **Cisco Nexus switches (NX-OS)** *(Beta)*
+- **Cisco Catalyst APs with IOx CAF** *(Alpha candidate, model and firmware qualification pending)*
 
 See [Production Readiness](docs/production-readiness.md) for the current NX-OS runtime-parity scope and hardening roadmap.
 See [Managed Topology and Rollouts](docs/topology-awareness.md) before enabling
@@ -56,8 +61,8 @@ See [PR #197 scope and future work](docs/topology-merge-scope.md) for the tested
 topology cohort, opt-in safeguards and remaining qualification. These additions
 are not part of the historical October feature table below.
 December retains those capabilities and their existing qualification limits.
-See the [December candidate notes](docs/releases/v2026.12.0.md) for its security
-and release-reliability scope, and the
+See the [December candidate notes](docs/releases/v2026.12.0.md) for AP app hosting, security
+updates and release reliability, and the
 [November release notes](docs/releases/v2026.11.1.md) for the feature introductions
 and migration from October.
 
@@ -169,7 +174,9 @@ cosign verify ghcr.io/cisco-open/charts/cisco-virtual-kubelet:2026.12.0 \
 <summary><strong>Upgrade From Earlier Releases</strong></summary>
 
 Helm does not upgrade files under `crds/`. Pull the new chart and apply its
-CRDs **before** `helm upgrade`. December leaves November's CRDs unchanged.
+CRDs **before** `helm upgrade`. December adds `AP` to
+the allowed values of `CiscoDevice.spec.driver`. Apply the updated CRD and
+upgrade the controller before enrolling an AP.
 For installations upgrading from October, November refreshed 18 existing CRD
 manifests, with substantive schema changes in four and no new kinds; apply the
 complete selected chart's CRDs. Back up the live definitions and custom resources,

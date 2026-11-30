@@ -304,8 +304,10 @@ cvk00000_a1b2c3d4...                      RUNNING
 
 Helm installs CRDs during the first install but does not upgrade them. Before
 upgrading to `2026.12.0`, confirm publication as described above, pull that
-chart, and back up the live definitions and custom resources. December leaves
-November's CRDs unchanged. For upgrades from October, November refreshed
+chart, and back up the live definitions and custom resources. December adds `AP`
+to the allowed values of `CiscoDevice.spec.driver`. Apply the updated CRD and
+upgrade the controller before [enrolling an AP](configuration-ap.md). For
+upgrades from October, November refreshed
 18 existing CRD manifests, with substantive schema changes in four and no new
 kinds; review the complete selected chart's CRDs. Preserve reviewed Helm values,
 inspect the server-side diff, and apply the reviewed schemas with an
