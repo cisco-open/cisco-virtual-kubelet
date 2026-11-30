@@ -1426,10 +1426,9 @@ func (a *AppHostingNode) syncNodeStatus(ctx context.Context, cb func(*v1.Node)) 
 		newReadyStatus = v1.ConditionUnknown
 		readyReason = "ManagedCapacityInvalid"
 		readyMessage = managedCapacityErr.Error()
-	} else if operData == nil && a.topologyMode == topology.ProjectionModeManaged {
-		// A managed rollout treats missing health evidence as unknown, never as
-		// healthy. Keep the historical standalone behavior unchanged while making
-		// the topology-aware admission signal fail closed.
+	} else if operData == nil && (a.topologyMode == topology.ProjectionModeManaged || a.deviceSpec.Driver == v1alpha1.DeviceDriverAP) {
+		// Managed rollout health needs live evidence. AP device identity is
+		// configured locally, so AP readiness also requires a CAF observation.
 		newReadyStatus = v1.ConditionUnknown
 		readyReason = "OperationalDataUnavailable"
 		readyMessage = "Cisco IOx health could not be verified"

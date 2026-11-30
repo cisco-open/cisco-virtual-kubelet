@@ -102,13 +102,20 @@ func GetInitialNodeSpecWithTopologyMode(
 		maxPods = rawMaxPods(deviceSpec)
 		capacityErr = topology.ValidateManagedMaxPods(maxPods)
 		capacity = initManagedNodeCapacity(maxPods, capacityErr == nil)
+	}
+	if mode == topology.ProjectionModeManaged || driver == ciskov1.DeviceDriverAP {
 		for i := range conditions {
 			if conditions[i].Type != v1.NodeReady {
 				continue
 			}
 			conditions[i].Status = v1.ConditionUnknown
-			conditions[i].Reason = "ManagedHealthUnobserved"
-			conditions[i].Message = "managed device health has not yet been observed"
+			if driver == ciskov1.DeviceDriverAP {
+				conditions[i].Reason = "APHealthUnobserved"
+				conditions[i].Message = "waiting for an AP application inventory observation"
+			} else {
+				conditions[i].Reason = "ManagedHealthUnobserved"
+				conditions[i].Message = "managed device health has not yet been observed"
+			}
 		}
 	}
 	labels, labelErr := normalizedNodeLabels(resolvedNodeName, deviceSpec, mode)

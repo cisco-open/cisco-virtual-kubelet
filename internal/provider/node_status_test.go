@@ -16,11 +16,20 @@ package provider
 
 import (
 	"context"
+	"encoding/pem"
 	"errors"
+	"io"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"reflect"
+	"sync/atomic"
 	"testing"
 
 	"github.com/cisco/virtual-kubelet-cisco/api/v1alpha1"
+	"github.com/cisco/virtual-kubelet-cisco/internal/drivers/ap"
 	"github.com/cisco/virtual-kubelet-cisco/internal/drivers/common"
 	"github.com/cisco/virtual-kubelet-cisco/internal/managedprotocol"
 	"github.com/cisco/virtual-kubelet-cisco/internal/topology"
@@ -403,6 +412,60 @@ func TestAPNodeCapacityAndPlatform(t *testing.T) {
 	node.syncNodeStatus(context.Background(), func(update *v1.Node) { observed = update })
 	if observed == nil || len(observed.Status.Capacity) != 1 || observed.Status.Capacity.Pods().Value() != 2 || observed.Status.Allocatable.Pods().Value() != 2 {
 		t.Fatalf("AP runtime node capacity: %#v", observed)
+	}
+}
+
+func TestStandaloneAPReadinessTracksCAFInventory(t *testing.T) {
+	var unavailable atomic.Bool
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/iox/api/v2/hosting/tokenservice":
+			_, _ = io.WriteString(w, `{"token":{"id":"test-token"}}`)
+		case "/iox/api/v2/hosting/apps":
+			if unavailable.Load() {
+				w.WriteHeader(http.StatusServiceUnavailable)
+				return
+			}
+			_, _ = io.WriteString(w, "[]")
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+	addr := server.Listener.Addr().(*net.TCPAddr)
+	caPath := filepath.Join(t.TempDir(), "ca.pem")
+	if err := os.WriteFile(caPath, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: server.Certificate().Raw}), 0600); err != nil {
+		t.Fatal(err)
+	}
+	spec := &v1alpha1.DeviceSpec{
+		Address: addr.IP.String(), Port: addr.Port, Driver: v1alpha1.DeviceDriverAP, MaxPods: 1,
+		TLS: &v1alpha1.TLSConfig{CAFile: caPath},
+	}
+	ctx := context.Background()
+	driver, err := ap.NewDriver(ctx, spec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	initial := GetInitialNodeSpec("test-ap", spec)
+	if c := conditionByType(initial.Status.Conditions, v1.NodeReady); c == nil || c.Status != v1.ConditionUnknown {
+		t.Errorf("initial AP readiness = %#v, want Unknown until first inventory sync", c)
+	}
+	node := NewAppHostingNode(ctx, "test-ap", spec, driver)
+	for _, status := range []v1.ConditionStatus{v1.ConditionTrue, v1.ConditionUnknown, v1.ConditionTrue} {
+		unavailable.Store(status == v1.ConditionUnknown)
+		var observed *v1.Node
+		node.syncNodeStatus(ctx, func(update *v1.Node) { observed = update })
+		if observed == nil {
+			t.Fatal("expected a Node status update")
+		}
+		if c := conditionByType(observed.Status.Conditions, v1.NodeReady); c == nil || c.Status != status {
+			t.Errorf("AP readiness = %#v, want %s", c, status)
+		}
+		for _, quota := range []v1.ResourceList{observed.Status.Capacity, observed.Status.Allocatable} {
+			if len(quota) != 1 || quota.Pods().Value() != 1 {
+				t.Errorf("AP quota = %#v, want only the configured Pod slot", quota)
+			}
+		}
 	}
 }
 
