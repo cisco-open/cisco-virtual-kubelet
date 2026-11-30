@@ -47,12 +47,16 @@ func (d *XEDriver) CreateAppHostingApp(ctx context.Context, appConfig *AppHostin
 	if err := common.RequireStandardAppArtifacts(d.config); err != nil {
 		return err
 	}
-	defer func() { outcome = errors.Join(outcome, d.cleanupStandardStages(ctx, appConfig.AppName())) }()
+	operation := d.beginStandardStageOperation(appConfig.AppName())
+	defer func() {
+		d.finishStandardStageOperation(operation)
+		outcome = errors.Join(outcome, d.cleanupStandardStages(ctx, appConfig.AppName()))
+	}()
 	timeout := appConfig.PackageTimeout()
 	if timeout == 0 {
 		timeout = defaultPackageTimeout
 	}
-	packagePath, err := d.stageStandardPackage(ctx, appConfig)
+	packagePath, err := d.stageStandardPackage(ctx, appConfig, operation)
 	if err != nil {
 		return err
 	}
@@ -79,7 +83,7 @@ func (d *XEDriver) CreateAppHostingApp(ctx context.Context, appConfig *AppHostin
 	} else if err := d.WaitForAppStatus(ctx, appConfig.AppName(), "RUNNING", timeout); err != nil {
 		return fmt.Errorf("app %s did not reach RUNNING after local install: %w", appConfig.AppName(), err)
 	}
-	d.standardStagesConsumed(appConfig.AppName())
+	d.standardStagesConsumed(operation)
 	log.G(ctx).Infof("Successfully installed app %s from device-local package", appConfig.AppName())
 	return nil
 }
@@ -89,7 +93,7 @@ func (d *XEDriver) CreateAppHostingApp(ctx context.Context, appConfig *AppHostin
 // cache filename is unsafe because IOS-XE can reuse stale data even if it is
 // missing. Existing running apps remain handled by lifecycle reconciliation.
 // Local paths, including Never, retain their existing offline workflow.
-func (d *XEDriver) stageStandardPackage(ctx context.Context, appConfig *AppHostingConfig) (string, error) {
+func (d *XEDriver) stageStandardPackage(ctx context.Context, appConfig *AppHostingConfig, operation *standardStageOperation) (string, error) {
 	source := appConfig.ImagePath()
 	parsed, err := url.Parse(source)
 	if err != nil {
@@ -124,7 +128,7 @@ func (d *XEDriver) stageStandardPackage(ctx context.Context, appConfig *AppHosti
 	}
 	dest := appConfig.PackageDest()
 	if dest == "" {
-		dest, err = d.allocateStandardStage(ctx, appConfig.AppName())
+		dest, err = d.allocateStandardStage(ctx, operation)
 		if err != nil {
 			return "", err
 		}

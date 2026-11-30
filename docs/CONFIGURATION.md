@@ -444,6 +444,9 @@ fresh random `flash:/cvk-stage-<uuid>.tar` destination. Qualified filesystem
 observations must prove it absent before CVK records ownership. CVK automatically
 removes the owned temporary file after native RUNNING or confirmed app teardown;
 a definitive synchronous copy failure also permits partial-download cleanup.
+Each active transfer/install attempt protects its staging files through the
+configuration and install handoff. Concurrent or delayed status observations
+cannot authorize cleanup of a newer attempt's package.
 Deletion uses the existing RESTCONF `delete` RPC and confirms exact-file absence.
 The [C9K qualification](evidence/standard-iosxe-2026-11-06-staging-cleanup/README.md)
 covers upgrade, history rollback, failed truncated delivery and preloaded-file

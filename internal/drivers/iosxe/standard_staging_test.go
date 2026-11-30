@@ -77,11 +77,11 @@ func TestStandardPreloadedAndExplicitDestinationRemainCallerOwned(t *testing.T) 
 			if strings.HasPrefix(source, "https:") {
 				cfg.Spec.PackageDest = "flash:/caller.tar"
 			}
-			file, err := d.stageStandardPackage(context.Background(), cfg)
+			file, err := stageStandardTestPackage(d, cfg)
 			if err != nil {
 				t.Fatal(err)
 			}
-			d.standardStagesConsumed(cfg.AppName())
+			d.standardStagesConsumed(d.beginStandardStageOperation(cfg.AppName()))
 			if err = d.cleanupStandardStages(context.Background(), cfg.AppName()); err != nil {
 				t.Fatal(err)
 			}
@@ -95,7 +95,7 @@ func TestStandardPreloadedAndExplicitDestinationRemainCallerOwned(t *testing.T) 
 func TestStandardCleanupWaitsForConsumptionOrTeardown(t *testing.T) {
 	client := &fakeNetworkClient{}
 	d := newTestDriver(client)
-	file, err := d.stageStandardPackage(context.Background(), minimalAppConfig("https://origin/a.tar", v1.PullAlways, time.Second))
+	file, err := stageStandardTestPackage(d, minimalAppConfig("https://origin/a.tar", v1.PullAlways, time.Second))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -106,14 +106,14 @@ func TestStandardCleanupWaitsForConsumptionOrTeardown(t *testing.T) {
 	if !client.stageFiles[pathBase(file)] {
 		t.Fatal("deleted package while install pending")
 	}
-	d.standardStagesConsumed("other-app")
+	d.standardStagesConsumed(d.beginStandardStageOperation("other-app"))
 	if err = d.cleanupStandardStages(context.Background(), "test-app"); err != nil {
 		t.Fatal(err)
 	}
 	if !client.stageFiles[pathBase(file)] {
 		t.Fatal("another app authorized deletion")
 	}
-	d.standardStagesConsumed("test-app")
+	d.standardStagesConsumed(d.beginStandardStageOperation("test-app"))
 	if err = d.cleanupStandardStages(context.Background(), "test-app"); err != nil {
 		t.Fatal(err)
 	}
@@ -127,7 +127,7 @@ func TestStandardCleanupRefusesUnrecognizedOrNonRegularObservation(t *testing.T)
 		t.Run(observation, func(t *testing.T) {
 			client := &fakeNetworkClient{}
 			d := newTestDriver(client)
-			file, err := d.stageStandardPackage(context.Background(), minimalAppConfig("https://origin/a.tar", v1.PullAlways, time.Second))
+			file, err := stageStandardTestPackage(d, minimalAppConfig("https://origin/a.tar", v1.PullAlways, time.Second))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -160,7 +160,7 @@ func TestStandardAllocationDoesNotAdoptExistingNames(t *testing.T) {
 		return json.Unmarshal([]byte(fmt.Sprintf(`{"Cisco-IOS-XE-platform-software-oper:partition-content":[{"full-path":%q,"type":"file"}]}`, name)), out)
 	}
 	d := newTestDriver(client)
-	if _, err := d.allocateStandardStage(context.Background(), "test-app"); err == nil || attempts != 3 || len(d.standardStaging) != 0 {
+	if _, err := d.allocateStandardStage(context.Background(), d.beginStandardStageOperation("test-app")); err == nil || attempts != 3 || len(d.standardStaging) != 0 {
 		t.Fatalf("attempts=%d receipts=%v error=%v", attempts, d.standardStaging, err)
 	}
 }
@@ -168,12 +168,12 @@ func TestStandardAllocationDoesNotAdoptExistingNames(t *testing.T) {
 func TestStandardReceiptIsNotReconstructedByReplacementWorker(t *testing.T) {
 	client := &fakeNetworkClient{}
 	d := newTestDriver(client)
-	file, err := d.stageStandardPackage(context.Background(), minimalAppConfig("https://origin/a.tar", v1.PullAlways, time.Second))
+	file, err := stageStandardTestPackage(d, minimalAppConfig("https://origin/a.tar", v1.PullAlways, time.Second))
 	if err != nil {
 		t.Fatal(err)
 	}
 	replacement := newTestDriver(client)
-	replacement.standardStagesConsumed("test-app")
+	replacement.standardStagesConsumed(replacement.beginStandardStageOperation("test-app"))
 	if err = replacement.cleanupStandardStages(context.Background(), "test-app"); err != nil {
 		t.Fatal(err)
 	}
@@ -196,7 +196,7 @@ func TestStandardDeleteRequiresAcknowledgmentAndConfirmedAbsence(t *testing.T) {
 		t.Run(tc, func(t *testing.T) {
 			client := &fakeNetworkClient{}
 			d := newTestDriver(client)
-			file, err := d.stageStandardPackage(context.Background(), minimalAppConfig("https://origin/a.tar", v1.PullAlways, time.Second))
+			file, err := stageStandardTestPackage(d, minimalAppConfig("https://origin/a.tar", v1.PullAlways, time.Second))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -234,18 +234,26 @@ func TestStandardDeleteRequiresAcknowledgmentAndConfirmedAbsence(t *testing.T) {
 func TestStandardUnsupportedFilesystemRetainsUnownedPackageWithoutExtraConfiguration(t *testing.T) {
 	client := &fakeNetworkClient{filesystemHook: func(_ string, _ any) error { return &common.RESTCONFError{StatusCode: 404} }}
 	d := newTestDriver(client)
-	file, err := d.stageStandardPackage(context.Background(), minimalAppConfig("https://origin/a.tar", v1.PullAlways, time.Second))
+	file, err := stageStandardTestPackage(d, minimalAppConfig("https://origin/a.tar", v1.PullAlways, time.Second))
 	if err != nil {
 		t.Fatal(err)
 	}
 	if !standardStageName.MatchString(pathBase(file)) || len(d.standardStaging) != 0 {
 		t.Fatalf("fallback claimed ownership: %s %v", file, d.standardStaging)
 	}
-	d.standardStagesConsumed("test-app")
+	d.standardStagesConsumed(d.beginStandardStageOperation("test-app"))
 	if err = d.cleanupStandardStages(context.Background(), "test-app"); err != nil {
 		t.Fatal(err)
 	}
 	if !client.stageFiles[pathBase(file)] {
 		t.Fatal("unowned fallback was removed")
 	}
+}
+
+// Model a completed transfer-only operation for receipt cleanup unit tests.
+// Lifecycle concurrency tests keep the real operation active across install.
+func stageStandardTestPackage(d *XEDriver, cfg *AppHostingConfig) (string, error) {
+	operation := d.beginStandardStageOperation(cfg.AppName())
+	defer d.finishStandardStageOperation(operation)
+	return d.stageStandardPackage(context.Background(), cfg, operation)
 }

@@ -30,6 +30,38 @@ var standardStageName = regexp.MustCompile(`^cvk-stage-[a-f0-9]{32}\.tar$`)
 type standardStageReceipt struct {
 	appID, path, statPath               string
 	copied, safe, deleting, quarantined bool
+	owner                               *standardStageOperation
+}
+
+// An operation owns its fresh receipts until its config/install handoff has
+// finished. A concurrent status or cleanup pass must not consume those files.
+// Capture inactive receipts before observing native state so a delayed RUNNING
+// or teardown observation cannot authorize cleanup of a newer installation.
+type standardStageOperation struct {
+	appID    string
+	observed map[*standardStageReceipt]struct{}
+}
+
+func (d *XEDriver) beginStandardStageOperation(appID string) *standardStageOperation {
+	operation := &standardStageOperation{appID: appID, observed: make(map[*standardStageReceipt]struct{})}
+	d.standardStagingMu.Lock()
+	defer d.standardStagingMu.Unlock()
+	for _, receipt := range d.standardStaging {
+		if receipt.appID == appID && receipt.owner == nil {
+			operation.observed[receipt] = struct{}{}
+		}
+	}
+	return operation
+}
+
+func (d *XEDriver) finishStandardStageOperation(operation *standardStageOperation) {
+	d.standardStagingMu.Lock()
+	defer d.standardStagingMu.Unlock()
+	for _, receipt := range d.standardStaging {
+		if receipt.owner == operation {
+			receipt.owner = nil
+		}
+	}
 }
 
 type standardFilesystemInventory struct {
@@ -102,7 +134,7 @@ func (d *XEDriver) standardStageFile(ctx context.Context, statPath, name string)
 	return true, info.Entries[0].Type == "file", nil
 }
 
-func (d *XEDriver) allocateStandardStage(ctx context.Context, appID string) (string, error) {
+func (d *XEDriver) allocateStandardStage(ctx context.Context, operation *standardStageOperation) (string, error) {
 	partition, err := d.standardFlashPartition(ctx)
 	if err != nil {
 		// Cleanup capability is optional. Firmware without this operational model
@@ -124,7 +156,7 @@ func (d *XEDriver) allocateStandardStage(ctx context.Context, appID string) (str
 		if exists {
 			continue
 		}
-		receipt := &standardStageReceipt{appID: appID, path: "flash:/" + name, statPath: statPath}
+		receipt := &standardStageReceipt{appID: operation.appID, path: "flash:/" + name, statPath: statPath, owner: operation}
 		d.standardStagingMu.Lock()
 		if d.standardStaging == nil {
 			d.standardStaging = make(map[string]*standardStageReceipt)
@@ -206,11 +238,13 @@ func (d *XEDriver) standardStageInstallPending(file string) {
 		r.safe = false
 	}
 }
-func (d *XEDriver) standardStagesConsumed(appID string) {
+func (d *XEDriver) standardStagesConsumed(operation *standardStageOperation) {
 	d.standardStagingMu.Lock()
 	defer d.standardStagingMu.Unlock()
 	for _, r := range d.standardStaging {
-		if r.appID == appID && r.copied && !r.quarantined {
+		_, observed := operation.observed[r]
+		if r.appID == operation.appID && r.copied && !r.quarantined &&
+			(r.owner == operation || (r.owner == nil && observed)) {
 			r.safe = true
 		}
 	}
@@ -233,7 +267,7 @@ func (d *XEDriver) cleanupStandardStages(ctx context.Context, appID string) erro
 	d.standardStagingMu.Lock()
 	var pending []*standardStageReceipt
 	for _, r := range d.standardStaging {
-		if r.appID == appID && r.safe && !r.deleting && !r.quarantined {
+		if r.appID == appID && r.owner == nil && r.safe && !r.deleting && !r.quarantined {
 			r.deleting = true
 			pending = append(pending, r)
 		}
