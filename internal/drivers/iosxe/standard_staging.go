@@ -182,8 +182,8 @@ func (d *XEDriver) unownedStandardStage(ctx context.Context, cause error) (strin
 }
 
 // A caller-specified destination or local source is persistent caller storage.
-// Explicit adoption also relinquishes any still-live receipt for that basename;
-// basename matching conservatively protects aliases of the device filesystem.
+// Adoption relinquishes an idle receipt only after its current owner finishes.
+// Match by basename to cover aliases of the device filesystem.
 func (d *XEDriver) preserveStandardPath(source string) error {
 	u, err := url.Parse(source)
 	if err != nil {
@@ -202,8 +202,8 @@ func (d *XEDriver) preserveStandardPath(source string) error {
 		if path.Base(file) != name {
 			continue
 		}
-		if r.deleting {
-			return fmt.Errorf("Standard staging file cleanup is in progress; retry local adoption")
+		if r.owner != nil || r.deleting {
+			return fmt.Errorf("Standard staging file is in use; retry local adoption")
 		}
 		delete(d.standardStaging, file)
 	}

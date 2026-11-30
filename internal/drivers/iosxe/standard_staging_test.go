@@ -165,6 +165,39 @@ func TestStandardAllocationDoesNotAdoptExistingNames(t *testing.T) {
 	}
 }
 
+func TestStandardCreateCannotAdoptActiveCopy(t *testing.T) {
+	ctx := context.Background()
+	client := &fakeNetworkClient{}
+	d := newTestDriver(client)
+	cfg := minimalAppConfig("https://origin/original.tar", v1.PullAlways, time.Second)
+	owner := d.beginStandardStageOperation(cfg.AppName())
+	file, err := d.stageStandardPackage(ctx, cfg, owner)
+	if err != nil {
+		t.Fatal(err)
+	}
+	alias := "bootflash:/" + pathBase(file)
+	client.postHook = func(p string, _ any) error {
+		t.Fatalf("unexpected device mutation during active staging: %s", p)
+		return nil
+	}
+	local := minimalAppConfig(alias, v1.PullNever, time.Second)
+	remote := minimalAppConfig("https://origin/next.tar", v1.PullAlways, time.Second)
+	remote.Spec.PackageDest = alias
+	for _, contender := range []*AppHostingConfig{remote, local} {
+		if err := d.CreateAppHostingApp(ctx, contender); err == nil {
+			t.Fatal("expected adoption of an active copy to be rejected")
+		}
+	}
+	// The original operation can still reclaim the file after consumption.
+	client.postHook = nil
+	d.standardStagesConsumed(owner)
+	d.finishStandardStageOperation(owner)
+	if err := d.cleanupStandardStages(ctx, cfg.AppName()); err != nil {
+		t.Fatal(err)
+	}
+	assertStandardStageExists(t, client, file, false)
+}
+
 func TestStandardReceiptIsNotReconstructedByReplacementWorker(t *testing.T) {
 	client := &fakeNetworkClient{}
 	d := newTestDriver(client)
