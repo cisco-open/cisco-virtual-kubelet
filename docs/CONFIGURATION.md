@@ -474,7 +474,7 @@ During image delivery the VK emits pod events visible in `kubectl describe pod`:
 
 - [Catalyst 8000V](configuration-cat8000v.md) — VirtualPortGroup install walkthrough
 - [Catalyst 9000](configuration-cat9000.md) — AppGigabitEthernet install walkthrough
-- [Examples](https://github.com/cisco-open/cisco-virtual-kubelet/tree/v2026.11.1/examples/configs) — full working configs for every interface mode
+- [Examples](https://github.com/cisco-open/cisco-virtual-kubelet/tree/v2026.12.0/examples/configs) — full working configs for every interface mode
 - [Security](security.md) — credential injection via Secrets
 - [Observability](observability.md) — OTEL and metrics configuration in detail
 - [Troubleshooting](troubleshooting.md) — common configuration issues

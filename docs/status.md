@@ -1,11 +1,12 @@
 # Status and feature maturity
 
-This is the capability summary for **v2026.11.1 · November 2026**. The
+This is the capability summary for **v2026.12.0 · unpublished December 1, 2026 candidate**. The
 [Releases page](https://github.com/cisco-open/cisco-virtual-kubelet/releases)
 determines publication status and identifies installable versions and artifacts.
 Preparation notes alone do not establish publication. Earlier records remain
-available in the [release archive](releases/index.md). The previous November
-candidate `v2026.11.0` was rejected before publication for an incomplete
+available in the [release archive](releases/index.md). Published November
+`v2026.11.1` remains the baseline until December is published. The original
+November candidate `v2026.11.0` was rejected before publication for an incomplete
 embedded-source bundle; its staged artifacts are not an approved release.
 
 The project is open source under `cisco-open`. Device and operational CRDs use
@@ -42,10 +43,13 @@ not implemented device integrations. For the exact topology boundary, read the
 
 For a deployed system, match the image and chart to a
 [published release](https://github.com/cisco-open/cisco-virtual-kubelet/releases).
-The previous baseline is October
-[v2026.10.0](https://github.com/cisco-open/cisco-virtual-kubelet/releases/tag/v2026.10.0).
+The previous published baseline is November
+[v2026.11.1](https://github.com/cisco-open/cisco-virtual-kubelet/releases/tag/v2026.11.1),
+published on 30 October 2026. December updates security dependencies and
+CI/release reliability while preserving November's maturity classifications,
+CRDs and runtime feature gates; see the [candidate notes](releases/v2026.12.0.md).
 The controller adapters, managed public-CA projection and staged topology
-activation/evidence/recovery extensions described here are introduced in
+activation/evidence/recovery extensions described here were introduced in
 `v2026.11.1`. When upgrading from October, update the matching CRDs, admission
 policies, chart, manager and workers together; an older image does not gain
 these capabilities by applying a newer example.

@@ -69,8 +69,8 @@ class ReleaseContractTests(unittest.TestCase):
         lint_dockerfile = (ROOT / "Dockerfile.config-lint").read_text(encoding="utf-8")
         release = (ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8")
         pinned_builder = (
-            "golang:1.26.10-alpine@sha256:"
-            "27f2d3b83cfc5803c8078f8e730af0f7c431bf067afaec8f60a36fb763187cba"
+            "golang:1.26.11-alpine@sha256:"
+            "ecb67f987aa1a57794c91d19ade7ae0209f2f0f5496aaef9e6ae85ddf92d02ab"
         )
         self.assertIn(pinned_builder, dockerfile)
         self.assertIn(pinned_builder, lint_dockerfile)
@@ -80,11 +80,11 @@ class ReleaseContractTests(unittest.TestCase):
         self.assertIn("main.BuildTime=${BUILD_TIME}", dockerfile)
         self.assertIn("github.com/google/go-licenses/v2@v2.0.1", dockerfile)
         self.assertIn("github.com/moby/spdystream/spdy/PATENTS", dockerfile)
-        self.assertIn("go-version: '1.26.10'", release)
+        self.assertIn("go-version: '1.26.11'", release)
         lab_static = (ROOT / ".github/workflows/lab-ci-static.yaml").read_text()
-        self.assertIn("go-version: '1.26.10'", lab_static)
+        self.assertIn("go-version: '1.26.11'", lab_static)
         self.assertLess(
-            lab_static.index("go-version: '1.26.10'"),
+            lab_static.index("go-version: '1.26.11'"),
             lab_static.index("name: Test Lab CI scripts"),
         )
         self.assertIn("version: v3.21.4", release)
@@ -136,7 +136,17 @@ class ReleaseContractTests(unittest.TestCase):
         self.assertGreaterEqual(release.count(".target_commitish == $commit"), 3)
         self.assertNotIn("ubuntu-latest", release)
         self.assertNotIn("1.25", dockerfile + lint_dockerfile + release)
-        self.assertEqual((ROOT / "go.mod").read_text().splitlines()[2], "go 1.26.10")
+        for module in ("go.mod", "tools/terraform-provider-iosxeconfig/go.mod"):
+            with self.subTest(module=module):
+                self.assertRegex((ROOT / module).read_text(), r"(?m)^go 1\.26\.11$")
+        for workflow in ("smoke.yml", "release.yml", "krew-index.yml", "lab-ci-static.yaml"):
+            with self.subTest(workflow=workflow):
+                versions = re.findall(
+                    r"go-version: ['\"]([^'\"]+)['\"]",
+                    (ROOT / ".github/workflows" / workflow).read_text(),
+                )
+                self.assertTrue(versions)
+                self.assertEqual(set(versions), {"1.26.11"})
 
     def test_main_ci_is_required_before_release_tagging(self) -> None:
         release = (ROOT / ".github/workflows/release.yml").read_text()
@@ -285,18 +295,18 @@ class ReleaseContractTests(unittest.TestCase):
                 repository="cisco-open/cisco-virtual-kubelet",
             )
 
-    def test_november_release_preparation_metadata_and_upgrade_scope(self) -> None:
+    def test_december_release_preparation_metadata_and_upgrade_scope(self) -> None:
         chart = (ROOT / "charts/cisco-virtual-kubelet/Chart.yaml").read_text()
         runbook = (ROOT / "RELEASE.md").read_text()
-        self.assertRegex(chart, r'(?m)^appVersion: "v2026\.11\.1"$')
+        self.assertRegex(chart, r'(?m)^appVersion: "v2026\.12\.0"$')
         self.assertRegex(chart, r"(?m)^version: 0\.1\.0$")  # packaging stamps CalVer
-        self.assertIn("release_version=v2026.11.1", runbook)
-        self.assertIn("v2026.10.0..HEAD", runbook)
-        self.assertIn("docs/releases/v2026.11.1.md", runbook)
-        self.assertIn("docs/releases/v2026.11.1-readiness.md", runbook)
-        self.assertIn("2026.11.2", runbook)  # immutable-tag recovery version
-        # Helm does not update CRDs. The November delta changes existing schemas,
-        # so apply and wait on the entire reviewed directory before the upgrade.
+        self.assertIn("release_version=v2026.12.0", runbook)
+        self.assertIn("v2026.11.1..HEAD", runbook)
+        self.assertIn("docs/releases/v2026.12.0.md", runbook)
+        self.assertIn("docs/releases/v2026.12.0-readiness.md", runbook)
+        self.assertIn("2026.12.1", runbook)  # immutable-tag recovery version
+        # Helm does not update CRDs; keep the complete reviewed-directory procedure
+        # for older installations even though December has no new schemas.
         self.assertRegex(
             runbook,
             r"kubectl apply[^\n]*\\\n\s+-f cisco-virtual-kubelet/crds/",
@@ -306,23 +316,23 @@ class ReleaseContractTests(unittest.TestCase):
             r"kubectl wait --for=condition=Established[^\n]*\\\n"
             r"\s+-f cisco-virtual-kubelet/crds/",
         )
-        relative = pathlib.PurePosixPath("docs/releases/v2026.11.1.md")
+        relative = pathlib.PurePosixPath("docs/releases/v2026.12.0.md")
         source = (ROOT / relative).read_text()
-        readiness = (ROOT / "docs/releases/v2026.11.1-readiness.md").read_text()
+        readiness = (ROOT / "docs/releases/v2026.12.0-readiness.md").read_text()
         for text in (source, readiness):
+            self.assertIn("v2026.12.0", text)
             self.assertIn("v2026.11.1", text)
-            self.assertIn("v2026.10.0", text)
-        self.assertIn("](v2026.11.1-readiness.md)", source)
-        self.assertIn("](v2026.11.1.md)", readiness)
+        self.assertIn("](v2026.12.0-readiness.md)", source)
+        self.assertIn("](v2026.12.0.md)", readiness)
         rendered = render_release_notes(
             source,
             source_relative=relative,
-            tag="v2026.11.1",
+            tag="v2026.12.0",
             repository="cisco-open/cisco-virtual-kubelet",
         )
         self.assertNotIn("](../", rendered)
-        self.assertIn("blob/v2026.11.1/docs/topology-awareness.md", rendered)
-        self.assertIn("blob/v2026.11.1/docs/installation-maintenance.md", rendered)
+        self.assertIn("blob/v2026.12.0/docs/topology-awareness.md", rendered)
+        self.assertIn("blob/v2026.12.0/docs/installation-maintenance.md", rendered)
         self.assertIn("](../topology-awareness.md)", source)
 
     def test_rejected_november_candidate_is_preserved_not_reused(self) -> None:
@@ -388,7 +398,8 @@ class ReleaseContractTests(unittest.TestCase):
         ))
         required = {
             "index.md", "guides.md", "operator-guide.md", "reference/index.md",
-            "status.md", "releases/index.md", "releases/v2026.11.1.md",
+            "status.md", "releases/index.md", "releases/v2026.12.0.md",
+            "releases/v2026.12.0-readiness.md", "releases/v2026.11.1.md",
             "releases/v2026.11.1-readiness.md", "releases/v2026.11.0.md",
             "releases/v2026.11.0-readiness.md", "releases/v2026.10.0.md",
             "installation-maintenance.md", "device-diagnostics.md", "device-actions.md",
@@ -501,13 +512,13 @@ class ReleaseContractTests(unittest.TestCase):
             text=True,
         )
         text = installer.read_text(encoding="utf-8")
-        self.assertIn('PINNED_GO_VERSION="1.26.10"', text)
+        self.assertIn('PINNED_GO_VERSION="1.26.11"', text)
         for required in (
-            "ccfe7ae822d2c2f41f4fe7c956199967a4dac22d0ee0d2b2bfdb440aab3b20c5",
-            "3f4227ce7b206a513e794f1393adb473a07b46e94d18bd15d1c684bbb7319797",
-            "65efbc80fdc1fa2cd2631cad5b481777a68e8725f34e89f50fc6ac714e379b40",
-            "a06e99309dbcbdca1a8ccd2282c3ee146e55930886e26b4f1193269587165f49",
-            "go1.26.10+ or go1.27.3+",
+            "9849f4e04ee35303714e34fbc3ac8ab44ea3e448a95aa182f91e3b9b79c710ec",
+            "6c2f29b458b5add0835f18b776f69c8881a6d88428f1484a6da55755e620757e",
+            "7226736c2339719cda28fbf3a54d71aa63bcefe376e98cef00034268dab24840",
+            "3392582988a273a87ab5043ee1b2c9c17a2c3c00580bf9326c47a2e0aaaeac92",
+            "go1.26.11+ or go1.27.4+",
         ):
             self.assertIn(required, text)
         self.assertNotIn("1.25", text)
@@ -526,7 +537,7 @@ class ReleaseContractTests(unittest.TestCase):
             fake_go.write_text(
                 "#!/bin/sh\n"
                 'if [ "$1 $2" = "env GOVERSION" ]; then\n'
-                "  printf 'go1.26.10\\n'\n"
+                "  printf 'go1.26.11\\n'\n"
                 "  exit 0\n"
                 "fi\n"
                 "exit 64\n",
@@ -537,7 +548,7 @@ class ReleaseContractTests(unittest.TestCase):
             env.pop("GO_VERSION", None)
             env["PATH"] = f"{temp_dir}{os.pathsep}{env['PATH']}"
             explicit_override = subprocess.run(
-                ["bash", str(installer), "--go-version", "1.27.3"],
+                ["bash", str(installer), "--go-version", "1.27.4"],
                 cwd=ROOT,
                 env=env,
                 check=False,
@@ -546,7 +557,7 @@ class ReleaseContractTests(unittest.TestCase):
             )
         self.assertEqual(explicit_override.returncode, 1)
         self.assertIn(
-            "exact Go 1.27.3 was requested",
+            "exact Go 1.27.4 was requested",
             explicit_override.stdout,
         )
 
@@ -577,7 +588,7 @@ class ReleaseContractTests(unittest.TestCase):
             fake_go.write_text(
                 "#!/bin/sh\n"
                 'if [ "$1 $2" = "env GOVERSION" ]; then\n'
-                "  printf 'go1.26.10\\n'\n"
+                "  printf 'go1.26.11\\n'\n"
                 "  exit 0\n"
                 "fi\n"
                 "exit 64\n",
@@ -595,7 +606,7 @@ class ReleaseContractTests(unittest.TestCase):
                     + "\n"
                     + selection_function.group(0)
                     + "\n"
-                    + "GO_VERSION=1.27.3\n"
+                    + "GO_VERSION=1.27.4\n"
                     + "GO_VERSION_EXPLICIT=true\n"
                     + "MISSING_DEPS=false\n"
                     + "NEED_GO=false\n"
@@ -610,7 +621,7 @@ class ReleaseContractTests(unittest.TestCase):
                     + 'INSTALLED_GO_VERSION=""\n'
                     + missing_handler
                     + "\n"
-                    + 'test "$INSTALLED_GO_VERSION" = "1.27.3"\n'
+                    + 'test "$INSTALLED_GO_VERSION" = "1.27.4"\n'
                     + 'printf "installed=%s\\n" "$INSTALLED_GO_VERSION"\n',
                 ],
                 cwd=ROOT,
@@ -619,7 +630,7 @@ class ReleaseContractTests(unittest.TestCase):
                 capture_output=True,
                 text=True,
             )
-        self.assertIn("installed=1.27.3", forced_install.stdout)
+        self.assertIn("installed=1.27.4", forced_install.stdout)
         # The privileged toolchain must always be replaced from the freshly
         # verified archive; an executable left by an earlier user is not a
         # trust signal. Keep the exact-target, root ownership, and no-group/
@@ -676,22 +687,22 @@ class ReleaseContractTests(unittest.TestCase):
             r"^go_version_is_supported\(\) \{.*?^\}", text, re.MULTILINE | re.DOTALL
         )
         self.assertIsNotNone(function)
-        support_checks = """
-go_version_is_supported go1.26.10
-go_version_is_supported go1.26.109
-go_version_is_supported go1.27.3
-go_version_is_supported go1.27.9
-! go_version_is_supported go1.25.14
-! go_version_is_supported go1.26.8
-! go_version_is_supported go1.26.10
-! go_version_is_supported go1.27.1
-! go_version_is_supported go1.27.3
-! go_version_is_supported go1.28.0
-! go_version_is_supported devel
-"""
-        subprocess.run(
-            ["bash", "-c", function.group(0) + "\n" + support_checks], check=True
+        supported_versions = ("go1.26.11", "go1.26.99", "go1.27.4", "go1.27.9")
+        unsupported_versions = (
+            "go1.25.14", "go1.26.8", "go1.26.10", "go1.27.1", "go1.27.3",
+            "go1.28.0", "devel",
         )
+        for version in supported_versions + unsupported_versions:
+            with self.subTest(version=version):
+                result = subprocess.run(
+                    [
+                        "bash", "-c",
+                        function.group(0) + '\ngo_version_is_supported "$1"',
+                        "installer-version-check", version,
+                    ],
+                    check=False,
+                )
+                self.assertEqual(result.returncode, 0 if version in supported_versions else 1)
 
     def test_makefile_respects_the_callers_go_binary(self) -> None:
         makefile = (ROOT / "Makefile").read_text(encoding="utf-8")
@@ -986,7 +997,7 @@ go_version_is_supported go1.27.9
         self.assertNotIn("OSPO", runbook)
         self.assertIn("networkcontrollers.cisco.vk", runbook)
         self.assertIn("networkcontrollerconfigs.config.cisco.vk", runbook)
-        self.assertIn("go1.26.10", runbook)
+        self.assertIn("go1.26.11", runbook)
         self.assertNotIn("go1.25", runbook)
 
     def test_all_actions_are_commit_pinned(self) -> None:

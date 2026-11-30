@@ -53,9 +53,10 @@ upgrade leaves, for enrolled devices.
 
 ## Scope and qualification
 
-These pages target `v2026.11.1`. October `v2026.10.0` contains the foundation;
-November introduces the staged activation, recovery and network-evidence
-extensions described here. Upgrade the matching CRDs, admission policies,
+These pages target the unpublished `v2026.12.0` December candidate. October
+`v2026.10.0` introduced the foundation; November `v2026.11.1` introduced the
+staged activation, recovery and network-evidence extensions described here.
+December retains that scope and qualification, with no CRD changes. Upgrade the matching CRDs, admission policies,
 chart, manager and workers together. Check [release records](releases/index.md)
 for publication status and [feature status](status.md) for qualification limits.
 

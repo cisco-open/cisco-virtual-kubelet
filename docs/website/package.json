@@ -39,7 +39,6 @@
       "fast-glob": "$fast-glob"
     },
     "postcss": "$postcss",
-    "minimatch": "10.2.4",
     "nanoid": "3.3.18",
     "js-yaml": "4.3.2",
     "source-map-js": "1.2.2",

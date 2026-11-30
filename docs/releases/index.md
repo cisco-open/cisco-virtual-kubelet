@@ -1,30 +1,44 @@
 # Releases and archive
 
 Match images, chart versions and signed artifacts to the version you install.
-This documentation targets proposed **v2026.11.1**, the corrected November
-candidate. Preparation does not establish publication. The GitHub release page
-determines artifact availability; the previous published baseline remains
-**v2026.10.0**.
+This documentation targets **v2026.12.0**, the unpublished candidate for
+**1 December 2026**. Preparation does not establish publication. Until December
+is published, use the signed **v2026.11.1** November artifacts and their matching
+documentation.
+
+## December 2026 candidate
+
+[December candidate notes](v2026.12.0.md) describe the security updates and
+CI/release reliability changes relative to published November `v2026.11.1`.
+The candidate preserves November's feature maturity, runtime gates and CRDs.
+The [December preparation record](v2026.12.0-readiness.md) separates completed
+preflight from the remaining review, lab and exact-artifact qualification gates.
+
+[Check publication and artifacts](https://github.com/cisco-open/cisco-virtual-kubelet/releases){ .md-button .md-button--primary }
+[Feature availability](../status.md){ .md-button }
 
 ## November 2026
 
-[November release notes](v2026.11.1.md) describe the changes from published
-October `v2026.10.0`, the migration path and known limitations. The
-[November preparation record](v2026.11.1-readiness.md) explains the remaining
-candidate and artifact checks, including the embedded-source packaging fix.
+**Published:** `v2026.11.1` was published on **30 October 2026**. The
+[November release notes](v2026.11.1.md) describe the changes from October
+`v2026.10.0`, the migration path and known limitations. The
+[November preparation record](v2026.11.1-readiness.md) preserves the candidate-era
+checks and embedded-source packaging correction; its historical wording does
+not change the release's published status.
 
 **Rejected and unpublished:** `v2026.11.0` failed exact staged-image licensing
 inspection. Its tag and artifacts are immutable recovery markers; do not publish
 or install that candidate. Read its [historical notes](v2026.11.0.md) and
 [rejection record](v2026.11.0-readiness.md).
 
-[Check November publication and artifacts](https://github.com/cisco-open/cisco-virtual-kubelet/releases/tag/v2026.11.1){ .md-button .md-button--primary }
-[Feature availability](../status.md){ .md-button }
+[Published November artifacts](https://github.com/cisco-open/cisco-virtual-kubelet/releases/tag/v2026.11.1){ .md-button }
 
 ## Published releases
 
-Until November is published, use the signed
-[October v2026.10.0 release](https://github.com/cisco-open/cisco-virtual-kubelet/releases/tag/v2026.10.0).
+The current published baseline is
+[November v2026.11.1](https://github.com/cisco-open/cisco-virtual-kubelet/releases/tag/v2026.11.1).
+[October v2026.10.0](https://github.com/cisco-open/cisco-virtual-kubelet/releases/tag/v2026.10.0)
+remains available for installations using that version.
 The [GitHub release list](https://github.com/cisco-open/cisco-virtual-kubelet/releases)
 is the authority for publication status and available artifacts.
 
@@ -35,6 +49,8 @@ the record at that time; it does not override the published release.
 
 | Record | Context |
 | --- | --- |
+| [v2026.11.1 notes](v2026.11.1.md) | Scope and migration notes for the published November release. |
+| [v2026.11.1 preparation record](v2026.11.1-readiness.md) | Historical pre-publication checks and embedded-source packaging correction. |
 | [v2026.11.0 notes](v2026.11.0.md) | Rejected, unpublished November candidate; embedded-source bundle failed the licensing gate. |
 | [v2026.11.0 preparation record](v2026.11.0-readiness.md) | Original preparation history and rejection marker. |
 | [October preparation notes](v2026.10.0.md) | Planned scope and upgrade considerations for v2026.10.0. |

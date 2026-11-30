@@ -1,16 +1,14 @@
 # Release runbook
 
-This is the maintainer checklist for the proposed corrected November candidate
-**v2026.11.1**, compared with published **v2026.10.0**. The original November
-release target date was **1 November 2026**; preparation does not establish
-publication. The
-[canonical November notes](docs/releases/v2026.11.1.md) define the release scope;
-the [preparation record](docs/releases/v2026.11.1-readiness.md) separates local
-preflight from the checks required on the final candidate. Preparing or merging
-this PR does not publish the release.
+This is the maintainer checklist for proposed December candidate **v2026.12.0**,
+compared with published **v2026.11.1**. Target release date: **1 December 2026**.
+The [canonical December notes](docs/releases/v2026.12.0.md) define the security
+and CI-reliability scope; the [preparation record](docs/releases/v2026.12.0-readiness.md)
+separates preflight from the required final-candidate checks. Preparation does
+not authorize publication or establish hardware qualification.
 
 Tags use strict SemVer-compatible CalVer: `vYYYY.M.PATCH` (no leading zero in
-the month). For example, `v2026.11.1` uses Helm chart version `2026.11.1`.
+the month). For example, `v2026.12.0` uses packaged chart version `2026.12.0`.
 
 The release workflow deliberately cannot create or publish a GitHub Release.
 A maintainer creates a curated draft **before** pushing the tag, the workflow
@@ -19,30 +17,24 @@ after every verification below passes. Published releases are immutable.
 
 `v2026.9.0` and `v2026.9.1` are unpublished, immutable recovery markers. The
 `v2026.9.0` workflow stopped in draft-visibility preflight before creating any
-artifact. The corrected `v2026.9.1` workflow staged 16 draft assets and pushed
-signed image and chart tags, but its release-image scan found fixed
-HIGH/CRITICAL dependency findings, so maintainers made a pre-publication no-go
-decision. Never move or delete either tag and never publish either draft.
-Neither candidate triggered documentation deployment or a Krew update.
-`v2026.9.2` was published on 1 September.
-`v2026.10.0` was published on 1 October. The
-[October readiness ledger](docs/releases/v2026.10.0-readiness.md) is a historical
-preparation snapshot, not the checklist for a new candidate.
+artifact. The corrected `v2026.9.1` workflow staged draft assets and signed
+image/chart tags, but its release-image scan failed the security gate. Never
+move or delete either tag and never publish either draft. Neither candidate
+triggered documentation deployment or a Krew update. `v2026.9.2` was published
+on 1 September and `v2026.10.0` on 1 October.
 
 `v2026.11.0` is a **rejected, unpublished, immutable recovery marker** from
 preparation PR #210, merge `089c5c4a2f13e09c2b1ef462da230841184a30f5`.
 Exact staged-image inspection found MPL-labelled embedded SD-WAN JSON without
-its copied source/attribution bundle, failing the licensing hard gate below.
-Never publish its draft, move or delete its tag, or replace its staged artifacts.
-Signed tags or a successful staging run do not establish publication readiness.
-The [rejected-candidate record](docs/releases/v2026.11.0-readiness.md) preserves
-that decision. `v2026.11.1` retains the November scope and adds the packaging
-correction; it requires a new reviewed candidate and fresh artifact verification.
+its copied source/attribution bundle. Never publish its draft, move or delete
+its tag, or replace its artifacts. The [rejected-candidate record](docs/releases/v2026.11.0-readiness.md)
+preserves that decision. Corrected November **v2026.11.1** was published on
+30 October with the packaging correction and is the December comparison baseline.
+Historical preparation records do not qualify this candidate.
 
-Do not rerun the rejected `v2026.11.0` tag workflow. Do not rerun the
-`v2026.9.0` or `v2026.9.1` tag workflows. In particular, the
-older `v2026.9.1` workflow emitted mutable image aliases before its advisory
-scan; a rerun could move those aliases outside the corrected gates below.
+Do not rerun the rejected `v2026.11.0`, `v2026.9.0` or `v2026.9.1` tag workflows.
+The older `v2026.9.1` workflow emitted mutable image aliases before its advisory
+scan; a rerun could move those aliases outside the current gates.
 
 ## Release approval policy
 
@@ -78,11 +70,11 @@ publication, using the approved release-signing identity and the gates below.
   branch. Prepare the canonical release notes, version selectors, upgrade
   instructions, and scope/limitations in this PR before requesting approval.
 - [ ] Review the complete change set from the previous release:
-  `git log --oneline v2026.10.0..HEAD` and
-  `git diff --stat v2026.10.0..HEAD`.
+  `git log --oneline v2026.11.1..HEAD` and
+  `git diff --stat v2026.11.1..HEAD`.
 - [ ] Confirm the release-facing version and source chart `appVersion` are
-  `v2026.11.1`. The release workflow must stamp the packaged chart version as
-  `2026.11.1`; source `Chart.yaml` intentionally retains its local-development
+  `v2026.12.0`. The release workflow must stamp the packaged chart version as
+  `2026.12.0`; source `Chart.yaml` intentionally retains its local-development
   chart version. Historical examples must retain their original version.
 - [ ] Regenerate committed material and require a clean diff:
 
@@ -93,7 +85,7 @@ publication, using the approved release-signing identity and the gates below.
   git diff --exit-code
   ```
 
-- [ ] Run the root Go tests with the pinned release toolchain (`go1.26.10`),
+- [ ] Run the root Go tests with the pinned release toolchain (`go1.26.11`),
   `go vet ./...`, `go test -race ./...`,
   `go run golang.org/x/vuln/cmd/govulncheck@v1.7.0 ./...`, the same exact
   vulnerability scan from `tools/terraform-provider-iosxeconfig`, and the hard
@@ -245,8 +237,8 @@ publication, using the approved release-signing identity and the gates below.
 ## 2. Verify the approved curated notes
 
 - [ ] Verify the already reviewed, committed
-  `docs/releases/v2026.11.1.md` notes from the final comparison
-  `v2026.10.0...<release_commit>`. Confirm they cover user-visible features,
+  `docs/releases/v2026.12.0.md` notes from the final comparison
+  `v2026.11.1...<release_commit>`. Confirm they cover user-visible features,
   compatibility and security changes, known limitations, upgrade steps, and
   links to the documentation. If corrections are needed, return to section 1
   for review before freezing a new commit. Use the approved committed file as
@@ -254,12 +246,12 @@ publication, using the approved release-signing identity and the gates below.
   site-relative links as tag-pinned GitHub links with the checked-in renderer
   before creating the curated GitHub draft; never edit the canonical MkDocs
   source just for GitHub.
-- [ ] Confirm the notes distinguish October's existing managed topology and
-  combined rollouts from November's staged activation, network-evidence and
-  controller-adapter additions. Review the `CiscoDevice`, `NetworkController`,
-  `IOSXESoftwareRollout` and `IOSXESoftwareUpgrade` schema changes and the full
-  generated CRD diff. Use the complete chart CRD upgrade procedure below;
-  November does not introduce a new CRD kind.
+- [ ] Confirm the notes describe December's security and CI-reliability delta
+  from November. This candidate changes no device API, CRD schema or feature
+  maturity. AP #218, app-lifecycle #213, documentation-CI split #215 and Catalyst
+  Center #204 remain excluded. Review the complete generated CRD diff and use
+  the chart CRD procedure below; older installations retain their migration
+  obligations. Adding feature scope requires renewed review and qualification.
 - [ ] Do not claim the release is available until the draft has been published.
 
 ## 3. Create the draft before the tag
@@ -267,11 +259,11 @@ publication, using the approved release-signing identity and the gates below.
 Set these in a clean maintainer shell:
 
 ```sh
-release_version=v2026.11.1
+release_version=v2026.12.0
 release_name="Cisco Virtual Kubelet ${release_version}"
 repo=cisco-open/cisco-virtual-kubelet
 repo_root="$(git rev-parse --show-toplevel)"
-release_notes_source="${repo_root}/docs/releases/v2026.11.1.md"
+release_notes_source="${repo_root}/docs/releases/v2026.12.0.md"
 release_notes="$(mktemp)"
 test -s "$release_notes_source"
 python3 "${repo_root}/.github/scripts/render_github_release_notes.py" \
@@ -355,7 +347,7 @@ git push origin "refs/tags/${release_version}"
 - [ ] Confirm the `release` workflow resolved the tag to the exact full commit
   SHA and that every job succeeded. The workflow must leave the release in
   draft state.
-- [ ] Confirm the image was built with Go 1.26.10 and reports the exact tag,
+- [ ] Confirm the image was built with Go 1.26.11 and reports the exact tag,
   full SHA, and RFC3339 UTC commit build time from both `version` and
   `--version`.
 - [ ] Confirm all four plugin archives execute on their native
@@ -370,14 +362,14 @@ git push origin "refs/tags/${release_version}"
   subject. Pin the expected GitHub Actions OIDC issuer and this repository's
   release-workflow certificate identity; do not use unconstrained keyless
   verification.
-- [ ] Pull Helm OCI chart `2026.11.1` by digest, verify its cosign signature,
+- [ ] Pull Helm OCI chart `2026.12.0` by digest, verify its cosign signature,
   inspect `Chart.yaml`, and confirm its package contains `LICENSE` identical to
   the repository root.
 - [ ] Require both the pre-merge and exact tagged-image Trivy scans to report
   zero fixed HIGH/CRITICAL findings. The tagged-image scan is a hard gate even
   though the image has already been pushed and signed. The root and Terraform
   `govulncheck` gates must also be green.
-- [ ] Confirm the mutable `2026.11` and `latest` image aliases were promoted
+- [ ] Confirm the mutable `2026.12` and `latest` image aliases were promoted
   only after both tagged-image platform scans passed and all chart, plugin, and
   16-asset draft staging completed. Both aliases must resolve to the exact
   signed image digest. During recovery, treat aliases that still resolve to an
@@ -387,28 +379,27 @@ git push origin "refs/tags/${release_version}"
 Do not publish a partial draft. If any job or verification fails, follow the
 abort rules below.
 
-## 5. Helm upgrade: apply all reviewed November CRDs first
+## 5. Helm upgrade: compare and apply the reviewed CRDs first
 
-Helm installs files under `crds/` on a fresh installation but does not
-update them during `helm upgrade`. Compared with October, November changes
-existing schemas and managed runtime contracts; it does not add a new CRD
-kind. Review the full directory, especially `CiscoDevice`, `NetworkController`,
-`IOSXESoftwareRollout` and `IOSXESoftwareUpgrade`. The directory also includes
-`networkcontrollers.cisco.vk`, `networkcontrollerconfigs.config.cisco.vk` and
-all configuration/operations schemas required by older installations.
+Helm installs files under `crds/` on a fresh installation but does not update
+them during `helm upgrade`. December retains November's CRD schemas and runtime
+contracts. Compare the complete directory, including `networkcontrollers.cisco.vk`,
+`networkcontrollerconfigs.config.cisco.vk` and all configuration/operations
+schemas. Installations older than November still need its schema and managed
+runtime migration; consult the historical November notes for those changes.
 
 Before the maintenance window, back up schemas, custom resources and Helm
 values. Review stored-object compatibility and unresolved campaigns, prepared
 receipts and mutation ownership. Do not overlap an installation migration with
 disruptive device work. Keep chart, CRDs, admission policies, manager and workers
-matched. The [November migration notes](docs/releases/v2026.11.1.md#upgrade-from-october)
+matched. The [December migration notes](docs/releases/v2026.12.0.md#upgrade-from-november)
 and [installation guide](docs/installation-maintenance.md) define the operator path.
 
 After publication, use the complete pinned chart CRD directory:
 
 ```sh
 helm pull oci://ghcr.io/cisco-open/charts/cisco-virtual-kubelet \
-  --version 2026.11.1 --untar
+  --version 2026.12.0 --untar
 kubectl get customresourcedefinitions.apiextensions.k8s.io -o yaml \
   > cvk-crds-before-upgrade.yaml
 # Save custom-resource instances and Helm values separately; schemas are not data.
@@ -422,7 +413,7 @@ kubectl wait --for=condition=Established --timeout=60s \
 
 helm upgrade <release> \
   oci://ghcr.io/cisco-open/charts/cisco-virtual-kubelet \
-  --version 2026.11.1 --namespace <namespace> \
+  --version 2026.12.0 --namespace <namespace> \
   -f <reviewed-values-file> --wait --timeout 5m
 kubectl rollout status deployment/<controller-deployment> \
   -n <namespace> --timeout=5m
@@ -455,7 +446,7 @@ records, claims or Leases as a rollback shortcut; follow
   checksums from an unauthenticated session.
 - [ ] The public Krew index already contains `cisco-vk`; do not open an initial
   submission. The `krew-index` workflow should open the normal update-bot pull
-  request for `v2026.11.1`. Wait for it to merge, verify the official index has
+  request for `v2026.12.0`. Wait for it to merge, verify the official index has
   the four expected URLs and SHA-256 values, then run `kubectl krew update`,
   install/update `cisco-vk`, and execute `kubectl cisco-vk version`.
 - [ ] Exercise a fresh Helm install and the upgrade procedure above in a clean
@@ -469,11 +460,11 @@ records, claims or Leases as a rollback shortcut; follow
   has no assets and is still a draft. Then restart at section 1.
 - **After the tag is pushed:** do not delete, force-push, or move the tag. Image
   and chart tags may already be public and signed. Leave the draft unpublished,
-  diagnose the failed workflow, and use a new patch version (`v2026.11.2`) for
+  diagnose the failed workflow, and use a new patch version (`v2026.12.1`) for
   any source or artifact change.
 - **After publication:** the release and its assets are immutable. Never replace
   an asset or retag a commit; publish corrective notes if documentation alone
-  is wrong, or cut `v2026.11.2` for code/artifact changes.
+  is wrong, or cut `v2026.12.1` for code/artifact changes.
 - **Krew update failure:** an infrastructure-only failure may be rerun. A wrong
   URL, digest, platform, archive layout, or binary requires a new patch release.
 - **Helm rollback:** rolling the Deployment/chart back does not remove CRDs or

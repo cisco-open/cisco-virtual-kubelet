@@ -1,19 +1,20 @@
 # Cisco Virtual Kubelet Provider
 
-[![Go Version](https://img.shields.io/badge/Go-1.26.10%2B-blue.svg)](https://go.dev/)
+[![Go Version](https://img.shields.io/badge/Go-1.26.11%2B-blue.svg)](https://go.dev/)
 [![Project code license](https://img.shields.io/badge/Project%20code-Apache%202.0-blue.svg)](LICENSE)
 
 A [Virtual Kubelet](https://github.com/virtual-kubelet/virtual-kubelet) provider that enables [Kubernetes](https://kubernetes.io/docs/home/) to schedule container workloads on **Cisco Catalyst** series switches and other **IOS-XE devices** — with Beta support for Cisco Nexus (NX-OS) switches — that offer [App-Hosting](https://developer.cisco.com/docs/app-hosting/) capabilities.
 
 ## Overview
 
-**Documentation for v2026.11.1 · November 2026.** Check the
-[Releases page](https://github.com/cisco-open/cisco-virtual-kubelet/releases)
-for publication status and downloadable artifacts. If November is not listed,
-`v2026.10.0` is the previous published baseline; its feature set differs from
-this documentation. `v2026.11.0` is rejected and unpublished after an
-embedded-source packaging check failed; do not use its staged artifacts. See
-[release records](docs/releases/index.md) for the correction and publication status.
+**Documentation for v2026.12.0 · unpublished December 1, 2026 candidate.** Until
+December is published on the
+[Releases page](https://github.com/cisco-open/cisco-virtual-kubelet/releases), use
+the published November `v2026.11.1` artifacts and matching documentation.
+December preserves November's feature maturity and CRDs while updating security
+dependencies and CI/release reliability. `v2026.11.0` remains rejected and
+unpublished after an embedded-source packaging check failed; do not use its
+staged artifacts. See [release records](docs/releases/index.md).
 
 This provider allows Kubernetes pods to be deployed as containers directly on Cisco devices, enabling edge computing scenarios where compute workloads run on network infrastructure. The provider communicates with Cisco devices over their native management APIs — RESTCONF on IOS-XE, and NX-API (CLI and REST/DME) on NX-OS — to manage the full container and device lifecycle.
 
@@ -48,14 +49,17 @@ This provider allows Kubernetes pods to be deployed as containers directly on Ci
 See [Production Readiness](docs/production-readiness.md) for the current NX-OS runtime-parity scope and hardening roadmap.
 See [Managed Topology and Rollouts](docs/topology-awareness.md) before enabling
 the Kubernetes 1.35+ manager-owned Node and IOS-XE campaign trust boundary.
-The November `v2026.11.1` target extends that foundation with staged IOS-XE
+November `v2026.11.1` extended that foundation with staged IOS-XE
 activation, accepted network evidence, diagnostic graphs, bounded drain/recovery
 hardening, managed public-CA trust and the Alpha SD-WAN/Nexus Dashboard adapters.
 See [PR #197 scope and future work](docs/topology-merge-scope.md) for the tested
 topology cohort, opt-in safeguards and remaining qualification. These additions
 are not part of the historical October feature table below.
-See the [November release notes](docs/releases/v2026.11.1.md) for scope and
-upgrade considerations; the public Releases page determines availability.
+December retains those capabilities and their existing qualification limits.
+See the [December candidate notes](docs/releases/v2026.12.0.md) for its security
+and release-reliability scope, and the
+[November release notes](docs/releases/v2026.11.1.md) for the feature introductions
+and migration from October.
 
 <details>
 <summary><strong>October 2026 release overview (historical)</strong></summary>
@@ -87,7 +91,7 @@ Read the [topology guide](docs/topology-awareness.md) and
 [gNOI upgrade/downgrade runbook](docs/gnoi-iosxe-upgrade-runbook.md) before opting
 in. The [October readiness ledger](docs/releases/v2026.10.0-readiness.md)
 preserves the checks and publication gates recorded during that release's
-preparation; it does not describe November readiness.
+preparation; it does not establish December candidate readiness.
 
 </details>
 
@@ -137,26 +141,26 @@ The controller is deployed on a Kubernetes cluster and watches `CiscoDevice` Cus
 
 #### Step 1: Install the published chart (Recommended)
 
-The examples target November `v2026.11.1`. Run them only after that version and
+The examples target December `v2026.12.0`. Run them only after that version and
 its artifacts appear on the public
 [Releases page](https://github.com/cisco-open/cisco-virtual-kubelet/releases).
-Otherwise use the published October `2026.10.0` chart and its matching
-documentation; November features require the November chart, CRDs and image.
+Until then, use the published November `2026.11.1` chart and its matching
+documentation. Keep the selected chart, CRDs and runtime image together.
 
 The chart and its container image are published to GitHub Container Registry with every release — no clone or custom build required:
 
 ```bash
 helm install cvk oci://ghcr.io/cisco-open/charts/cisco-virtual-kubelet \
-  --version 2026.11.1 \
+  --version 2026.12.0 \
   --namespace cvk-system --create-namespace
 ```
 
-**NOTE:** This deploys the signed `ghcr.io/cisco-open/cisco-virtual-kubelet` image by default — no `--set image.*` needed. The chart `--version` matches the release's SemVer-compatible CalVer without the leading `v` (for example, `v2026.11.1` → `2026.11.1`); see [Releases](https://github.com/cisco-open/cisco-virtual-kubelet/releases) for the current version.
+**NOTE:** This deploys the signed `ghcr.io/cisco-open/cisco-virtual-kubelet` image by default — no `--set image.*` needed. The chart `--version` matches the release's SemVer-compatible CalVer without the leading `v` (for example, `v2026.12.0` → `2026.12.0`); see [Releases](https://github.com/cisco-open/cisco-virtual-kubelet/releases) for the current version.
 
 **Optionally:** Verify the chart signature before installing.
 
 ```bash
-cosign verify ghcr.io/cisco-open/charts/cisco-virtual-kubelet:2026.11.1 \
+cosign verify ghcr.io/cisco-open/charts/cisco-virtual-kubelet:2026.12.0 \
   --certificate-identity-regexp "https://github.com/cisco-open/cisco-virtual-kubelet/.github/workflows/release.yml@refs/tags/v.*" \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
 ```
@@ -165,15 +169,16 @@ cosign verify ghcr.io/cisco-open/charts/cisco-virtual-kubelet:2026.11.1 \
 <summary><strong>Upgrade From Earlier Releases</strong></summary>
 
 Helm does not upgrade files under `crds/`. Pull the new chart and apply its
-CRDs **before** `helm upgrade`. November refreshes 18 existing CRD manifests,
-with substantive schema changes in four; it adds no new CRD kinds. Back up the
-live definitions and custom resources,
+CRDs **before** `helm upgrade`. December leaves November's CRDs unchanged.
+For installations upgrading from October, November refreshed 18 existing CRD
+manifests, with substantive schema changes in four and no new kinds; apply the
+complete selected chart's CRDs. Back up the live definitions and custom resources,
 preserve reviewed Helm values, and review the server-side diff before the
 explicit ownership handoff from Helm:
 
 ```bash
 helm pull oci://ghcr.io/cisco-open/charts/cisco-virtual-kubelet \
-  --version 2026.11.1 --untar
+  --version 2026.12.0 --untar
 kubectl get customresourcedefinitions.apiextensions.k8s.io -o yaml \
   > cvk-crds-before-upgrade.yaml
 kubectl diff --server-side --force-conflicts \
@@ -183,7 +188,7 @@ kubectl apply --server-side --force-conflicts \
 kubectl wait --for=condition=Established --timeout=60s \
   -f cisco-virtual-kubelet/crds/
 helm upgrade cvk oci://ghcr.io/cisco-open/charts/cisco-virtual-kubelet \
-  --version 2026.11.1 --namespace cvk-system
+  --version 2026.12.0 --namespace cvk-system
 ```
 
 `kubectl diff` returns status 1 when differences exist. The force flag applies
@@ -323,7 +328,7 @@ For local development and testing, the VK provider can be run directly against a
 
 ### Prerequisites
 
-- [Go](https://go.dev/doc/devel/release) 1.26.10+ on the 1.26 line, or 1.27.3+
+- [Go](https://go.dev/doc/devel/release) 1.26.11+ on the 1.26 line, or 1.27.4+
   on the 1.27 line
 
 ### Build and run locally
