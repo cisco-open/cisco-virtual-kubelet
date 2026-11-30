@@ -1,8 +1,26 @@
 # AP app-hosting assessment for 1 December 2026
 
-Assessment date: **21 November 2026**. Target: AP scope for the **1 December
-2026 integration commit**. This is a feature assessment, not a declaration that
-a December release has been published or that its full release gates passed.
+**30 November 2026 decision.** Keep AP app hosting in draft for separate
+qualification. The [December release candidate](https://github.com/cisco-open/cisco-virtual-kubelet/pull/219)
+includes the security baseline. AP inclusion requires the evidence listed below.
+
+## Security revalidation on 30 November
+
+The [21 November smoke run](https://github.com/cisco-open/cisco-virtual-kubelet/actions/runs/44945998224)
+passed on `d245ecbe`. A 29 November source scan of that same commit found
+reachable [GO-2026-6974](https://pkg.go.dev/vuln/GO-2026-6974) in OpenTelemetry
+Logs SDK 0.21.0. This revision updates the controller to SDK 1.47.0. It also
+adopts the December website dependency fixes for Next.js 16.4.5 and minimatch,
+with the corresponding lockfile and redistribution notices.
+
+With Go 1.26.11, `govulncheck@v1.7.0` reported zero reachable vulnerabilities
+in the controller, exporter and Terraform modules. The controller still had
+three uncalled findings and the exporter had one. Root `go mod tidy -diff`,
+race tests across 15 AP driver, provider and telemetry packages, and the
+exporter race suite passed. With Node 24.20.0, the locked website install,
+audit (zero findings), lint, production build and source/built license checks
+passed. Hardware tests were disabled. Review fresh CI for this revision and
+record the physical qualification evidence below before changing draft status.
 
 ## Baseline and decision
 
@@ -38,7 +56,7 @@ evidence must name the reviewed candidate commit.
 | Image security | The first hosted CI run flagged CVE-2026-78661 in both controller images. The root and independent Terraform modules now select `golang.org/x/net v0.62.0` and its required companion dependency updates. Image-scan severity and failure thresholds remain unchanged. |
 | Build and documentation | CI now tests, vets, cross-builds and vulnerability-scans the exporter's nested module. Its build helper explicitly downloads license sources for selected dependencies, including unused indirect modules; CI builds from an empty module cache to verify this. A platform guide and candidate manifests describe supported behavior and limitations. |
 
-## Local validation
+## Local validation on 21 November
 
 Validation environment: Darwin/ARM64, Go **1.26.11**. All AP hardware flags
 were disabled. Mock HTTP/TLS/SSH endpoints ran on loopback; no physical AP or
@@ -129,9 +147,9 @@ advisory mappings. Unrelated dependency upgrades remain outside this change.
 - AP physical inventory is not attested. Managed topology, software campaigns,
   controller-based provisioning, broad model support and production maturity
   are not established by these tests.
-- The public artifacts and global version selectors remain the November
-  baseline. The final December preparation must choose its version, review the
-  complete release delta and satisfy `RELEASE.md` before tagging/publication.
+- Published November `v2026.11.1` is the baseline for this AP proposal. The
+  separate December `v2026.12.0` preparation tracks its scope and evidence in
+  [PR #219](https://github.com/cisco-open/cisco-virtual-kubelet/pull/219).
 
 See the [AP operator guide](../configuration-ap.md) for configuration and the
 [Cisco prerequisites](https://developer.cisco.com/docs/app-hosting-ap/device-prerequisites/)
