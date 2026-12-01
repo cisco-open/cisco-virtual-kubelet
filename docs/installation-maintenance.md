@@ -9,15 +9,17 @@ device, use the [IOS-XE upgrade and downgrade runbook](gnoi-iosxe-upgrade-runboo
 ## Before you start
 
 - Confirm the Kubernetes context, Helm release and release namespace. Examples
-  use release `cvk`, namespace `cvk-system`, and target chart `2026.11.1`.
+  use release `cvk`, namespace `cvk-system`, and target chart `2026.12.0`.
   Check the [Releases page](https://github.com/cisco-open/cisco-virtual-kubelet/releases)
-  for publication and artifacts before running them. If November is not listed,
-  `2026.10.0` remains the previous published baseline. Substitute your
+  for publication and artifacts before running them. December is an unpublished
+  candidate; use the published November `2026.11.1` baseline until December is
+  available. Substitute your
   installation's names.
 - Read the target release's migration notes and verify the chart's provenance
   through your normal release-verification process. Keep its chart and image
-  versions aligned. Features introduced in `v2026.11.1` require the November
-  CRDs, admission policies, chart, manager and workers together.
+  versions aligned. December retains the features introduced in `v2026.11.1`
+  and their maturity limits. Keep the selected release's CRDs, admission
+  policies, chart, manager and workers together.
 - Back up both CRD definitions and the custom resources in the `cisco.vk`,
   `config.cisco.vk` and `ops.cisco.vk` API groups, across all relevant namespaces.
   Retain your existing Helm values, previous chart and recovery procedure.
@@ -37,7 +39,7 @@ mistaken for the selected release.
 
 ```bash
 helm pull oci://ghcr.io/cisco-open/charts/cisco-virtual-kubelet \
-  --version 2026.11.1 --untar
+  --version 2026.12.0 --untar
 
 helm get values cvk --namespace cvk-system -o yaml \
   > cvk-values-before-upgrade.yaml
@@ -77,18 +79,21 @@ kubectl wait --for=condition=Established --timeout=60s \
 kubectl get -f cisco-virtual-kubelet/crds/
 ```
 
-November refreshes 18 existing CRD manifests; it adds no new CRD kinds.
-Four have substantive schema changes: `CiscoDevice`, `NetworkController`,
-`IOSXESoftwareRollout` and `IOSXESoftwareUpgrade`. The other 14 have generator
-metadata updates. `IOSXESoftwareRollout` already exists in October.
-Apply the complete CRD directory from the pinned November chart before its
+December extends the November `CiscoDevice.spec.driver` enum with `AP`. Apply
+the updated CRD and upgrade to the matching controller before creating an AP
+`CiscoDevice`. See the [AP enrollment guide](configuration-ap.md). For installations
+upgrading from October, November refreshed 18 existing CRD manifests without
+adding new kinds. Four had substantive schema changes: `CiscoDevice`,
+`NetworkController`, `IOSXESoftwareRollout` and `IOSXESoftwareUpgrade`; the other
+14 had generator metadata updates. `IOSXESoftwareRollout` already existed in
+October. Apply the complete CRD directory from the selected chart before its
 controller upgrade; retaining the October definitions is insufficient.
 
 ### 3. Upgrade and verify the controller
 
 ```bash
 helm upgrade cvk oci://ghcr.io/cisco-open/charts/cisco-virtual-kubelet \
-  --version 2026.11.1 \
+  --version 2026.12.0 \
   --namespace cvk-system \
   -f cvk-values-upgrade.yaml
 kubectl rollout status deployment/cvk-cisco-virtual-kubelet-controller \
@@ -122,8 +127,9 @@ missing CRDs can block startup.
 
 A CRD does not supply an adapter missing from the running image. The `sdwan` and
 `nexus-dashboard` adapters and `NetworkController.spec.deviceAdoption` are
-introduced in `v2026.11.1`; use the matching November chart and image. Keep the
-adapters' Alpha qualification and supported-operation limits in view.
+introduced in `v2026.11.1` and retained in December; use a matching chart and
+image from the selected release. Keep the adapters' Alpha qualification and
+supported-operation limits in view.
 
 ## Roll back a release
 

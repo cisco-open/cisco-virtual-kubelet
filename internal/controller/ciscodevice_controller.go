@@ -814,7 +814,9 @@ func (r *CiscoDeviceReconciler) Reconcile(ctx context.Context, req ctrl.Request)
 		mutationWorkerMayBeRunning := gnoiMutationsEnabled || templateMutationsEnabled ||
 			(mutationLifecyclePending && !mutationCleanupComplete)
 		deviceTrustWasMounted := slices.ContainsFunc(deploy.Spec.Template.Spec.Volumes, func(v corev1.Volume) bool { return v.Name == deviceTLSCAVolume })
-		if r.ManagedTopology || managed.Managed || managed.LegacyWorker || signerMayBeResident || mutationWorkerMayBeRunning || deviceTLSCA.name != "" || deviceTrustWasMounted {
+		// AP lifecycle locks are local to a worker. Finish its termination before
+		// a replacement can install or remove applications on the same AP.
+		if device.Spec.Driver == ciskov1.DeviceDriverAP || r.ManagedTopology || managed.Managed || managed.LegacyWorker || signerMayBeResident || mutationWorkerMayBeRunning || deviceTLSCA.name != "" || deviceTrustWasMounted {
 			deploy.Spec.Strategy = appsv1.DeploymentStrategy{Type: appsv1.RecreateDeploymentStrategyType}
 		} else {
 			deploy.Spec.Strategy = appsv1.DeploymentStrategy{

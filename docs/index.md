@@ -14,10 +14,13 @@ using familiar Kubernetes workflows. Start with device setup and app hosting.
 [Get started](getting-started.md){ .md-button .md-button--primary }
 [Understand the basics](concepts.md){ .md-button }
 
-**Documentation for v2026.11.1 · November 2026.** The
+**Documentation for v2026.12.0 · unpublished December 1, 2026 candidate.** The
 [Releases page](https://github.com/cisco-open/cisco-virtual-kubelet/releases)
 determines publication status and artifact availability. Match your installed
-version to the [feature availability](status.md) and upgrade guidance.
+version to the [feature availability](status.md) and upgrade guidance. Use
+published November `v2026.11.1` until December is available. December proposes opt-in Alpha
+[Catalyst AP app hosting](configuration-ap.md), security updates and CI reliability
+fixes. See the [candidate notes](releases/v2026.12.0.md).
 { .cvk-version-note }
 
 </div>
@@ -95,7 +98,7 @@ controllers use separate adapter workers.
 
 ## Status
 
-This documentation describes the `v2026.11.1` target. The [status page](status.md)
+This documentation describes the `v2026.12.0` candidate. The [status page](status.md)
 separates implemented capabilities, feature maturity and qualification limits.
 Check [release records](releases/index.md) for publication and installed-version
 context.
@@ -103,7 +106,7 @@ context.
 ### Feature maturity
 
 IOS-XE App-Hosting is Stable; NX-OS, configuration and telemetry are Beta.
-Controller adapters and `IOSXESoftwareRollout` campaigns are Alpha. Managed topology
+AP app hosting, controller adapters and `IOSXESoftwareRollout` campaigns are Alpha. Managed topology
 requires Kubernetes 1.35+ and separates app-hosting and network-management
 ServiceAccounts. Write-class gNOI requires explicit opt-in. PDB-aware drain is
 **disabled by default**, with no zero-downtime guarantee.
@@ -122,8 +125,8 @@ App-Hosting, Network as Code and device protocols.
 
 ### Release records { #what-is-new-for-october }
 
-The [release archive](releases/index.md) distinguishes November preparation and
-published artifacts from historical October notes, readiness records and dated
-handoffs.
+The [release archive](releases/index.md) separates December candidate preparation
+from the published November baseline, historical October notes, readiness records
+and dated handoffs.
 
 </div>

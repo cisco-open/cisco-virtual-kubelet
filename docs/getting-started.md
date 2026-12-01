@@ -40,20 +40,20 @@ See the platform-specific install guide for the exact IOS-XE CLI snippets: [Cata
 The controller watches `CiscoDevice` custom resources and creates a Virtual Kubelet deployment for each one.
 
 The release chart needs no source checkout, image build, or private registry.
-These commands target November `v2026.11.1`; run them only after that version
+These commands target the unpublished December `v2026.12.0` candidate; run them only after that version
 and its artifacts appear on the
 [Releases page](https://github.com/cisco-open/cisco-virtual-kubelet/releases).
-If it is not listed, use the published October `2026.10.0` chart with its
+Until then, use the published November `2026.11.1` chart with its
 matching documentation. Do not use the rejected, unpublished `v2026.11.0`
 artifacts. The chart selects its matching signed image automatically.
 
 ```bash
 helm install cvk oci://ghcr.io/cisco-open/charts/cisco-virtual-kubelet \
-  --version 2026.11.1 \
+  --version 2026.12.0 \
   --namespace cvk-system --create-namespace
 ```
 
-This pulls the signed `ghcr.io/cisco-open/cisco-virtual-kubelet` image by default. The chart `--version` matches the release's SemVer-compatible CalVer without the leading `v` (for example, `v2026.11.1` → `2026.11.1`); see [Releases](https://github.com/cisco-open/cisco-virtual-kubelet/releases) for the current one.
+This pulls the signed `ghcr.io/cisco-open/cisco-virtual-kubelet` image by default. The chart `--version` matches the release's SemVer-compatible CalVer without the leading `v` (for example, `v2026.12.0` → `2026.12.0`); see [Releases](https://github.com/cisco-open/cisco-virtual-kubelet/releases) for the current one.
 
 The chart installs:
 
@@ -303,15 +303,19 @@ cvk00000_a1b2c3d4...                      RUNNING
 ## Upgrading an existing release
 
 Helm installs CRDs during the first install but does not upgrade them. Before
-upgrading to `2026.11.1`, confirm publication as described above, pull that
-chart, and back up the live definitions and custom resources. November refreshes
+upgrading to `2026.12.0`, confirm publication as described above, pull that
+chart, and back up the live definitions and custom resources. December adds `AP`
+to the allowed values of `CiscoDevice.spec.driver`. Apply the updated CRD and
+upgrade the controller before [enrolling an AP](configuration-ap.md). For
+upgrades from October, November refreshed
 18 existing CRD manifests, with substantive schema changes in four and no new
-kinds. Preserve reviewed Helm values, inspect the server-side diff, and apply the reviewed schemas with an
+kinds; review the complete selected chart's CRDs. Preserve reviewed Helm values,
+inspect the server-side diff, and apply the reviewed schemas with an
 explicit Helm field-ownership handoff:
 
 ```bash
 helm pull oci://ghcr.io/cisco-open/charts/cisco-virtual-kubelet \
-  --version 2026.11.1 --untar
+  --version 2026.12.0 --untar
 kubectl get customresourcedefinitions.apiextensions.k8s.io -o yaml \
   > cvk-crds-before-upgrade.yaml
 kubectl diff --server-side --force-conflicts \
@@ -322,7 +326,7 @@ kubectl wait --for=condition=Established --timeout=60s \
   -f cisco-virtual-kubelet/crds/
 
 helm upgrade cvk oci://ghcr.io/cisco-open/charts/cisco-virtual-kubelet \
-  --version 2026.11.1 \
+  --version 2026.12.0 \
   --namespace cvk-system
 kubectl rollout status deployment/cvk-cisco-virtual-kubelet-controller \
   --namespace cvk-system
@@ -374,7 +378,7 @@ candidates can also have tags.
 ```bash
 git clone https://github.com/cisco-open/cisco-virtual-kubelet.git
 cd cisco-virtual-kubelet
-VERSION=v2026.11.1  # use only after publication; otherwise select a published baseline
+VERSION=v2026.12.0  # use only after publication; otherwise select a published baseline
 git checkout "$VERSION"
 IMAGE_REPOSITORY=ghcr.io/your-org/cisco-vk  # replace with your registry path
 

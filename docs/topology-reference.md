@@ -555,7 +555,7 @@ PodGroup explicitly. `CompositePodGroup` is also intentionally disabled; it is
 a separate alpha surface and is not required for single-level CVK topology.
 
 The separately gated
-[`experimental-native-tas-v1.37.yaml`](https://github.com/cisco-open/cisco-virtual-kubelet/blob/v2026.11.1/examples/topology/experimental-native-tas-v1.37.yaml)
+[`experimental-native-tas-v1.37.yaml`](https://github.com/cisco-open/cisco-virtual-kubelet/blob/v2026.12.0/examples/topology/experimental-native-tas-v1.37.yaml)
 shows a Workload template, standalone PodGroup, and Pods using only the default
 scheduler and CVK-projected Node labels. It is deliberately excluded from the
 Kubernetes 1.35 qualification test and must not be applied until discovery and
