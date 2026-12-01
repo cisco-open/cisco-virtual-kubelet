@@ -7,8 +7,8 @@ A [Virtual Kubelet](https://github.com/virtual-kubelet/virtual-kubelet) provider
 
 ## Overview
 
-**Documentation for v2026.12.0 · unpublished December 1, 2026 candidate.** The
-candidate proposes opt-in Alpha [Catalyst AP app hosting](docs/configuration-ap.md),
+**Documentation for v2026.12.0.** December adds opt-in Alpha
+[Catalyst AP app hosting](docs/configuration-ap.md),
 security updates and CI reliability fixes. The AP driver uses the native IOx
 CAF HTTPS API. Physical AP qualification is pending. See the
 [AP assessment](docs/releases/2026-12-ap-readiness.md).
@@ -49,7 +49,7 @@ This provider allows Kubernetes pods to be deployed as containers directly on Ci
 - **Cisco Catalyst 8000V virtual routers**
 - **Cisco Catalyst 9000 switches**
 - **Cisco Nexus switches (NX-OS)** *(Beta)*
-- **Cisco Catalyst APs with IOx CAF** *(Alpha candidate, model and firmware qualification pending)*
+- **Cisco Catalyst APs with IOx CAF** *(opt-in Alpha, model and firmware qualification pending)*
 
 See [Production Readiness](docs/production-readiness.md) for the current NX-OS runtime-parity scope and hardening roadmap.
 See [Managed Topology and Rollouts](docs/topology-awareness.md) before enabling
@@ -61,7 +61,7 @@ See [PR #197 scope and future work](docs/topology-merge-scope.md) for the tested
 topology cohort, opt-in safeguards and remaining qualification. These additions
 are not part of the historical October feature table below.
 December retains those capabilities and their existing qualification limits.
-See the [December candidate notes](docs/releases/v2026.12.0.md) for AP app hosting, security
+See the [December release notes](docs/releases/v2026.12.0.md) for AP app hosting, security
 updates and release reliability, and the
 [November release notes](docs/releases/v2026.11.1.md) for the feature introductions
 and migration from October.

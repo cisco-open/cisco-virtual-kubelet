@@ -13,6 +13,7 @@ For device-side prerequisites (IOS-XE CLI config, DHCP pools, VLANs, etc.) and p
 
 - [Catalyst 8000V](configuration-cat8000v.md) — VirtualPortGroup install
 - [Catalyst 9000](configuration-cat9000.md) — AppGigabitEthernet install (access and trunk)
+- [Catalyst AP](configuration-ap.md) — native IOx app hosting (opt-in Alpha)
 
 ## Minimal spec
 
@@ -77,7 +78,7 @@ below. See the [CLI reference](cisco-vk-cli.md#cisco-vk-run) for the full list.
 
 | Field | Type | Required | Default | Notes |
 |---|---|---|---|---|
-| `driver` | enum | yes | — | `XE`, `NXOS`, `AP`, `XR`, `OPENCONFIG`, `FAKE`. `AP` is the [December Alpha candidate](configuration-ap.md) for native IOx packages. `XE` is the broadest production driver. `NXOS` supports NX-API CLI app-hosting plus the initial NX-API REST/DME `NXOSConfig` Network as Code slice (`system`, `feature`, `feature_set`, `vlan`, `interface_ethernet`). `XR` and `OPENCONFIG` remain reserved placeholders. |
+| `driver` | enum | yes | — | `XE`, `NXOS`, `AP`, `XR`, `OPENCONFIG`, `FAKE`. `AP` supports [native IOx app hosting](configuration-ap.md) as an opt-in Alpha feature. `XE` is the broadest production driver. `NXOS` supports NX-API CLI app-hosting plus the initial NX-API REST/DME `NXOSConfig` Network as Code slice (`system`, `feature`, `feature_set`, `vlan`, `interface_ethernet`). `XR` and `OPENCONFIG` remain reserved placeholders. |
 | `address` | string | yes | — | Management IP or hostname |
 | `port` | int (1–65535) | no | AP: 8443; otherwise 443 (TLS) / 80 | Device API port. AP always uses HTTPS. IOS-XE uses RESTCONF/NETCONF/gNMI depending on transport; NX-OS uses NX-API CLI and NX-API REST/DME over HTTP(S). |
 | `username` | string | yes | — | Device username |

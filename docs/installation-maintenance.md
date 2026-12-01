@@ -11,10 +11,8 @@ device, use the [IOS-XE upgrade and downgrade runbook](gnoi-iosxe-upgrade-runboo
 - Confirm the Kubernetes context, Helm release and release namespace. Examples
   use release `cvk`, namespace `cvk-system`, and target chart `2026.12.0`.
   Check the [Releases page](https://github.com/cisco-open/cisco-virtual-kubelet/releases)
-  for publication and artifacts before running them. December is an unpublished
-  candidate; use the published November `2026.11.1` baseline until December is
-  available. Substitute your
-  installation's names.
+  for publication and artifacts before running them. Use the published November
+  `2026.11.1` baseline until December is available. Substitute your installation's names.
 - Read the target release's migration notes and verify the chart's provenance
   through your normal release-verification process. Keep its chart and image
   versions aligned. December retains the features introduced in `v2026.11.1`
