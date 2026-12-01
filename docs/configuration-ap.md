@@ -1,6 +1,6 @@
 # Catalyst Access Point app hosting
 
-December proposes the `AP` driver as an **opt-in Alpha feature**.
+The `AP` driver is an **opt-in Alpha feature** introduced in `v2026.12.0`.
 It connects directly to the AP's native IOx CAF HTTPS API to install, activate,
 start, inspect, stop, deactivate, and uninstall prebuilt application packages.
 The worker connects to each access point directly. November images predate this driver.
@@ -27,7 +27,7 @@ select plaintext. `insecureSkipVerify` is only suitable for an isolated lab.
 
 ## Enroll and schedule
 
-Apply the candidate’s CiscoDevice CRD and run the matching manager and worker
+Apply the December CiscoDevice CRD and run the matching manager and worker
 images before enrollment. The CRD must accept `spec.driver: AP`. Create a credential
 Secret in the device namespace containing the `password` key, then configure:
 

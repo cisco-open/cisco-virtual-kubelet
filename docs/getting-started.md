@@ -40,8 +40,8 @@ See the platform-specific install guide for the exact IOS-XE CLI snippets: [Cata
 The controller watches `CiscoDevice` custom resources and creates a Virtual Kubelet deployment for each one.
 
 The release chart needs no source checkout, image build, or private registry.
-These commands target the unpublished December `v2026.12.0` candidate; run them only after that version
-and its artifacts appear on the
+These commands target December `v2026.12.0`. Check for the release and its
+artifacts on the
 [Releases page](https://github.com/cisco-open/cisco-virtual-kubelet/releases).
 Until then, use the published November `2026.11.1` chart with its
 matching documentation. Do not use the rejected, unpublished `v2026.11.0`

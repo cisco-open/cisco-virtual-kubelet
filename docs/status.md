@@ -1,6 +1,6 @@
 # Status and feature maturity
 
-This is the capability summary for **v2026.12.0 · unpublished December 1, 2026 candidate**. The
+This is the capability summary for **v2026.12.0**. The
 [Releases page](https://github.com/cisco-open/cisco-virtual-kubelet/releases)
 determines publication status and identifies installable versions and artifacts.
 Preparation notes alone do not establish publication. Earlier records remain
@@ -18,9 +18,9 @@ Managed topology separates app-hosting and network-management ServiceAccounts.
 Native admission and exact worker binding complement RBAC; see the
 [security boundary](security.md) before enabling operational changes.
 
-## December candidate
+## December capabilities
 
-December proposes **opt-in Alpha Catalyst AP app hosting** for prebuilt IOx
+December adds **opt-in Alpha Catalyst AP app hosting** for prebuilt IOx
 packages. Apply the December `CiscoDevice` CRD and upgrade the controller before
 enrolling a device with `spec.driver: AP`.
 Read the [AP guide](configuration-ap.md) and
@@ -57,7 +57,7 @@ The previous published baseline is November
 [v2026.11.1](https://github.com/cisco-open/cisco-virtual-kubelet/releases/tag/v2026.11.1),
 published on 30 October 2026. December updates security dependencies and
 CI/release reliability. Existing November capabilities retain their maturity
-classifications and runtime feature gates. See the [candidate notes](releases/v2026.12.0.md).
+classifications and runtime feature gates. See the [December release notes](releases/v2026.12.0.md).
 The controller adapters, managed public-CA projection and staged topology
 activation/evidence/recovery extensions described here were introduced in
 `v2026.11.1`. When upgrading from October, update the matching CRDs, admission

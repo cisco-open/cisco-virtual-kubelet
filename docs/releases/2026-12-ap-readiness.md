@@ -1,9 +1,11 @@
 # AP app-hosting assessment for 1 December 2026
 
-**Proposed December scope.** The combined candidate includes Alpha Catalyst AP
-app hosting from PR #218 alongside the security and release changes from PR
-#219. The AP feature PR stays in draft while physical qualification is pending.
-The [December preparation record](v2026.12.0-readiness.md) tracks the combined gates.
+[PR #219](https://github.com/cisco-open/cisco-virtual-kubelet/pull/219) merged
+Alpha Catalyst AP app hosting from
+[PR #218](https://github.com/cisco-open/cisco-virtual-kubelet/pull/218) into
+`main` on 1 December 2026. Physical AP qualification on the integrated revision
+remains open. The [December preparation record](v2026.12.0-readiness.md) links to
+the merge and repository checks.
 
 ## Security revalidation on 30 November
 
@@ -21,7 +23,8 @@ race tests across 15 AP driver, provider and telemetry packages, and the
 exporter race suite passed. With Node 24.20.0, the locked website install,
 audit (zero findings), lint, production build and source/built license checks
 passed. Hardware tests were disabled. [All six hosted jobs on the AP input](https://github.com/cisco-open/cisco-virtual-kubelet/actions/runs/46396429731)
-passed on `10adb942`. Record CI and physical evidence against the combined candidate.
+passed on `10adb942`. See the [December preparation record](v2026.12.0-readiness.md)
+for integrated CI and the outstanding physical evidence.
 
 ## Baseline and decision
 

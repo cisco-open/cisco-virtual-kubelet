@@ -1,20 +1,19 @@
 # Releases and archive
 
 Match images, chart versions and signed artifacts to the version you install.
-This documentation targets **v2026.12.0**, the unpublished candidate for
-**1 December 2026**. Preparation does not establish publication. Until December
-is published, use the signed **v2026.11.1** November artifacts and their matching
-documentation.
+This documentation targets **v2026.12.0**. Check the GitHub Releases page
+for publication status. Until December is published, use the signed
+**v2026.11.1** November artifacts and their matching documentation.
 
-## December 2026 candidate
+## December 2026
 
-[December candidate notes](v2026.12.0.md) cover opt-in Alpha
+[December release notes](v2026.12.0.md) cover opt-in Alpha
 [Catalyst AP app hosting](../configuration-ap.md), security updates and CI
 reliability changes relative to published November `v2026.11.1`. Existing
 November features retain their maturity. AP enrollment requires the December
 `CiscoDevice` CRD, which adds `AP` to the `spec.driver` enum.
-The [December preparation record](v2026.12.0-readiness.md) separates completed
-preflight from the remaining review, lab and exact-artifact qualification gates.
+The [December preparation record](v2026.12.0-readiness.md) links to the PR
+approval and lab results and tracks AP qualification and artifact verification.
 
 [Check publication and artifacts](https://github.com/cisco-open/cisco-virtual-kubelet/releases){ .md-button .md-button--primary }
 [Feature availability](../status.md){ .md-button }
@@ -37,7 +36,7 @@ or install that candidate. Read its [historical notes](v2026.11.0.md) and
 
 ## Published releases
 
-The current published baseline is
+The December comparison baseline is
 [November v2026.11.1](https://github.com/cisco-open/cisco-virtual-kubelet/releases/tag/v2026.11.1).
 [October v2026.10.0](https://github.com/cisco-open/cisco-virtual-kubelet/releases/tag/v2026.10.0)
 remains available for installations using that version.
