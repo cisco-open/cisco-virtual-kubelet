@@ -4,8 +4,10 @@
 Alpha Catalyst AP app hosting from
 [PR #218](https://github.com/cisco-open/cisco-virtual-kubelet/pull/218) into
 `main` on 1 December 2026. Physical AP qualification on the integrated revision
-remains open. The [December preparation record](v2026.12.0-readiness.md) links to
-the merge and repository checks.
+remains open as follow-up work for the opt-in Alpha feature and does not block
+`v2026.12.0`. This release makes no claim of production readiness or completed
+AP hardware qualification. The [December preparation record](v2026.12.0-readiness.md)
+links to the merge and repository checks.
 
 ## Security revalidation on 30 November
 
@@ -34,13 +36,14 @@ The assessed remote branch is `wlc` at
 AP IOx CAF driver and an optional direct-AP metrics exporter. There is no WLC
 adapter in this change.
 
-**Recommended maturity: Alpha, with bounded platform qualification.** The
+**Release maturity: opt-in Alpha; physical platform qualification pending.** The
 initial branch needed fixes before inclusion: its port and capacity defaults
 were bypassed by normal integration, its synthetic inventory could not resolve
 Kubernetes identities reliably, lifecycle retries could remove successfully
 installed applications, and metrics failures could appear successful. The
-changes below address these software defects. Final hardware and protected CI
-evidence must name the reviewed candidate commit.
+changes below address these software defects. Protected CI evidence must name
+the reviewed candidate commit. Follow-up hardware evidence must name the tested
+commit, AP model and firmware before supporting a qualification claim.
 
 ## Assessment and remediation
 
@@ -100,7 +103,11 @@ become ready after a successful read and return to unknown on loss of CAF.
 A loopback TLS regression covers startup, an outage and recovery.
 Repeat that sequence on the target firmware.
 
-## Required evidence before AP release qualification
+## Follow-up evidence for AP platform qualification
+
+These checks track physical platform qualification and any future maturity
+claims. Pending AP hardware results do not block the December Alpha release.
+The protected repository checks in item 1 remain required for publication.
 
 1. Run the protected repository checks on the final reviewed commit, including
    root and nested-module tests/vet/vulnerability scans, generated-file parity,

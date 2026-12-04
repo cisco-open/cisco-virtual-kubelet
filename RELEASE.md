@@ -249,8 +249,12 @@ publication, using the approved release-signing identity and the gates below.
   source just for GitHub.
 - [ ] Confirm the notes cover Alpha AP app hosting, security updates and CI
   reliability. Review the added CiscoDevice driver enum in both generated CRD
-  copies. Verify the [AP qualification record](docs/releases/2026-12-ap-readiness.md)
-  against the target model, firmware and combined candidate. The separate
+  copies. Confirm the [AP qualification record](docs/releases/2026-12-ap-readiness.md)
+  accurately describes the opt-in Alpha feature and its pending physical
+  qualification. Physical AP qualification is follow-up work and does not block
+  `v2026.12.0`; do not claim production readiness or a qualified model/firmware
+  combination without recorded evidence. Maintainer approval, protected
+  Cat8kv/Cat9k checks and artifact verification remain required. The separate
   Standard/Verified lifecycle (#213), docs-CI redesign (#215) and Catalyst
   Center (#204) proposals are outside this release.
 - [ ] Do not claim the release is available until the draft has been published.
