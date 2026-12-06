@@ -7,6 +7,93 @@ change standalone or existing secure-gNOI behavior until explicitly enabled.
 The workload-drain extension has a second default-off administrator gate and
 does not change the existing `BlockIfRunning` rollout default.
 
+## Observability
+
+`serviceMonitor.enabled=true` creates a headless Service and a Prometheus
+Operator ServiceMonitor for the **manager's** `/metrics` endpoint. Install the
+ServiceMonitor CRD first and configure your Prometheus instance to select the
+monitor's namespace and labels. `serviceMonitor.labels` can supply any labels
+required by that selection.
+
+The manager listener, named container port, Service, and NetworkPolicy scrape
+ingress all use the port from `controller.metricsBindAddress` (default
+`:8080`). For example:
+
+```yaml
+controller:
+  metricsBindAddress: ":9090"
+serviceMonitor:
+  enabled: true
+networkPolicy:
+  enabled: true
+  scraperCIDRs: ["10.42.8.0/24"] # actual Prometheus source addresses
+```
+
+IPv4 and bracketed IPv6 bind addresses are supported. Setting the bind address
+to `"0"` disables the metrics listener; disable the ServiceMonitor and scrape
+ingress too. A loopback listener cannot be scraped through this Service. The
+chart does not create per-device worker ServiceMonitors. Discover virtual
+Nodes and scrape their authenticated HTTPS `/metrics/resource` endpoint
+separately, as described in the [observability guide](../../docs/observability.md).
+
+### OTLP egress
+
+The optional NetworkPolicy selects manager Pods only. When it is enabled,
+allow OTLP separately from device and DNS traffic. For the bundled collector:
+
+```yaml
+collector:
+  enabled: true
+networkPolicy:
+  enabled: true
+  otlpEgress:
+    enabled: true
+```
+
+With an empty `telemetry.otlp.endpoint`, this permits TCP 4317 only to the
+bundled collector Pods in the release namespace. Leave `peers` and `ports`
+empty for this case. The bundled collector receives plaintext OTLP and exports
+to its debug log; it does **not** export to Prometheus or supply the Grafana
+dashboard's data source.
+
+For an external collector, configure the destination and an explicit egress
+allowlist. This example uses TLS and selects collector Pods in the
+`observability` namespace:
+
+```yaml
+telemetry:
+  otlp:
+    endpoint: "otelcol.observability.svc:4317"
+    insecure: false
+networkPolicy:
+  enabled: true
+  otlpEgress:
+    enabled: true
+    peers:
+      - namespaceSelector:
+          matchLabels:
+            kubernetes.io/metadata.name: observability
+        podSelector:
+          matchLabels:
+            app.kubernetes.io/name: otelcol
+    ports: [4317]
+```
+
+Both selectors in one peer must match. A `podSelector` without a
+`namespaceSelector` selects Pods in the release namespace. For an external
+address, use a peer such as `ipBlock: {cidr: "192.0.2.10/32"}` instead; use the
+real destination CIDR. The chart rejects empty selectors, unrestricted `/0`
+CIDRs, and an allowlist that omits the endpoint port. NetworkPolicy cannot
+derive a destination allowlist from a DNS name; choose peers that match the
+traffic as enforced by your CNI. A destination-side policy must also permit
+ingress. Per-device worker Pods require their own policies.
+
+An explicit endpoint takes precedence over the bundled collector, including
+when `collector.enabled=true`. Its TLS setting follows
+`telemetry.otlp.insecure`; only the implicit bundled endpoint forces plaintext.
+See the [MDT guide](../../docs/telemetry.md) for dashboard subscriptions and
+the required Prometheus exporter configuration.
+
 ## Managed topology prerequisites
 
 Managed topology currently requires all of the following:

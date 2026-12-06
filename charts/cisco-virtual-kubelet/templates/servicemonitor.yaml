@@ -15,16 +15,15 @@ limitations under the License.
 */}}
 {{- if .Values.serviceMonitor.enabled }}
 # Prometheus Operator ServiceMonitor for the controller manager's
-# /metrics endpoint at :8080. Scraped on the interval listed in
+# /metrics endpoint at controller.metricsBindAddress. Scraped on the interval listed in
 # values.serviceMonitor.interval (default 30s).
 #
-# Per-pod-kubelet metrics are scraped via separate per-pod
-# ServiceMonitors that the CiscoDeviceReconciler creates dynamically;
-# this template only covers the controller manager.
+# This template covers only the controller manager. Per-device workers need
+# separate scrape configuration; the controller does not create ServiceMonitors.
 #
 # Requires the Prometheus Operator CRDs (monitoring.coreos.com).
 # Disabled by default — enable in environments running Prometheus
-# Operator. See production-deployment-guide.md §6.1.
+# Operator. See the chart README Observability section.
 apiVersion: v1
 kind: Service
 metadata:
@@ -38,8 +37,8 @@ spec:
   clusterIP: None
   ports:
     - name: metrics
-      port: 8080
-      targetPort: 8080
+      port: {{ include "cisco-virtual-kubelet.metricsPort" . }}
+      targetPort: metrics
       protocol: TCP
   selector:
     {{- include "cisco-virtual-kubelet.selectorLabels" . | nindent 4 }}

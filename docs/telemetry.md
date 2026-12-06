@@ -24,24 +24,22 @@ The `IOSXETelemetry` CRD declares MDT-over-gNMI subscriptions for one
     !
     ```
 
-2. CVK must be configured with an OTLP endpoint — set on the `CiscoDevice`
-   CR or as an environment variable on the VK pod:
+2. Configure the shared OTLP endpoint through Helm values. The manager
+   propagates this configuration to its generated worker Pods:
 
     ```yaml
-    spec:
-      otelConfig:
-        endpoint: otelcol.observability:4317
-        insecure: true
-        interval: 60s
+    telemetry:
+      otlp:
+        endpoint: "otelcol.observability.svc:4317"
+        insecure: false
     ```
 
-    Or via Helm values:
-
-    ```yaml
-    otel:
-      endpoint: "otelcol.observability:4317"
-      insecure: true
-    ```
+    Use `insecure: true` only for a plaintext collector. Outside Helm, set
+    `OTEL_EXPORTER_OTLP_ENDPOINT` and `OTEL_EXPORTER_OTLP_INSECURE` on the
+    manager. If the chart's NetworkPolicy is enabled, configure its
+    [OTLP egress allowlist](https://github.com/cisco-open/cisco-virtual-kubelet/blob/main/charts/cisco-virtual-kubelet/README.md#otlp-egress).
+    The optional bundled collector exports to debug logs only; a Prometheus
+    data source needs a separately configured collector/exporter.
 
 3. The `IOSXETelemetry` CRD must be installed. Verify with:
 
@@ -67,9 +65,14 @@ spec:
   deviceRef:
     name: cat9k-smoke
   subscriptions:
-    - paths:
+    - name: interface-counters
+      paths:
         - /interfaces/interface/state/counters
-      sampleInterval: 30000000000
+      mode: STREAM
+      streamMode: SAMPLE
+      sampleInterval: 30s
+  output:
+    signal: [metrics, logs]
 ```
 
 **IOS-XE native YANG (app-hosting oper-data):**
@@ -88,10 +91,15 @@ spec:
   deviceRef:
     name: cat9k-smoke
   subscriptions:
-    - paths:
-        - /Cisco-IOS-XE-app-hosting-oper:app-hosting-oper-data/apps
-      sampleInterval: 10000000000
+    - name: app-hosting
+      paths:
+        - /Cisco-IOS-XE-app-hosting-oper:app-hosting-oper-data/app
+      mode: STREAM
+      streamMode: SAMPLE
+      sampleInterval: 10s
       preservePathPrefix: true
+  output:
+    signal: [metrics, logs]
 ```
 
 **On-change subscription for link state:**
@@ -99,8 +107,10 @@ spec:
 ```yaml
 spec:
   subscriptions:
-    - paths:
+    - name: interface-state
+      paths:
         - /interfaces/interface/state/oper-status
+      mode: STREAM
       streamMode: ON_CHANGE
 ```
 
@@ -139,21 +149,73 @@ CVK emits each MDT notification as one of:
 - **OTel log records** — for string/state-change leaves (e.g. oper-status transitions)
 - **OTel metrics** — for numeric leaves (e.g. counter, gauge readings)
 
-All records carry `cisco.device.name` and `cisco.subscription.path` as
-resource attributes.
+MDT metric points include `device` and `subscription` labels. The SDK's
+`cisco.device.name` resource attribute is separate; a collector does not
+automatically copy resource attributes into every Prometheus series.
 
 Example Prometheus remote-write output from interface counters:
 
 ```
-interfaces_interface_state_counters_in_octets{
-  cisco_device_name="cat9k-smoke",
-  interface_name="GigabitEthernet1/0/1"
+state_counters_in_octets_total{
+  device="cat9k-smoke",
+  name="GigabitEthernet1/0/1"
 } 1234567890
-interfaces_interface_state_counters_out_octets{
-  cisco_device_name="cat9k-smoke",
-  interface_name="GigabitEthernet1/0/1"
+state_counters_out_octets_total{
+  device="cat9k-smoke",
+  name="GigabitEthernet1/0/1"
 } 987654321
 ```
+
+These names assume the OpenConfig subscription above, default label-based
+mapping, and standard Prometheus counter suffixes. Other subscriptions and
+explicit path aliases can produce different names.
+
+### Grafana MDT dashboard
+
+Import
+[`cvk-mdt-overview.json`](https://github.com/cisco-open/cisco-virtual-kubelet/blob/main/charts/cisco-virtual-kubelet/dashboards/grafana/cvk-mdt-overview.json)
+and select your Prometheus data source. The dashboard reads MDT metrics from
+an external collector/exporter; the manager's ServiceMonitor and the bundled
+debug collector do not provide these series.
+
+Use the app-hosting subscription above with default
+`mapping.includeListKeysInMetricName: false` and no app-hosting path aliases.
+Entity names remain labels: for example,
+`details_resource_reservation_cpu{device="cat9k-smoke",name="my-app"}`.
+Nested lists use qualified labels such as `app_name`, `network_util_name`, and
+`storage_util_name`. Interface panels support the OpenConfig example above,
+native IOS-XE interface statistics, and the repository's
+`iosxe.interface.statistics` alias. Environment panels support the default
+`current_reading` name and the `iosxe.environment.sensor` alias. Subscribe to
+those paths to populate their panels; unsupported device leaves remain empty.
+
+Keep Prometheus name normalization and type suffixes enabled, with no exporter
+namespace prefix. For example, an external Collector using the
+[v0.121.0 Prometheus exporter](https://github.com/open-telemetry/opentelemetry-collector-contrib/blob/v0.121.0/exporter/prometheusexporter/README.md)
+can use this metrics fragment alongside its OTLP receiver:
+
+```yaml
+exporters:
+  prometheus:
+    endpoint: "0.0.0.0:8889"
+    add_metric_suffixes: true
+service:
+  pipelines:
+    metrics:
+      receivers: [otlp]
+      exporters: [prometheus]
+```
+
+Have Prometheus scrape that exporter's `/metrics` endpoint. The dashboard
+uses the metric-point `device` label and does not require resource-attribute
+promotion. Choose one device, multiple devices, or **All**; the app selector
+is constrained by that choice, and fleet panels keep device identity in their
+series and legends. Device names must be unique within the selected data
+source: this selector is not a namespace or tenant access-control boundary.
+
+Legacy metric names with entity values embedded in `cvk_*` names, string
+metadata panels, and backend-specific log/trace queries are not part of this
+dashboard contract. Configure those separately for your collector and backend.
 
 ### Path quick reference
 
@@ -165,7 +227,7 @@ interfaces_interface_state_counters_out_octets{
 | OSPF neighbors | `/network-instances/network-instance/protocols/protocol/ospf/areas/area/interfaces/interface/neighbors/neighbor/state` | OpenConfig |
 | CPU utilization | `/Cisco-IOS-XE-process-cpu-oper:cpu-usage/cpu-utilization` | IOS-XE native (preservePathPrefix) |
 | Memory | `/Cisco-IOS-XE-memory-oper:memory-statistics/memory-statistic` | IOS-XE native (preservePathPrefix) |
-| App-hosting apps | `/Cisco-IOS-XE-app-hosting-oper:app-hosting-oper-data/apps` | IOS-XE native (preservePathPrefix) |
+| App-hosting apps | `/Cisco-IOS-XE-app-hosting-oper:app-hosting-oper-data/app` | IOS-XE native (preservePathPrefix) |
 | Environment sensors | `/Cisco-IOS-XE-environment-oper:environment-sensors` | IOS-XE native (preservePathPrefix) |
 
 For ready-to-apply example CRs see the [Worked examples](#worked-examples) section below.
@@ -196,7 +258,7 @@ For ready-to-apply example CRs see the [Worked examples](#worked-examples) secti
   | Path style | spec.subscriptions[] |
   |---|---|
   | OpenConfig | `paths: ["/interfaces/interface/state"]` and `origin: openconfig` |
-  | IOS-XE native | `paths: ["/Cisco-IOS-XE-app-hosting-oper:app-hosting-oper-data/apps"]` and `preservePathPrefix: true` |
+  | IOS-XE native | `paths: ["/Cisco-IOS-XE-app-hosting-oper:app-hosting-oper-data/app"]` and `preservePathPrefix: true` |
 
 ## OpenTelemetry Output
 
@@ -282,6 +344,12 @@ including OpenConfig interface counters, IOS-XE interface statistics,
 BGP message counters, TCP/UDP packet counters, and app-hosting network
 counters. CPU, memory, temperature, power, and PoE readings are gauges.
 Unknown numeric paths default to gauge.
+
+List-key values such as `GigabitEthernet1/0/1` are removed before matching
+path prefixes. Earlier versions split those embedded slashes into path
+segments and could misclassify interface counters as gauges. After this fix,
+the corrected Prometheus counter series use `_total`; historical gauge
+samples are not converted. Rate panels need fresh counter samples after rollout.
 
 ### Metrics emitter
 
@@ -605,13 +673,13 @@ subscription path as attributes, for example:
 
 ```
 # Prometheus remote-write preview (interface counters)
-interfaces_interface_state_counters_in_octets{
+state_counters_in_octets_total{
   device="cat9k-smoke",
-  interface_name="GigabitEthernet1/0/1"
+  name="GigabitEthernet1/0/1"
 } 1234567890 1748599200000
-interfaces_interface_state_counters_out_octets{
+state_counters_out_octets_total{
   device="cat9k-smoke",
-  interface_name="GigabitEthernet1/0/1"
+  name="GigabitEthernet1/0/1"
 } 987654321 1748599200000
 ```
 

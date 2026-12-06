@@ -52,7 +52,8 @@ controller:
   # leaderElect enables leader election (recommended for multi-replica, keep
   # false for single replica).
   leaderElect: false
-  # metricsBindAddress is the address the metrics endpoint binds to.
+  # metricsBindAddress is host:port (including [IPv6]:port), or "0" to disable.
+  # ServiceMonitor and metrics ingress follow this port; scraping requires a non-loopback bind.
   metricsBindAddress: ":8080"
   # healthProbeBindAddress is the address the probe endpoint binds to.
   healthProbeBindAddress: ":8081"
@@ -258,8 +259,8 @@ telemetry:
     # empty, the chart points CVK at the bundled collector Service.
     endpoint: ""
     # insecure disables TLS for the OTLP gRPC exporter. When
-    # collector.enabled=true, the rendered env var is forced to true because
-    # the bundled collector listens on plaintext gRPC.
+    # the bundled collector is selected (no explicit endpoint), this is forced
+    # to true for its plaintext gRPC listener. Explicit endpoints honor this value.
     insecure: false
     # headers are serialized into OTEL_EXPORTER_OTLP_HEADERS for optional
     # collector metadata or auth headers. SECURITY: prefer headersSecret
@@ -441,13 +442,24 @@ networkPolicy:
   deviceCIDRs: []
   #  - 10.0.10.0/24
   #  - 10.0.20.0/24
-  # CIDRs allowed to scrape the controller's :8080/metrics endpoint.
+  # CIDRs allowed to scrape the controller's configured metrics port.
   # Typically the Prometheus pod IP range.
   scraperCIDRs: []
   #  - 10.244.0.0/16
+  # Optional manager-only OTLP allowance. Requires networkPolicy.enabled.
+  # With the bundled collector selected, empty peers/ports select its exact
+  # same-namespace Pods on TCP 4317. An explicit endpoint requires both lists.
+  otlpEgress:
+    enabled: false
+    # Each peer is either ipBlock.cidr (no /0), or a nonempty podSelector.matchLabels
+    # with optional nonempty namespaceSelector.matchLabels in the SAME peer.
+    # A podSelector without namespaceSelector selects this release's namespace.
+    peers: []
+    # Numeric TCP destination ports; include the explicit endpoint's port.
+    ports: []
 
 # serviceMonitor templates a Prometheus Operator ServiceMonitor
-# pointing at the controller's :8080/metrics. Requires the
+# pointing at the controller's configured metrics port. Requires the
 # Prometheus Operator CRDs (monitoring.coreos.com).
 serviceMonitor:
   enabled: false

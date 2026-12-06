@@ -257,8 +257,8 @@
         "leaderElect":            { "type": "boolean" },
         "metricsBindAddress":     {
           "type": "string",
-          "pattern": "^([a-zA-Z0-9.-]*):[0-9]+$",
-          "description": "host:port — empty host means all interfaces"
+          "pattern": "^(0|([a-zA-Z0-9.-]*|\\[[0-9a-fA-F:]+\\]):[0-9]+)$",
+          "description": "host:port or [IPv6]:port; empty host means all interfaces; 0 disables metrics"
         },
         "healthProbeBindAddress": {
           "type": "string",
@@ -850,7 +850,102 @@
       "properties": {
         "enabled":      { "type": "boolean" },
         "deviceCIDRs":  { "type": "array", "description": "Controller egress CIDRs allowed on the chart's fixed management ports; custom ports and per-device workers require separate policy rules.", "items": { "type": "string" } },
-        "scraperCIDRs": { "type": "array", "items": { "type": "string" } }
+        "scraperCIDRs": { "type": "array", "items": { "type": "string" } },
+        "otlpEgress": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "enabled",
+            "peers",
+            "ports"
+          ],
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            },
+            "peers": {
+              "type": "array",
+              "maxItems": 16,
+              "items": {
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "ipBlock"
+                    ],
+                    "properties": {
+                      "ipBlock": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                          "cidr"
+                        ],
+                        "properties": {
+                          "cidr": {
+                            "type": "string",
+                            "pattern": "^((25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])(\\.(25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])){3}/([1-9]|[12][0-9]|3[0-2])|[0-9a-fA-F:]+/([1-9]|[1-9][0-9]|1[01][0-9]|12[0-8]))$"
+                          }
+                        }
+                      }
+                    }
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "podSelector"
+                    ],
+                    "properties": {
+                      "podSelector": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                          "matchLabels"
+                        ],
+                        "properties": {
+                          "matchLabels": {
+                            "type": "object",
+                            "minProperties": 1,
+                            "additionalProperties": {
+                              "type": "string"
+                            }
+                          }
+                        }
+                      },
+                      "namespaceSelector": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                          "matchLabels"
+                        ],
+                        "properties": {
+                          "matchLabels": {
+                            "type": "object",
+                            "minProperties": 1,
+                            "additionalProperties": {
+                              "type": "string"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                ]
+              }
+            },
+            "ports": {
+              "type": "array",
+              "maxItems": 16,
+              "uniqueItems": true,
+              "items": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 65535
+              }
+            }
+          }
+        }
       }
     },
     "serviceMonitor": {
