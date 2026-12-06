@@ -26,6 +26,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	configv1alpha1 "github.com/cisco/virtual-kubelet-cisco/api/config/v1alpha1"
 	"github.com/cisco/virtual-kubelet-cisco/internal/telemetry/classifier"
@@ -292,18 +293,19 @@ func dashboardFixture(t *testing.T, layout string) []dashboardInputSeries {
 		ctx := mapper.EventContext{Device: device, Subscription: "network/fixture/telemetry", Output: configv1alpha1.OutputConfig{Signal: []string{"metrics"}}}
 		// This optional SDK resource identity is deliberately not promoted.
 		ctx.ResourceAttributes = map[string]string{"cisco.device.name": device, "service.name": "cisco-vk-telemetry"}
-		process := func(path []*gpb.PathElem, value float64, cfg *configv1alpha1.MappingConfig) {
-			t.Helper()
-			ctx.Mapping = cfg
-			ctx.Classifier = nil
-			if cfg != nil {
-				ctx.Classifier = classifier.OverrideClassifier(cfg.MetricTypeOverrides, classifier.CuratedClassifier())
-			}
-			notification := &gpb.Notification{Timestamp: 123000000000, Update: []*gpb.Update{{Path: &gpb.Path{Elem: path}, Val: &gpb.TypedValue{Value: &gpb.TypedValue_DoubleVal{DoubleVal: value}}}}}
-			events := mapping.Process(notification, ctx)
-			if got := emitter.Emit(context.Background(), events); got != 1 {
-				t.Fatalf("numeric fixture emitted %d points for %v", got, path)
-			}
+		var inputs []struct {
+			path    []*gpb.PathElem
+			value   float64
+			mapping *configv1alpha1.MappingConfig
+			counter bool
+		}
+		add := func(path []*gpb.PathElem, value float64, cfg *configv1alpha1.MappingConfig, counter bool) {
+			inputs = append(inputs, struct {
+				path    []*gpb.PathElem
+				value   float64
+				mapping *configv1alpha1.MappingConfig
+				counter bool
+			}{path, value, cfg, counter})
 		}
 		for _, app := range []struct {
 			name  string
@@ -314,7 +316,7 @@ func dashboardFixture(t *testing.T, layout string) []dashboardInputSeries {
 				"details/resource-reservation/cpu": 100, "details/resource-reservation/vcpu": 2,
 				"details/resource-reservation/memory": 256, "details/resource-reservation/disk": 512,
 			} {
-				process(dashboardPath("Cisco-IOS-XE-app-hosting-oper:app-hosting-oper-data", "app", app.name, leaf), base*factor*app.scale, nil)
+				add(dashboardPath("Cisco-IOS-XE-app-hosting-oper:app-hosting-oper-data", "app", app.name, leaf), base*factor*app.scale, nil, false)
 			}
 			for _, leaf := range []string{"used", "capacity"} {
 				path := dashboardPath("Cisco-IOS-XE-app-hosting-oper:app-hosting-oper-data", "app", app.name, "storage-utils")
@@ -323,12 +325,12 @@ func dashboardFixture(t *testing.T, layout string) []dashboardInputSeries {
 				if leaf == "used" {
 					value = 40 * factor * app.scale
 				}
-				process(path, value, nil)
+				add(path, value, nil, false)
 			}
 			for leaf, base := range map[string]float64{"rx-bytes": 600, "tx-bytes": 300} {
 				path := dashboardPath("Cisco-IOS-XE-app-hosting-oper:app-hosting-oper-data", "app", app.name, "network-utils")
 				path = append(path, &gpb.PathElem{Name: "network-util", Key: map[string]string{"name": "eth0"}}, &gpb.PathElem{Name: leaf})
-				process(path, base*factor*app.scale, nil)
+				add(path, base*factor*app.scale, nil, true)
 			}
 		}
 		var interfaceMapping, sensorMapping *configv1alpha1.MappingConfig
@@ -345,35 +347,74 @@ func dashboardFixture(t *testing.T, layout string) []dashboardInputSeries {
 				if layout == "openconfig" {
 					root, prefix = "openconfig-interfaces:interfaces", "state/counters/"
 				}
-				process(dashboardPath(root, "interface", iface.name, prefix+leaf), base*factor*iface.scale, interfaceMapping)
+				add(dashboardPath(root, "interface", iface.name, prefix+leaf), base*factor*iface.scale, interfaceMapping, true)
 			}
 		}
-		process(dashboardPath("Cisco-IOS-XE-memory-oper:memory-statistics", "memory-statistic", "Processor", "free-memory"), 25*factor, nil)
-		process(dashboardPath("Cisco-IOS-XE-memory-oper:memory-statistics", "memory-statistic", "Processor", "total-memory"), 100, nil)
+		add(dashboardPath("Cisco-IOS-XE-memory-oper:memory-statistics", "memory-statistic", "Processor", "free-memory"), 25*factor, nil, false)
+		add(dashboardPath("Cisco-IOS-XE-memory-oper:memory-statistics", "memory-statistic", "Processor", "total-memory"), 100, nil, false)
 		sensor := dashboardPath("Cisco-IOS-XE-environment-oper:environment-sensors", "environment-sensor", "Inlet", "current-reading")
 		sensor[1].Key["location"] = "R0"
-		process(sensor, 35*factor, sensorMapping)
+		add(sensor, 35*factor, sensorMapping, false)
 		self.AddActiveStreams(context.Background(), 1, device, ctx.Subscription)
-		self.IncStreamReconnects(context.Background(), device, ctx.Subscription)
-		self.IncInstrumentCapDrops(context.Background(), device, ctx.Subscription, "fixture")
-		for _, scope := range collectMetrics(t, reader).ScopeMetrics {
-			for _, metric := range scope.Metrics {
-				switch data := metric.Data.(type) {
-				case metricdata.Gauge[float64]:
-					for _, point := range data.DataPoints {
-						result = append(result, dashboardSeries(t, metric.Name, point.Attributes, point.Value, false))
-					}
-				case metricdata.Sum[float64]:
-					for _, point := range data.DataPoints {
-						result = append(result, dashboardSeries(t, metric.Name, point.Attributes, point.Value, data.IsMonotonic))
-					}
-				case metricdata.Sum[int64]:
-					for _, point := range data.DataPoints {
-						result = append(result, dashboardSeries(t, metric.Name, point.Attributes, float64(point.Value), data.IsMonotonic))
-					}
-				default:
-					t.Fatalf("unexpected fixture aggregation %T", metric.Data)
+		seriesSamples := map[string][]string{}
+		// Use six actual cumulative SDK collections, not a fabricated ramp from
+		// one data point. The changing device timestamps must not introduce new
+		// metric dimensions; native counter values grow by one minute's traffic.
+		for sample := 0; sample <= 5; sample++ {
+			for _, input := range inputs {
+				ctx.Mapping, ctx.Classifier = input.mapping, nil
+				if input.mapping != nil {
+					ctx.Classifier = classifier.OverrideClassifier(input.mapping.MetricTypeOverrides, classifier.CuratedClassifier())
 				}
+				value := input.value
+				if input.counter {
+					value *= float64(sample)
+				}
+				notification := &gpb.Notification{Timestamp: int64(123+sample*60) * int64(time.Second), Update: []*gpb.Update{{Path: &gpb.Path{Elem: input.path}, Val: &gpb.TypedValue{Value: &gpb.TypedValue_DoubleVal{DoubleVal: value}}}}}
+				ctx.ReceiveTime = time.Unix(0, notification.Timestamp).Add(time.Millisecond)
+				if got := emitter.Emit(context.Background(), mapping.Process(notification, ctx)); got != 1 {
+					t.Fatalf("numeric fixture emitted %d points for %v", got, input.path)
+				}
+			}
+			self.IncStreamReconnects(context.Background(), device, ctx.Subscription)
+			self.IncInstrumentCapDrops(context.Background(), device, ctx.Subscription, "fixture")
+			for _, point := range dashboardSnapshot(t, collectMetrics(t, reader)) {
+				if len(seriesSamples[point.Series]) != sample {
+					t.Fatalf("sample %d: metric series appeared late or duplicated: %s", sample, point.Series)
+				}
+				seriesSamples[point.Series] = append(seriesSamples[point.Series], point.Values)
+			}
+		}
+		for series, values := range seriesSamples {
+			if len(values) != 6 {
+				t.Fatalf("metric series disappeared between collections: %s", series)
+			}
+			result = append(result, dashboardInputSeries{Series: series, Values: strings.Join(values, " ")})
+		}
+	}
+	return result
+}
+
+func dashboardSnapshot(t *testing.T, rm metricdata.ResourceMetrics) []dashboardInputSeries {
+	t.Helper()
+	var result []dashboardInputSeries
+	for _, scope := range rm.ScopeMetrics {
+		for _, metric := range scope.Metrics {
+			switch data := metric.Data.(type) {
+			case metricdata.Gauge[float64]:
+				for _, point := range data.DataPoints {
+					result = append(result, dashboardSeries(t, metric.Name, point.Attributes, point.Value, false))
+				}
+			case metricdata.Sum[float64]:
+				for _, point := range data.DataPoints {
+					result = append(result, dashboardSeries(t, metric.Name, point.Attributes, point.Value, data.IsMonotonic))
+				}
+			case metricdata.Sum[int64]:
+				for _, point := range data.DataPoints {
+					result = append(result, dashboardSeries(t, metric.Name, point.Attributes, float64(point.Value), data.IsMonotonic))
+				}
+			default:
+				t.Fatalf("unexpected fixture aggregation %T", metric.Data)
 			}
 		}
 	}
@@ -424,9 +465,5 @@ func dashboardSeries(t *testing.T, name string, attrs attribute.Set, value float
 		t.Fatalf("metric %s lost its device datapoint label", name)
 	}
 	sort.Strings(labels)
-	values := fmt.Sprintf("%gx5", value)
-	if counter {
-		values = fmt.Sprintf("0+%gx5", value)
-	}
-	return dashboardInputSeries{Series: name + "{" + strings.Join(labels, ",") + "}", Values: values}
+	return dashboardInputSeries{Series: name + "{" + strings.Join(labels, ",") + "}", Values: strconv.FormatFloat(value, 'g', -1, 64)}
 }

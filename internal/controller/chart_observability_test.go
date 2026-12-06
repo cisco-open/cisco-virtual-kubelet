@@ -35,11 +35,12 @@ func renderObservabilityChart(t *testing.T, values string) ([]byte, error) {
 }
 
 type observabilityChart struct {
-	manager   appsv1.Deployment
-	collector appsv1.Deployment
-	metrics   corev1.Service
-	policy    networkingv1.NetworkPolicy
-	monitor   struct {
+	manager          appsv1.Deployment
+	collector        appsv1.Deployment
+	collectorService corev1.Service
+	metrics          corev1.Service
+	policy           networkingv1.NetworkPolicy
+	monitor          struct {
 		Spec struct {
 			Endpoints []struct{ Port string }
 		}
@@ -77,6 +78,8 @@ func decodeObservabilityChart(t *testing.T, raw []byte) observabilityChart {
 			metadata := object["metadata"].(map[string]any)
 			if strings.HasSuffix(metadata["name"].(string), "-controller-metrics") {
 				target = &result.metrics
+			} else if metadata["labels"].(map[string]any)["app.kubernetes.io/component"] == "otel-collector" {
+				target = &result.collectorService
 			}
 		case "ServiceMonitor":
 			target = &result.monitor
@@ -167,8 +170,8 @@ func TestChartObservabilityOtlpEgress(t *testing.T) {
 		bundled                          bool
 	}{
 		{"policy-only", "networkPolicy:\n  enabled: true\n", "", "false", 0, false},
-		{"bundled-without-egress", "collector:\n  enabled: true\nnetworkPolicy:\n  enabled: true\n", "cvk-collector:4317", "true", 0, false},
-		{"bundled", "fullnameOverride: manager-custom\ncollector:\n  enabled: true\nnetworkPolicy:\n  enabled: true\n  otlpEgress:\n    enabled: true\n", "cvk-collector:4317", "true", 1, true},
+		{"bundled-without-egress", "collector:\n  enabled: true\nnetworkPolicy:\n  enabled: true\n", "cvk-collector.observability-test.svc:4317", "true", 0, true},
+		{"bundled", "fullnameOverride: manager-custom\ncollector:\n  enabled: true\nnetworkPolicy:\n  enabled: true\n  otlpEgress:\n    enabled: true\n", "cvk-collector.observability-test.svc:4317", "true", 1, true},
 		{"external-overrides-bundled", "collector:\n  enabled: true\ntelemetry:\n  otlp:\n    endpoint: https://otel.observability:4317\n    insecure: false\nnetworkPolicy:\n  enabled: true\n  otlpEgress:\n    enabled: true\n    peers:\n      - namespaceSelector:\n          matchLabels: {kubernetes.io/metadata.name: observability}\n        podSelector:\n          matchLabels: {app: otel}\n    ports: [4317]\n", "https://otel.observability:4317", "false", 1, false},
 		{"external-cidr-ipv6", "telemetry:\n  otlp:\n    endpoint: https://[2001:db8::1]:443\nnetworkPolicy:\n  enabled: true\n  otlpEgress:\n    enabled: true\n    peers:\n      - ipBlock: {cidr: '2001:db8::/64'}\n    ports: [443]\n", "https://[2001:db8::1]:443", "false", 1, false},
 		{"same-namespace", "telemetry:\n  otlp:\n    endpoint: otel:4317\n    insecure: true\nnetworkPolicy:\n  enabled: true\n  otlpEgress:\n    enabled: true\n    peers:\n      - podSelector:\n          matchLabels: {app: otel}\n    ports: [4317]\n", "otel:4317", "true", 1, false},
@@ -188,6 +191,17 @@ func TestChartObservabilityOtlpEgress(t *testing.T) {
 			}
 			if env["OTEL_EXPORTER_OTLP_ENDPOINT"] != tc.endpoint || env["OTEL_EXPORTER_OTLP_INSECURE"] != tc.insecure {
 				t.Fatalf("wrong effective endpoint/TLS: %s %s", env["OTEL_EXPORTER_OTLP_ENDPOINT"], env["OTEL_EXPORTER_OTLP_INSECURE"])
+			}
+			if tc.bundled {
+				service := chart.collectorService
+				ports := service.Spec.Ports
+				if service.Name == "" || service.Namespace != "observability-test" || len(ports) != 1 || ports[0].Port != 4317 || ports[0].TargetPort != intstr.FromString("otlp-grpc") || ports[0].Protocol != corev1.ProtocolTCP {
+					t.Fatalf("missing bundled collector Service or unexpected namespace/port: %#v", service)
+				}
+				wantEndpoint := service.Name + "." + service.Namespace + ".svc:" + strconv.Itoa(int(ports[0].Port))
+				if env["OTEL_EXPORTER_OTLP_ENDPOINT"] != wantEndpoint || !reflect.DeepEqual(service.Spec.Selector, chart.collector.Spec.Template.Labels) {
+					t.Fatal("bundled endpoint must resolve the collector Service from workers in other namespaces")
+				}
 			}
 			wantRules := 2 + tc.peers // existing API and DNS allowances
 			if len(chart.policy.Spec.Egress) != wantRules {

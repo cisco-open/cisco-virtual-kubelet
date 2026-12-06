@@ -294,6 +294,13 @@ use that path and trust the serving certificate. An existing kubelet scrape
 job may select another path or omit virtual Nodes; check its targets and
 relabeling rules before expecting CVK metrics.
 
+The worker's HTTPS listener currently authenticates the server through its
+certificate but does not implement caller authentication or authorization.
+Do not assume standard kubelet TokenReview/SAR or client-certificate checks.
+Restrict reachability with worker network policies; the chart's optional
+NetworkPolicy covers the manager only. The worker's separate configuration
+metrics listener uses plain HTTP and also needs restricted access.
+
 No extra configuration on the VK side is required — the handler is always wired.
 
 ## Stats / summary

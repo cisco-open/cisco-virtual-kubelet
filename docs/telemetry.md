@@ -287,7 +287,9 @@ zero side effects:
   → WARN, `critical`/`error` → ERROR
 - Timestamp policy honors `timestamps.useCollectorTimestamp`
   (default true): collector wall clock on the OTel record, device
-  timestamp on `cisco.device.timestamp`
+  timestamp retained on mapped events and log records as `cisco.device.timestamp`.
+  Metrics exclude that changing timestamp from their dimensions so successive
+  samples update the same series. Transition trace timing is unchanged.
 
 The mapper has no implicit driver dependency and is importable as a
 standalone package — a future OpenTelemetry Collector receiver can

@@ -33,8 +33,11 @@ IPv4 and bracketed IPv6 bind addresses are supported. Setting the bind address
 to `"0"` disables the metrics listener; disable the ServiceMonitor and scrape
 ingress too. A loopback listener cannot be scraped through this Service. The
 chart does not create per-device worker ServiceMonitors. Discover virtual
-Nodes and scrape their authenticated HTTPS `/metrics/resource` endpoint
-separately, as described in the [observability guide](../../docs/observability.md).
+Nodes and scrape their HTTPS `/metrics/resource` endpoint separately, trusting
+the serving certificate. The worker currently uses server TLS without built-in
+caller authentication or authorization; restrict access with worker network
+policies rather than assuming ordinary kubelet TokenReview/SAR protection.
+See the [observability guide](../../docs/observability.md).
 
 ### OTLP egress
 

@@ -128,7 +128,7 @@ their Deployments.
 {{- if .Values.telemetry.otlp.endpoint -}}
 {{- .Values.telemetry.otlp.endpoint -}}
 {{- else if and $collector (index $collector "enabled") -}}
-{{- printf "%s:4317" (include "collector.fullname" .Subcharts.collector) -}}
+{{- printf "%s.%s.svc:4317" (include "collector.fullname" .Subcharts.collector) .Release.Namespace -}}
 {{- end -}}
 {{- end }}
 
