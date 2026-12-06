@@ -156,12 +156,24 @@ admission_manifest="$scratch_dir/admission.yaml"
 helm "${helm_args[@]}" \
   --show-only templates/role.yaml \
   --show-only templates/controller-rbac.yaml \
-  --show-only templates/topology-rbac.yaml >"$rbac_manifest"
+  --show-only templates/topology-rbac.yaml \
+  --show-only templates/worker-endpoint-rbac.yaml >"$rbac_manifest"
 helm "${helm_args[@]}" \
   --show-only templates/topology-configmaps.yaml >"$config_manifest"
 helm "${helm_args[@]}" \
   --show-only templates/topology-admission.yaml \
   --show-only templates/topology-worker-admission.yaml >"$admission_manifest"
+
+# This selective install must include every role attested by the candidate
+# manager, including support roles outside topology-rbac.yaml. Fail here with
+# the missing role name instead of after the historical startup probes.
+(
+  cd "$chart_dir/../.."
+  CVK_ADMISSION_MANIFEST="$rbac_manifest" \
+    GOCACHE="${GOCACHE:-/tmp/cvk-topology-gocache}" \
+    go test ./cmd/cisco-vk \
+      -run '^TestRenderedManagedWorkerClusterRoleContracts$' -count=1
+)
 
 # Keep both upstream kube-controller-manager credential modes in the rendered
 # contract: the dedicated GC ServiceAccount used with per-controller
