@@ -1,6 +1,13 @@
 # Optional SPIFFE workload security plan
 
-Status: feasibility assessment recorded, 6 December 2026.
+Status: feasibility assessment recorded; protected enrollment design proposed
+for review, 6 December 2026.
+
+The [protected enrollment and instance-binding design](spiffe-enrollment-design.md)
+now specifies the proposed protocol, TAM/PCR checks, KGV revocation policy,
+optional configuration, lifecycle and implementation gates. It refines the
+initial architecture below using the native per-app-agent findings. Product
+implementation remains gated on review.
 
 See [feasibility findings](spiffe-feasibility-findings.md) for the IOS XE pilot,
 NX-OS comparison and reference isolation results. Trusted CAF capability and
@@ -220,8 +227,11 @@ This is the candidate architecture to qualify, not current product behavior.
 The application receives only the Workload API socket or a separately qualified
 private delivery endpoint. It never receives the Docker API socket, host
 inspection mounts, issuer signing key or another application's credentials.
-Device-local agent installation should initially be operator-controlled and
-independent of ordinary application Pod lifecycle. If IOx uses an application
+Where a qualified host/guest agent exists, its installation should be
+operator-controlled and independent of ordinary application Pod lifecycle.
+The tested IOS XE route instead uses an operator-approved agent inside each
+application; the [enrollment design](spiffe-enrollment-design.md) specifies that
+narrower package and lifecycle contract. If IOx uses an application
 VM, an agent inside that guest can attest processes in the same guest only;
 an adjacent VM cannot attest another guest by forwarding process IDs.
 [Cisco's IOx architecture description](https://www.cisco.com/c/en/us/td/docs/IIOT/routers/IR1800/software/b-cisco-ir1800-scg/m-iox-app-hosting.html)

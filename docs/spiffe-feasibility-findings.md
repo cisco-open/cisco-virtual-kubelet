@@ -4,6 +4,10 @@ Assessment date: 6 December 2026. Scope: IOS XE pilot, NX-OS comparison and a
 disposable SPIRE reference experiment. Branch:
 `pr/johalley/spiffe-device-workload-plan`.
 
+Next assessment: [protected enrollment and instance binding](spiffe-enrollment-design.md),
+including TAM/PCR and KGV policy. This is a proposed design; it does not change
+the qualified scope or results recorded here.
+
 **Product implementation remains gated.** Trusted CAF access now qualifies a
 named IOS XE capability profile. Two physical applications pass the private
 file/socket controls and all ten native SVID issuance/rotation/withdrawal checks.
