@@ -1,0 +1,74 @@
+{{- include "cvk-worker-collector.validate" . -}}
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ include "cvk-worker-collector.name" . }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "cvk-worker-collector.labels" . | nindent 4 }}
+# The normal API-audience token is used only for Kubernetes discovery.
+automountServiceAccountToken: true
+{{- range .Values.discovery.namespaces }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ include "cvk-worker-collector.rbacName" $ }}-discovery
+  namespace: {{ . | quote }}
+  labels:
+    {{- include "cvk-worker-collector.labels" $ | nindent 4 }}
+rules:
+  - apiGroups: [""]
+    resources: [pods]
+    verbs: [get, list, watch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ include "cvk-worker-collector.rbacName" $ }}-discovery
+  namespace: {{ . | quote }}
+  labels:
+    {{- include "cvk-worker-collector.labels" $ | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: {{ include "cvk-worker-collector.rbacName" $ }}-discovery
+subjects:
+  - kind: ServiceAccount
+    name: {{ include "cvk-worker-collector.name" $ }}
+    namespace: {{ $.Release.Namespace }}
+{{- end }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: {{ include "cvk-worker-collector.rbacName" . }}-metrics
+  labels:
+    {{- include "cvk-worker-collector.labels" . | nindent 4 }}
+rules:
+  - nonResourceURLs: [/metrics]
+    verbs: [get]
+  {{- if .Values.kubeletResources.enabled }}
+  - apiGroups: [""]
+    resources: [nodes/metrics]
+    verbs: [get]
+    {{- if not .Values.kubeletResources.allNodesMetrics }}
+    resourceNames:
+      {{- toYaml .Values.kubeletResources.nodeNames | nindent 6 }}
+    {{- end }}
+  {{- end }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: {{ include "cvk-worker-collector.rbacName" . }}-metrics
+  labels:
+    {{- include "cvk-worker-collector.labels" . | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: {{ include "cvk-worker-collector.rbacName" . }}-metrics
+subjects:
+  - kind: ServiceAccount
+    name: {{ include "cvk-worker-collector.name" . }}
+    namespace: {{ .Release.Namespace }}

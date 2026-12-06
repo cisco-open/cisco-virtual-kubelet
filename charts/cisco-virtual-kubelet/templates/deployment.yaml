@@ -89,6 +89,12 @@ spec:
             - --topology-policy-namespace={{ include "cisco-virtual-kubelet.topologyPolicyNamespace" . }}
             - --topology-policy-name={{ include "cisco-virtual-kubelet.topologyPolicyName" . }}
           env:
+            # Stable discovery fence for worker Pod metadata only; this does
+            # not alter immutable workload selectors or grant scrape access.
+            - name: CISCO_VK_METRICS_MANAGER_NAMESPACE
+              value: {{ .Release.Namespace | quote }}
+            - name: CISCO_VK_METRICS_MANAGER_NAME
+              value: {{ include "cisco-virtual-kubelet.fullname" . | quote }}
             # Names/settings only: worker namespaces supply their own trust objects.
             - name: CISCO_VK_WORKER_TOKEN_AUDIENCE
               value: {{ .Values.workerEndpoints.tokenAudience | quote }}

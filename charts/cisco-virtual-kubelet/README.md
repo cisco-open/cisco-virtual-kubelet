@@ -964,3 +964,24 @@ Rotate audience-bound scraper tokens through projected ServiceAccount volumes;
 restart workers after rotating endpoint Secrets. Review the
 [worker endpoint migration guide](../../docs/worker-endpoint-access.md) before
 upgrading collectors and workers together. Manager metrics discovery is separate.
+
+### Worker metrics discovery
+
+Generated worker Pods advertise only their implemented `metrics` (8080) and
+`kubelet` (10250) listeners, with manager-scoped discovery labels and separate
+device, virtual Node, and controller identity annotations. This covers combined,
+split app/network, and controller-adapter workers without modifying Deployment
+selectors.
+
+`workerMetrics.podMonitor.enabled=true` installs optional HTTPS PodMonitors.
+Configure explicit worker namespaces, a trusted serving CA and DNS name, and a
+nondefault external Prometheus scrape class with projected-token file
+authorization (Operator and CRDs v0.79.0+). Resource metrics are opt-in and require
+named Nodes or explicit `allNodesMetrics: true`. Optional reader RBAC grants
+only `/metrics` and the selected `nodes/metrics`; it does not grant discovery
+permissions or modify Prometheus.
+
+For vendor-neutral OTLP export without Operator CRDs, use the independent
+`examples/observability/worker-collector` chart. Both integrations and their
+deployment examples are described in the
+[worker metrics discovery guide](../../docs/worker-metrics-discovery.md).

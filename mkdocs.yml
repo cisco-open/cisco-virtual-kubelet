@@ -79,6 +79,7 @@ nav:
     - Recovery and retirement: 'topology-recovery.md'
   - NX-OS configuration recovery: 'nxos-recovery.md'
   - Observability: 'observability.md'
+  - Worker metrics discovery: 'worker-metrics-discovery.md'
   - Troubleshooting: 'troubleshooting.md'
   - Telemetry:
     - MDT subscriptions: 'telemetry.md'

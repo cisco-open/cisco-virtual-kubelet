@@ -1,0 +1,116 @@
+{{- include "cvk-worker-collector.validate" . -}}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "cvk-worker-collector.name" . }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "cvk-worker-collector.labels" . | nindent 4 }}
+spec:
+  # A single scrape owner. Scaling this Deployment duplicates every target.
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: cvk-worker-collector
+      app.kubernetes.io/instance: {{ .Release.Name | quote }}
+  template:
+    metadata:
+      labels:
+        {{- include "cvk-worker-collector.labels" . | nindent 8 }}
+      annotations:
+        checksum/config: {{ include (print $.Template.BasePath "/configmap.yaml") . | sha256sum }}
+    spec:
+      serviceAccountName: {{ include "cvk-worker-collector.name" . }}
+      automountServiceAccountToken: true
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        fsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      affinity:
+        nodeAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            nodeSelectorTerms:
+              - matchExpressions:
+                  - key: type
+                    operator: NotIn
+                    values: [virtual-kubelet]
+                  - key: kubernetes.io/os
+                    operator: In
+                    values: [linux]
+      containers:
+        - name: collector
+          image: {{ printf "%s:%s" .Values.image.repository .Values.image.tag | quote }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          args: ["--config=/etc/otelcol/collector.yaml"]
+          {{- if .Values.export.authorizationSecret.name }}
+          env:
+            - name: CVK_OTLP_AUTHORIZATION
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.export.authorizationSecret.name | quote }}
+                  key: {{ .Values.export.authorizationSecret.key | quote }}
+          {{- end }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+          ports:
+            - name: health
+              containerPort: 13133
+          readinessProbe:
+            httpGet:
+              path: /
+              port: health
+          livenessProbe:
+            httpGet:
+              path: /
+              port: health
+          volumeMounts:
+            - name: config
+              mountPath: /etc/otelcol
+              readOnly: true
+            - name: worker-token
+              mountPath: /var/run/secrets/cvk-worker
+              readOnly: true
+            - name: serving-ca
+              mountPath: /etc/cvk-worker-trust
+              readOnly: true
+            {{- if .Values.export.caSecret.name }}
+            - name: gateway-ca
+              mountPath: /etc/otel-gateway-trust
+              readOnly: true
+            {{- end }}
+      volumes:
+        - name: config
+          configMap:
+            name: {{ include "cvk-worker-collector.name" . }}
+        - name: worker-token
+          projected:
+            defaultMode: 0440
+            sources:
+              - serviceAccountToken:
+                  audience: {{ .Values.workerToken.audience | quote }}
+                  expirationSeconds: 3600
+                  path: token
+        - name: serving-ca
+          secret:
+            secretName: {{ .Values.tls.servingCASecret.name | quote }}
+            items:
+              - key: {{ .Values.tls.servingCASecret.key | quote }}
+                path: ca.crt
+        {{- if .Values.export.caSecret.name }}
+        - name: gateway-ca
+          secret:
+            secretName: {{ .Values.export.caSecret.name | quote }}
+            items:
+              - key: {{ .Values.export.caSecret.key | quote }}
+                path: ca.crt
+        {{- end }}

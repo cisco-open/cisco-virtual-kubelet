@@ -690,6 +690,44 @@ jobs:
           kubectl -n cisco-vk-nxos-smoke describe nxosconfig nxos-smoke || true
           kubectl -n cisco-vk-nxos-smoke get events --sort-by=.lastTimestamp || true
 
+  worker-metrics-discovery:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
+        with:
+          go-version: '1.26.11'
+          cache: true
+
+      - uses: azure/setup-helm@9bc31f4ebc9c6b171d7bfbaa5d006ae7abdb4310 # v5.0.1
+        with:
+          version: v3.21.4
+
+      - name: Install kind and kubectl
+        uses: helm/kind-action@ef37e7f390d99f746eb8b610417061a60e82a6cc # v1.14.0
+        with:
+          version: v0.32.0
+          kubectl_version: v1.35.0
+          install_only: true
+
+      - name: Validate worker discovery and chart contracts
+        run: |
+          command -v helm
+          go test -race -count=1 -run '^TestChartWorkerMetrics' ./internal/controller
+          go test -race -count=1 ./examples/observability/worker-collector/tests
+
+      - name: Validate minimum Operator schema and scrape-class integration
+        run: examples/observability/worker-collector/tests/validate-podmonitor-schema.sh
+
+      - name: Verify authenticated discovery and OTLP export
+        run: examples/observability/worker-collector/tests/kind-test.sh
+
   native-tas-conformance:
     # Native TAS remains optional for CVK deployments, but the checked-in
     # Kubernetes 1.37 example is executable documentation and must not drift.
@@ -775,7 +813,10 @@ jobs:
           version: v4.2.4
 
       - name: helm lint (Helm 4)
-        run: helm lint charts/cisco-virtual-kubelet
+        run: |
+          helm lint charts/cisco-virtual-kubelet
+          helm lint examples/observability/worker-collector \
+            -f examples/observability/worker-collector/values.example.yaml
 
       - name: helm template (Helm 4)
         run: |
@@ -788,6 +829,12 @@ jobs:
             --set workerEndpoints.tokenAudience=cvk-observability \
             --set workerEndpoints.clientCASecret.name=client-auth-ca \
             --set workerEndpoints.servingCertSecretName=worker-serving-tls > /dev/null
+          helm template cvk charts/cisco-virtual-kubelet \
+            --namespace cisco-vk-system \
+            -f examples/observability/worker-podmonitor-values.yaml > /dev/null
+          helm template cvk-scraper examples/observability/worker-collector \
+            --namespace monitoring \
+            -f examples/observability/worker-collector/values.example.yaml > /dev/null
           for invalid in workerEndpoints.enabled=false workerEndpoints.clientCAConfigMap.name=unsafe-trust; do
             if helm template cvk charts/cisco-virtual-kubelet --set "$invalid" > /dev/null 2>&1; then
               echo "Unsafe worker endpoint configuration accepted: $invalid"
