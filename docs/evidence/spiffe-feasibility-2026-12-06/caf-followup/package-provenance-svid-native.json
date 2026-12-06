@@ -1,0 +1,80 @@
+{
+  "schema_version": 1,
+  "purpose": "Unqualified hardware candidate; no credentials included; no device contacted",
+  "run_id": "eed868762ee8",
+  "compiler": "go version go1.26.11 darwin/arm64",
+  "agent_image": "ghcr.io/spiffe/spire-agent@sha256:c50310c6a48796185a22e80b4575e0c50904ca401a855abe6d62f2e1b03ec8ac",
+  "agent_sha256": "b5a35df17f4491c55e5f37d2e34e35bfa81f4199311c9932cd6b174145ced9ce",
+  "source_files_sha256": {
+    "agent-launcher/go.mod": "2158a0172518e35027959f97c0390fd8ae73b93dc75c1dffe7ed95384bd64118",
+    "agent-launcher/guard.go": "e2af4b204943b2a5188d75e0b2ea08b852361616f85b2e4a1faca24a1b70b819",
+    "agent-launcher/guard_linux.go": "044d251cf88dd5c88dd2ac7488a791e743c79fd8dcb22e56d822cc17af8d0685",
+    "agent-launcher/guard_other.go": "34a447b9cefdbde381585020f600cb215cf5b3db49feceb8721639370eb15eab",
+    "agent-launcher/main.go": "3039c0d641f5c580a772a63bcd2cfd7549eebbfdf55bb20c1c6daff80271f09d",
+    "build_device_packages.py": "2cd891d5cea0cbed6e75de434bc4b1edbb5c83b122ee257c292cb70d8cb50d85",
+    "build_svid_packages.py": "69d398158ffb647fa6c0af616da0316bc1d505c87117d5282871a1d754a1a59e",
+    "reference-client/agent_status.go": "5415e851530c248122a7db04a572f95df02d4ce9cd5a17586ef0761ab744414f",
+    "reference-client/go.mod": "7892397d8d2bc2cb5f031f03620854e3eab8d03c625989ececb1353200780905",
+    "reference-client/go.sum": "ae4adb4a0182de65b3b853c7202f6de2aa7f63fc8844c6750d5d38614ca62a1c",
+    "reference-client/guard.go": "b12aec44ee7d566952a7e4c813f93bd2bd39880ea8fca4ba5d8fe302552a6de5",
+    "reference-client/guard_linux.go": "044d251cf88dd5c88dd2ac7488a791e743c79fd8dcb22e56d822cc17af8d0685",
+    "reference-client/guard_other.go": "34a447b9cefdbde381585020f600cb215cf5b3db49feceb8721639370eb15eab",
+    "reference-client/main.go": "4090ff7e936d70fd35ff9a2623552db14921d3062d2d75cb6c5e0648bc8c51c5"
+  },
+  "public_bundle_sha256": "b8de5453d9f4ce1a0b5b9e3c9a68ec0f62aa152fbdb5441ad928384665f92fbf",
+  "bootstrap_file": "/data/join.token",
+  "data_root": "/data",
+  "probe_command": [
+    "/svid-fetch"
+  ],
+  "agent_status_command": [
+    "/agent-status"
+  ],
+  "workload_api_socket": "/data/agent.sock",
+  "binary_sha256": {
+    "agent-launcher": "54f54ff57c6d344c889c2a1bb06e5e641a6f7a058cbcf7e4f9748cdcc0097ea9",
+    "probe": "7a9f2aed0a1d8594655daf5bee28bf845c9636a8a47dbf194864ae34aa3581f2"
+  },
+  "required_runtime_options": [
+    "-v $(APP_DATA):/data",
+    "--cap-drop=net_admin"
+  ],
+  "expected_absent_caps": [
+    "net_admin",
+    "sys_admin",
+    "sys_ptrace"
+  ],
+  "default_capabilities_assumed_zero": false,
+  "private_bootstrap_mode": "0600 owned by runtime UID",
+  "network_requirement": "Qualified CAF-provided DHCP on explicit VLAN129 guest0; no in-app network privilege",
+  "proposed_resources_per_app": {
+    "cpu_units": 100,
+    "memory_mb": 128,
+    "vcpu": 1,
+    "persist_disk_mb": 10
+  },
+  "packages": [
+    {
+      "instance": "a",
+      "app_id": "spisvid_eed868762ee8_a",
+      "filename": "cvk-spiffe-svid-eed868762ee8-a.tar",
+      "bytes": 91463680,
+      "sha256": "d7f740d3895beaf14febfecf4e2d14f853df71b66125209887b8c02ca6eff3ae",
+      "sha512": "13a1d4312568cf9a35104675e95e4c5270aaadc03e21cfbf83848d975f6d267d894c17d8c2cd01aacd007d247dcea4ff1936afdf94df489bde4a4ed07b7ed167",
+      "image_config_id": "sha256:f083d24566674111db6fd5e8b6e550067761b97e4dbcf79894b1f01ce4d1cfeb"
+    },
+    {
+      "instance": "b",
+      "app_id": "spisvid_eed868762ee8_b",
+      "filename": "cvk-spiffe-svid-eed868762ee8-b.tar",
+      "bytes": 91463680,
+      "sha256": "df9e99c585bc8c12574b951547e5b461d23b8749dd7b51767bfe738bcdcd2290",
+      "sha512": "55972f81b83f0cc6c0d4bc1ed9c86d3a056fc3acf7a8d08abba1a2feb0ea790a0b9ba94441254312e3fb4ccf59b3b2e74da30b103e14defe230134ff19563c19",
+      "image_config_id": "sha256:7d1ecc57c4a6cb4bebada24a7f767dfe5fcfa006cbf4e3370de0fb5aaf91a384"
+    }
+  ],
+  "serve_files": [
+    "cvk-spiffe-svid-eed868762ee8-a.tar",
+    "cvk-spiffe-svid-eed868762ee8-b.tar"
+  ]
+}

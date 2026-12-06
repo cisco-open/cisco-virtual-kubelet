@@ -1,0 +1,236 @@
+{
+  "schema_version": 1,
+  "assessment_date": "2026-12-06",
+  "scope": "Cisco_KGV_publishing_trust_only",
+  "download": {
+    "bundle.tar": {
+      "url": "https://tools.cisco.com/cscrdr/security/center/files/trust/Cisco_KnownGoodValues.tar",
+      "final_url": "https://cscrdr.cloudapps.cisco.com/cscrdr/security/center/files/trust/Cisco_KnownGoodValues.tar",
+      "bytes": 74670673,
+      "sha256": "7fc9e36dca091a22ab43a61460c19ca40575a014b21cfc45c19d74b78d842bda"
+    },
+    "Cisco_KnownGoodValues.json": {
+      "member": "Cisco_KnownGoodValues.json_2026.12.06.20.00.03/Cisco_KnownGoodValues.json",
+      "bytes": 222868709,
+      "sha256": "08865e037814c51bad5e05c52bf5102e24d642ba1d889a57ec5ea282527f6a43"
+    },
+    "Cisco_KnownGoodValues.json.signature": {
+      "member": "Cisco_KnownGoodValues.json_2026.12.06.20.00.03/Cisco_KnownGoodValues.json.signature",
+      "bytes": 512,
+      "sha256": "02ce8b2bbe2ae16cc22aa371de45db14bb0fc984f34becc4e34aa8406f6951aa"
+    },
+    "KNOWNGOODVALUESPROD-CCO_RELEASE.cer": {
+      "member": "Cisco_KnownGoodValues.json_2026.12.06.20.00.03/KNOWNGOODVALUESPROD-CCO_RELEASE.cer",
+      "bytes": 1749,
+      "sha256": "9c40622353cf8a02d69299e9cdd8a054b119422cd354254b0fbb488e8a7bdb28"
+    },
+    "README.md": {
+      "member": "Cisco_KnownGoodValues.json_2026.12.06.20.00.03/README.md",
+      "bytes": 1691,
+      "sha256": "f40b03ff8ec861ed8a40a55f6facf32c8ffb2bf51a744a7a876c6d4fe191b75e"
+    },
+    "cisco_x509_verify_release.py3": {
+      "member": "Cisco_KnownGoodValues.json_2026.12.06.20.00.03/cisco_x509_verify_release.py3",
+      "bytes": 10909,
+      "sha256": "d16e494ecd94cc313e82954209e222158dc4f500bdc48cfcd9131626a3863933"
+    },
+    "crcam2.cer": {
+      "url": "https://www.cisco.com/security/pki/certs/crcam2.cer",
+      "final_url": "https://www.cisco.com/security/pki/certs/crcam2.cer",
+      "bytes": 791,
+      "sha256": "cd85167b3935e27bcc3b0f5fa24c8457882d0bb994f88269a7f72829d957eae9"
+    },
+    "innerspace.cer": {
+      "url": "https://www.cisco.com/security/pki/certs/innerspace.cer",
+      "final_url": "https://www.cisco.com/security/pki/certs/innerspace.cer",
+      "bytes": 1600,
+      "sha256": "f31e6b39dae6996fdf2045a61be8bd3688a86dfd06c46ce71af4af239f411c56"
+    }
+  },
+  "publisher_chain_valid": true,
+  "publisher_leaf_requires_digital_signature": true,
+  "publisher_leaf_is_ca": false,
+  "publisher_key": "Public-Key: (4096 bit)",
+  "detached_signature": {
+    "algorithm": "RSA-PKCS1v1.5-SHA512",
+    "valid": true,
+    "tampered_signature_rejected": true
+  },
+  "crls": {
+    "downloads": {
+      "crcam2": {
+        "url": "https://www.cisco.com/security/pki/crl/crcam2.crl",
+        "bytes": 511,
+        "sha256": "c67e880163bd55dfbe8d362f12d9f51d2d111e710bc06e2076f253c0b8aea696"
+      },
+      "innerspace": {
+        "url": "https://www.cisco.com/security/pki/crl/innerspace.crl",
+        "bytes": 585,
+        "sha256": "953b0a10430fc0cfb7b24991ec82adf7dec15758446ce081d6210a6890d155d7"
+      }
+    },
+    "checks": {
+      "crcam2": {
+        "signature_valid": true,
+        "validity": [
+          "lastUpdate=Jun 23 20:59:57 2026 GMT",
+          "nextUpdate=Jun 23 20:59:57 2027 GMT"
+        ]
+      },
+      "innerspace": {
+        "signature_valid": true,
+        "validity": [
+          "lastUpdate=Dec 19 21:49:11 2017 GMT",
+          "nextUpdate=Dec 19 21:49:11 2018 GMT"
+        ]
+      }
+    }
+  },
+  "publisher_revocation": {
+    "status": "not_established",
+    "strict_crl_check": "rejected_expired_leaf_issuer_crl",
+    "ocsp_https": {
+      "url": "https://tools.cisco.com/pki/services/ocsp",
+      "http_status": 503
+    },
+    "ocsp_certificate_uri": {
+      "url": "http://tools.cisco.com/pki/services/ocsp",
+      "http_status": 503
+    }
+  },
+  "reference_qualified_for_software_policy": false,
+  "captured_measurement_comparison": "diagnostic_only_9_of_9_exact_biv_hash_matches",
+  "exact_platform_release_coverage": "seven_measured_packages_match_nested_cat9k_iosxe_17_18_01_reference",
+  "known_good_software_policy": "not_assessed",
+  "overall_attestation_authorization": "not_granted",
+  "limitations": [
+    "Detached signature and chain verification alone do not establish current signing-key revocation status.",
+    "The expired CRL and unavailable OCSP do not prove the publishing key is revoked.",
+    "No trust downgrade, clock override, or bundled verifier execution was used.",
+    "Private boot capture was used only for the explicitly diagnostic hash lookup; raw captures, serials and measurement hash values are not included here."
+  ],
+  "tools": {
+    "openssl": "OpenSSL 4.1.1 1 Dec 2026 (Library: OpenSSL 4.1.1 1 Dec 2026)",
+    "python": "3.10.13",
+    "independent_openssl3_recheck": {
+      "version": {
+        "returncode": 0,
+        "stdout": "OpenSSL 3.6.4 25 Aug 2026 (Library: OpenSSL 3.6.4 25 Aug 2026)",
+        "stderr": ""
+      },
+      "chain": {
+        "returncode": 0,
+        "stdout": "KNOWNGOODVALUESPROD-CCO_RELEASE.pem: OK",
+        "stderr": ""
+      },
+      "signature": {
+        "returncode": 0,
+        "stdout": "Verified OK",
+        "stderr": ""
+      },
+      "revocation": {
+        "returncode": 2,
+        "stdout": "",
+        "stderr": "CN=KnownGoodValuesPROD, OU=REL, O=Cisco\nerror 12 at 0 depth lookup: CRL has expired\nerror KNOWNGOODVALUESPROD-CCO_RELEASE.pem: verification failed"
+      }
+    }
+  },
+  "diagnostic_coverage": {
+    "scope": "diagnostic_only_not_qualified_for_authorization",
+    "format": "KGV_format_2.0",
+    "reference_data_timestamp": "2026.12.06.15.00.39",
+    "reference_row_count": 387483,
+    "os_reference_image": "cat9k_iosxe.17.18.01.SPA.bin",
+    "os_reference_platform": "cat9k",
+    "os_reference_package_count": 8,
+    "comparison_field": "biv_hash_only_not_download_file_checksums",
+    "captured_measurement_count": 9,
+    "exact_match_count": 9,
+    "one_bit_altered_measurements_without_match": 9,
+    "measurements": [
+      {
+        "measurement": "boot0",
+        "hash_bits": 256,
+        "reference_exact_match_count": 1,
+        "matched_reference_filenames": [
+          "polaris_cat9k_struttp_fpga_0x20F"
+        ]
+      },
+      {
+        "measurement": "bootloader",
+        "hash_bits": 512,
+        "reference_exact_match_count": 1,
+        "matched_reference_filenames": [
+          "20230424_cat9K_x86_RM_17121r_REL"
+        ]
+      },
+      {
+        "measurement": "os_package_1",
+        "hash_bits": 512,
+        "reference_exact_match_count": 1,
+        "matched_reference_filenames": [
+          "cat9k-rpboot.17.18.01.SPA.pkg"
+        ]
+      },
+      {
+        "measurement": "os_package_2",
+        "hash_bits": 512,
+        "reference_exact_match_count": 1,
+        "matched_reference_filenames": [
+          "cat9k-wlc.17.18.01.SPA.pkg"
+        ]
+      },
+      {
+        "measurement": "os_package_3",
+        "hash_bits": 512,
+        "reference_exact_match_count": 1,
+        "matched_reference_filenames": [
+          "cat9k-guestshell.17.18.01.SPA.pkg"
+        ]
+      },
+      {
+        "measurement": "os_package_4",
+        "hash_bits": 512,
+        "reference_exact_match_count": 1,
+        "matched_reference_filenames": [
+          "cat9k-webui.17.18.01.SPA.pkg"
+        ]
+      },
+      {
+        "measurement": "os_package_5",
+        "hash_bits": 512,
+        "reference_exact_match_count": 1,
+        "matched_reference_filenames": [
+          "cat9k-cc_srdriver.17.18.01.SPA.pkg"
+        ]
+      },
+      {
+        "measurement": "os_package_6",
+        "hash_bits": 512,
+        "reference_exact_match_count": 1,
+        "matched_reference_filenames": [
+          "cat9k-srdriver.17.18.01.SPA.pkg"
+        ]
+      },
+      {
+        "measurement": "os_package_7",
+        "hash_bits": 512,
+        "reference_exact_match_count": 1,
+        "matched_reference_filenames": [
+          "cat9k-rpbase.17.18.01.SPA.pkg"
+        ]
+      }
+    ],
+    "capture_output_sha256": "c31af27265e04f0cf6311a3252aecc6adf041d91846bfb6eabd22ee3781e98d7",
+    "publisher_revocation_unqualified": true,
+    "known_good_software_policy": "not_assessed",
+    "overall_attestation_authorization": "not_granted",
+    "limits": [
+      "Matches establish reference hash presence only; signing-key revocation remains unqualified.",
+      "Boot records do not supply a product-ID binding; filename text is not a hardware compatibility policy.",
+      "An exact release package match does not establish a vulnerability-free or operator-approved release.",
+      "Captured package names are not used to substitute for cryptographic hash comparison.",
+      "No application-container measurement, authorization or CSR binding is established."
+    ]
+  }
+}

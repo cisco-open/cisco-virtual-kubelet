@@ -1,0 +1,29 @@
+{
+  "scope": "local_linux_docker_only_not_device_qualification",
+  "run_id": "4cd3e8c83d25",
+  "binary_sha256": "bcc2a435f0f0a92ea991618105992ac408712c76570ae9229db44d6307fd68c9",
+  "checks": {
+    "a": {
+      "argument_free_inspect_own_control": true,
+      "guard_verified": true,
+      "critical_capabilities_absent": true,
+      "delivery_owner_fields_observed_mode_0600": true,
+      "delivery_owner_uid": 0,
+      "delivery_owner_gid": 0,
+      "ipv4_unicast_false_with_network_none": true,
+      "invalid_path_rejected": true
+    },
+    "b": {
+      "argument_free_inspect_own_control": true,
+      "guard_verified": true,
+      "critical_capabilities_absent": true,
+      "delivery_owner_fields_observed_mode_0600": true,
+      "delivery_owner_uid": 0,
+      "delivery_owner_gid": 0,
+      "ipv4_unicast_false_with_network_none": true,
+      "invalid_path_rejected": true
+    }
+  },
+  "owned_containers_absent": true,
+  "owned_images_absent": true
+}

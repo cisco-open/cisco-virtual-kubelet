@@ -1,0 +1,28 @@
+{
+  "retrieved_over": "HTTPS with host certificate verification; no insecure option",
+  "date": "2026-12-06",
+  "resources": [
+    {
+      "filename": "cisco-root-2048.pem",
+      "url": "https://www.cisco.com/security/pki/certs/crca2048.pem",
+      "sha256": "57de0115bd8b446bb8da45aebb70e993e7c3a1657e34a48fa15c5d6f8a20dffc"
+    },
+    {
+      "filename": "act2-sudi-ca.pem",
+      "url": "https://www.cisco.com/security/pki/certs/ACT2SUDICA.pem",
+      "sha256": "348ce944a8791ebd678353bfd3abdbcf6b7b501e09b2600ec5ec272ead4ec4c6"
+    },
+    {
+      "filename": "cisco-root-2048.crl",
+      "url": "https://www.cisco.com/security/pki/crl/crca2048.crl",
+      "sha256": "070866025051cc4bda6e923467731b9592e23ecd5e1ab1f04ad7002f07f9aa81"
+    },
+    {
+      "filename": "act2-sudi-ca.crl",
+      "url": "https://www.cisco.com/security/pki/crl/act2sudica.crl",
+      "sha256": "c4f86122a41803ceb6131202ca6894e19a84833240368b61213a9b5ec44fe164"
+    }
+  ],
+  "official_reference_source": "https://github.com/CiscoDevNet/verifybiv-tool/blob/9dc31dd166f150cd7ab129f98212a2c510fdba2d/VerifySignature.py",
+  "helper_sha256": "3b14e9fbe51754eb448a55c7389402f203482d553946294203a79d71769f55ff"
+}

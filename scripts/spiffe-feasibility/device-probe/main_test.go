@@ -144,6 +144,73 @@ func TestKnownCopyMarkerOnly(t *testing.T) {
 		if got.ExpectedMatch != tc.own || got.SiblingMatch != tc.other || strings.Contains(string(encoded), "SECRET_SENTINEL") {
 			t.Fatalf("delivery result: %s", encoded)
 		}
+		info, err := os.Stat(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		owner := info.Sys().(*syscall.Stat_t)
+		if got.OwnerUID == nil || *got.OwnerUID != owner.Uid ||
+			got.OwnerGID == nil || *got.OwnerGID != owner.Gid || got.Mode != "0600" {
+			t.Fatalf("delivery file ownership not observed: %s", encoded)
+		}
+	}
+}
+
+func TestObservedRootOwnershipIsNotOmitted(t *testing.T) {
+	zero := uint32(0)
+	encoded, err := json.Marshal(observation{OwnerUID: &zero, OwnerGID: &zero})
+	if err != nil || !strings.Contains(string(encoded), `"owner_uid":0`) || !strings.Contains(string(encoded), `"owner_gid":0`) {
+		t.Fatal("root ownership was omitted or changed")
+	}
+	encoded, err = json.Marshal(observation{Outcome: "not_found"})
+	if err != nil || strings.Contains(string(encoded), "owner_uid") || strings.Contains(string(encoded), "owner_gid") {
+		t.Fatal("unobserved ownership was fabricated")
+	}
+}
+
+func TestArgumentFreeFixtureConfigurationIsStrictAndBounded(t *testing.T) {
+	values := map[string]string{"run_id": "012345abcdef", "own_challenge": strings.Repeat("a", 32), "sibling_challenge": strings.Repeat("b", 32)}
+	data, err := json.Marshal(values)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, ok := decodeFixtureSettings(data)
+	if !ok || s.root != "/data" || s.fixture != "cvk-spiffe-probe-012345abcdef" ||
+		s.challenge != values["own_challenge"] || s.siblingChallenge != values["sibling_challenge"] || !s.deliveryCheck || s.siblingRoot != "" {
+		t.Fatal("argument-free fixture did not expand to the fixed inspection")
+	}
+	valid := string(data)
+	for _, bad := range []string{"", "null", "[]", "{}", valid + "{}", valid + "garbage", strings.Repeat(" ", 257),
+		strings.Replace(valid, `"run_id":"012345abcdef"`, `"run_id":"012345abcdef","run_id":"012345abcdef"`, 1),
+		strings.Replace(valid, `"run_id":"012345abcdef"`, `"root":"/etc"`, 1),
+		strings.Replace(valid, `"run_id":"012345abcdef"`, `"run_id":"../../secret"`, 1),
+		strings.Replace(valid, `"run_id":"012345abcdef"`, `"run_id":123`, 1),
+		strings.Replace(valid, values["sibling_challenge"], values["own_challenge"], 1)} {
+		if _, ok := decodeFixtureSettings([]byte(bad)); ok {
+			t.Fatal("invalid, duplicate, trailing or unbounded fixture configuration accepted")
+		}
+	}
+	path := filepath.Join(testRoot(t), "probe-fixture.json")
+	if err := os.WriteFile(path, data, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := loadFixtureSettings(path); !ok {
+		t.Fatal("regular bounded public fixture file rejected")
+	}
+	link := path + ".link"
+	if err := os.Symlink(path, link); err != nil {
+		t.Fatal(err)
+	}
+	for _, bad := range []string{link, filepath.Dir(path), path + ".missing"} {
+		if _, ok := loadFixtureSettings(bad); ok {
+			t.Fatal("nonregular, symlink or missing fixture file accepted")
+		}
+	}
+	if err := os.WriteFile(path, []byte(valid+strings.Repeat(" ", 257)), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := loadFixtureSettings(path); ok {
+		t.Fatal("oversized fixture file accepted")
 	}
 }
 
@@ -164,6 +231,28 @@ func TestValidationIsExplicitAndBounded(t *testing.T) {
 	for _, bad := range []settings{{fixture: base.fixture, challenge: "a"}, {root: "/", fixture: base.fixture, challenge: "a"}, {root: "/data/../etc", fixture: base.fixture, challenge: "a"}, {root: "/data", fixture: "../other", challenge: "a"}, {root: "/data", fixture: base.fixture, challenge: "a\nsecret"}, {root: "/data", fixture: base.fixture, challenge: "a", siblingChallenge: "a"}} {
 		if bad.validate() {
 			t.Fatal("unsafe/ambiguous path or challenge accepted")
+		}
+	}
+}
+
+func TestCompactInspectSettingsAreFixedAndBounded(t *testing.T) {
+	valid := []string{"012345abcdef", strings.Repeat("a", 32), strings.Repeat("b", 32)}
+	s, ok := compactInspectSettings(valid)
+	if !ok || s.root != "/data" || s.fixture != "cvk-spiffe-probe-012345abcdef" ||
+		s.challenge != valid[1] || s.siblingChallenge != valid[2] || s.siblingRoot != "" || !s.deliveryCheck {
+		t.Fatalf("incorrect compact expansion: %+v, %v", s, ok)
+	}
+	if len("/probe inspect-fixture "+strings.Join(valid, " ")) > 128 {
+		t.Fatal("compact command exceeds IOS session argument limit")
+	}
+	for _, args := range [][]string{nil, valid[:1], valid[:2], append(append([]string{}, valid...), "extra"),
+		{"../data/path", valid[1], valid[2]}, {"012345abcde", valid[1], valid[2]},
+		{"012345abcdef0", valid[1], valid[2]}, {"012345ABCDEF", valid[1], valid[2]},
+		{valid[0], "../../secret", valid[2]}, {valid[0], valid[1] + "\n", valid[2]},
+		{valid[0], valid[1], valid[1]}, {valid[0], valid[1], strings.Repeat("b", 33)},
+		{valid[0], valid[1], "--delivery-check"}} {
+		if _, ok := compactInspectSettings(args); ok {
+			t.Fatal("unsafe, malformed or ambiguous compact arguments accepted")
 		}
 	}
 }

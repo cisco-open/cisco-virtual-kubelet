@@ -1,0 +1,44 @@
+{
+  "scope": "Offline archive build using unrelated public test bundle and TEST-NET issuer IP; artifacts deleted, never deployable",
+  "compiler": "go version go1.26.11 darwin/arm64",
+  "probe_command": [
+    "/svid-fetch"
+  ],
+  "agent_status_command": [
+    "/agent-status"
+  ],
+  "workload_api_socket": "/data/agent.sock",
+  "packages": [
+    {
+      "instance": "a",
+      "bytes": 91463680,
+      "sha256": "892792f3a9a54a52b02eb6256637516f44fb97972dbe7a21e112f16af04c0210"
+    },
+    {
+      "instance": "b",
+      "bytes": 91463680,
+      "sha256": "4d065abb134ef672da0497c16cc8901de822b369b7c90e0ee8f9b9bbbd06a0a6"
+    }
+  ],
+  "binary_sha256": {
+    "agent-launcher": "54f54ff57c6d344c889c2a1bb06e5e641a6f7a058cbcf7e4f9748cdcc0097ea9",
+    "probe": "7a9f2aed0a1d8594655daf5bee28bf845c9636a8a47dbf194864ae34aa3581f2"
+  },
+  "source_files_sha256": {
+    "agent-launcher/go.mod": "2158a0172518e35027959f97c0390fd8ae73b93dc75c1dffe7ed95384bd64118",
+    "agent-launcher/guard.go": "e2af4b204943b2a5188d75e0b2ea08b852361616f85b2e4a1faca24a1b70b819",
+    "agent-launcher/guard_linux.go": "044d251cf88dd5c88dd2ac7488a791e743c79fd8dcb22e56d822cc17af8d0685",
+    "agent-launcher/guard_other.go": "34a447b9cefdbde381585020f600cb215cf5b3db49feceb8721639370eb15eab",
+    "agent-launcher/main.go": "3039c0d641f5c580a772a63bcd2cfd7549eebbfdf55bb20c1c6daff80271f09d",
+    "build_device_packages.py": "2cd891d5cea0cbed6e75de434bc4b1edbb5c83b122ee257c292cb70d8cb50d85",
+    "build_svid_packages.py": "69d398158ffb647fa6c0af616da0316bc1d505c87117d5282871a1d754a1a59e",
+    "reference-client/agent_status.go": "5415e851530c248122a7db04a572f95df02d4ce9cd5a17586ef0761ab744414f",
+    "reference-client/go.mod": "7892397d8d2bc2cb5f031f03620854e3eab8d03c625989ececb1353200780905",
+    "reference-client/go.sum": "ae4adb4a0182de65b3b853c7202f6de2aa7f63fc8844c6750d5d38614ca62a1c",
+    "reference-client/guard.go": "b12aec44ee7d566952a7e4c813f93bd2bd39880ea8fca4ba5d8fe302552a6de5",
+    "reference-client/guard_linux.go": "044d251cf88dd5c88dd2ac7488a791e743c79fd8dcb22e56d822cc17af8d0685",
+    "reference-client/guard_other.go": "34a447b9cefdbde381585020f600cb215cf5b3db49feceb8721639370eb15eab",
+    "reference-client/main.go": "4090ff7e936d70fd35ff9a2623552db14921d3062d2d75cb6c5e0648bc8c51c5"
+  },
+  "result": "pass"
+}

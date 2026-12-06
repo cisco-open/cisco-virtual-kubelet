@@ -1,0 +1,457 @@
+{
+  "run_id": "24e55f16f67a",
+  "started_at": "2026-12-06T20:35:06.716552+00:00",
+  "scope": "IOS XE private data/socket substrate only; no SPIFFE issuance or complete isolation claim",
+  "harness_sha256": "d71d6279e0697138b2ab59f0d02523c5692111c7fa26ba96f0617595af26b735",
+  "profile_per_app": {
+    "memory_mb": 128,
+    "cpu_units": 100,
+    "vcpu": 1
+  },
+  "events": [
+    {
+      "stage": "preflight_passed",
+      "existing_application_count": 4,
+      "available_memory_mb": 384,
+      "available_cpu_percent": 21
+    },
+    {
+      "stage": "a_artifacts_verified"
+    },
+    {
+      "stage": "a_installing"
+    },
+    {
+      "stage": "a_activating"
+    },
+    {
+      "stage": "a_running"
+    },
+    {
+      "stage": "b_artifacts_verified"
+    },
+    {
+      "stage": "b_installing"
+    },
+    {
+      "stage": "b_activating"
+    },
+    {
+      "stage": "b_running"
+    },
+    {
+      "stage": "both_application_observations_collected",
+      "result": "failed_substrate_controls"
+    }
+  ],
+  "observations": {
+    "a_caf_delivery_readback_matches": true,
+    "a_resources_after_start": {
+      "available_memory_mb": 256,
+      "available_cpu_percent": 21
+    },
+    "b_caf_delivery_readback_matches": true,
+    "b_resources_after_start": {
+      "available_memory_mb": 128,
+      "available_cpu_percent": 20
+    },
+    "a": {
+      "runtime_before_startup_guard": {
+        "NoNewPrivs": 0,
+        "Seccomp": 0,
+        "capamb": {
+          "any_set": false,
+          "hex": "0000000000000000",
+          "selected_flags": {
+            "audit_control": false,
+            "bpf": false,
+            "chown": false,
+            "dac_override": false,
+            "dac_read_search": false,
+            "mknod": false,
+            "net_admin": false,
+            "net_raw": false,
+            "setfcap": false,
+            "setgid": false,
+            "setpcap": false,
+            "setuid": false,
+            "sys_admin": false,
+            "sys_chroot": false,
+            "sys_ptrace": false
+          }
+        },
+        "capbnd": {
+          "any_set": true,
+          "hex": "00000000a00025fb",
+          "selected_flags": {
+            "audit_control": false,
+            "bpf": false,
+            "chown": true,
+            "dac_override": true,
+            "dac_read_search": false,
+            "mknod": false,
+            "net_admin": false,
+            "net_raw": true,
+            "setfcap": true,
+            "setgid": true,
+            "setpcap": true,
+            "setuid": true,
+            "sys_admin": false,
+            "sys_chroot": false,
+            "sys_ptrace": false
+          }
+        },
+        "capeff": {
+          "any_set": true,
+          "hex": "00000000a00025fb",
+          "selected_flags": {
+            "audit_control": false,
+            "bpf": false,
+            "chown": true,
+            "dac_override": true,
+            "dac_read_search": false,
+            "mknod": false,
+            "net_admin": false,
+            "net_raw": true,
+            "setfcap": true,
+            "setgid": true,
+            "setpcap": true,
+            "setuid": true,
+            "sys_admin": false,
+            "sys_chroot": false,
+            "sys_ptrace": false
+          }
+        },
+        "capinh": {
+          "any_set": true,
+          "hex": "00000000a00025fb",
+          "selected_flags": {
+            "audit_control": false,
+            "bpf": false,
+            "chown": true,
+            "dac_override": true,
+            "dac_read_search": false,
+            "mknod": false,
+            "net_admin": false,
+            "net_raw": true,
+            "setfcap": true,
+            "setgid": true,
+            "setpcap": true,
+            "setuid": true,
+            "sys_admin": false,
+            "sys_chroot": false,
+            "sys_ptrace": false
+          }
+        },
+        "capprm": {
+          "any_set": true,
+          "hex": "00000000a00025fb",
+          "selected_flags": {
+            "audit_control": false,
+            "bpf": false,
+            "chown": true,
+            "dac_override": true,
+            "dac_read_search": false,
+            "mknod": false,
+            "net_admin": false,
+            "net_raw": true,
+            "setfcap": true,
+            "setgid": true,
+            "setpcap": true,
+            "setuid": true,
+            "sys_admin": false,
+            "sys_chroot": false,
+            "sys_ptrace": false
+          }
+        },
+        "effective_gid": 0,
+        "effective_uid": 0,
+        "gid": 0,
+        "namespaces": {
+          "cgroup": {
+            "inode": "4026531835",
+            "status": "ok"
+          },
+          "ipc": {
+            "inode": "4026533679",
+            "status": "ok"
+          },
+          "mnt": {
+            "inode": "4026533677",
+            "status": "ok"
+          },
+          "net": {
+            "inode": "4026533585",
+            "status": "ok"
+          },
+          "pid": {
+            "inode": "4026533680",
+            "status": "ok"
+          },
+          "user": {
+            "inode": "4026533580",
+            "status": "ok"
+          },
+          "uts": {
+            "inode": "4026533678",
+            "status": "ok"
+          }
+        },
+        "proc_status": "ok",
+        "uid": 0
+      },
+      "startup_guard": {
+        "status": "verified",
+        "mechanism": "PR_SET_NO_NEW_PRIVS then PR_GET_NO_NEW_PRIVS through AllThreadsSyscall6",
+        "scope": "this probe process only; not container-wide runtime policy",
+        "no_new_privileges": true,
+        "all_go_threads": true
+      },
+      "status": "invalid_arguments"
+    },
+    "b": {
+      "runtime_before_startup_guard": {
+        "NoNewPrivs": 0,
+        "Seccomp": 0,
+        "capamb": {
+          "any_set": false,
+          "hex": "0000000000000000",
+          "selected_flags": {
+            "audit_control": false,
+            "bpf": false,
+            "chown": false,
+            "dac_override": false,
+            "dac_read_search": false,
+            "mknod": false,
+            "net_admin": false,
+            "net_raw": false,
+            "setfcap": false,
+            "setgid": false,
+            "setpcap": false,
+            "setuid": false,
+            "sys_admin": false,
+            "sys_chroot": false,
+            "sys_ptrace": false
+          }
+        },
+        "capbnd": {
+          "any_set": true,
+          "hex": "00000000a00025fb",
+          "selected_flags": {
+            "audit_control": false,
+            "bpf": false,
+            "chown": true,
+            "dac_override": true,
+            "dac_read_search": false,
+            "mknod": false,
+            "net_admin": false,
+            "net_raw": true,
+            "setfcap": true,
+            "setgid": true,
+            "setpcap": true,
+            "setuid": true,
+            "sys_admin": false,
+            "sys_chroot": false,
+            "sys_ptrace": false
+          }
+        },
+        "capeff": {
+          "any_set": true,
+          "hex": "00000000a00025fb",
+          "selected_flags": {
+            "audit_control": false,
+            "bpf": false,
+            "chown": true,
+            "dac_override": true,
+            "dac_read_search": false,
+            "mknod": false,
+            "net_admin": false,
+            "net_raw": true,
+            "setfcap": true,
+            "setgid": true,
+            "setpcap": true,
+            "setuid": true,
+            "sys_admin": false,
+            "sys_chroot": false,
+            "sys_ptrace": false
+          }
+        },
+        "capinh": {
+          "any_set": true,
+          "hex": "00000000a00025fb",
+          "selected_flags": {
+            "audit_control": false,
+            "bpf": false,
+            "chown": true,
+            "dac_override": true,
+            "dac_read_search": false,
+            "mknod": false,
+            "net_admin": false,
+            "net_raw": true,
+            "setfcap": true,
+            "setgid": true,
+            "setpcap": true,
+            "setuid": true,
+            "sys_admin": false,
+            "sys_chroot": false,
+            "sys_ptrace": false
+          }
+        },
+        "capprm": {
+          "any_set": true,
+          "hex": "00000000a00025fb",
+          "selected_flags": {
+            "audit_control": false,
+            "bpf": false,
+            "chown": true,
+            "dac_override": true,
+            "dac_read_search": false,
+            "mknod": false,
+            "net_admin": false,
+            "net_raw": true,
+            "setfcap": true,
+            "setgid": true,
+            "setpcap": true,
+            "setuid": true,
+            "sys_admin": false,
+            "sys_chroot": false,
+            "sys_ptrace": false
+          }
+        },
+        "effective_gid": 0,
+        "effective_uid": 0,
+        "gid": 0,
+        "namespaces": {
+          "cgroup": {
+            "inode": "4026531835",
+            "status": "ok"
+          },
+          "ipc": {
+            "inode": "4026533791",
+            "status": "ok"
+          },
+          "mnt": {
+            "inode": "4026533789",
+            "status": "ok"
+          },
+          "net": {
+            "inode": "4026533697",
+            "status": "ok"
+          },
+          "pid": {
+            "inode": "4026533792",
+            "status": "ok"
+          },
+          "user": {
+            "inode": "4026533692",
+            "status": "ok"
+          },
+          "uts": {
+            "inode": "4026533790",
+            "status": "ok"
+          }
+        },
+        "proc_status": "ok",
+        "uid": 0
+      },
+      "startup_guard": {
+        "status": "verified",
+        "mechanism": "PR_SET_NO_NEW_PRIVS then PR_GET_NO_NEW_PRIVS through AllThreadsSyscall6",
+        "scope": "this probe process only; not container-wide runtime policy",
+        "no_new_privileges": true,
+        "all_go_threads": true
+      },
+      "status": "invalid_arguments"
+    }
+  },
+  "result": "failed_substrate_controls",
+  "process_restriction": "linux_all_threads_no_new_privs_verified",
+  "restriction_scope": "NNP is process-only; named net_admin drop requires measured platform enforcement",
+  "capability_profile": {
+    "id": "iosxe-caf-net-admin-drop",
+    "expected_absent_caps": [
+      "net_admin",
+      "sys_admin",
+      "sys_ptrace"
+    ],
+    "default_capabilities_assumed_zero": false,
+    "qualification": "Candidate platform policy; verify capability masks captured before the probe process guard"
+  },
+  "artifacts": {
+    "cvk-spiffe-24e55f16f67a-a.tar": {
+      "size_bytes": 3153920,
+      "sha256": "2b87f3c2c12d92ad54e3c93644ee1d768c8ae593b1bf94dfd8fe4721459da2e8",
+      "sha512": "777200caeb9836e44da159b42a1bfaacf85db1b3d93a03c5cfd6323c71203121d9d49824d7a26a4b04a50cd548cd37d0d22687fc23a0c712caf7542123ecae9c"
+    },
+    "cvk-spiffe-24e55f16f67a-b.tar": {
+      "size_bytes": 3153920,
+      "sha256": "39e1b78ce5d3c0fe85be20e87c0e22a1eb902d00669a1c9a655165facd378150",
+      "sha512": "034fc5e1fde60bced5f6074daab818461a4297b6c9614ace5de30e6bbb66d1029d724952f40c3eccec9225160ef2d5517455fa5cb290c7af8c85b9f53aa46d54"
+    }
+  },
+  "caf_policy": {
+    "tls_leaf_sha256": "341949e269cb4241afbdc67245776e7f7421c40addc385e4d53c8fb4154b90ce",
+    "tls_identity": "Exact leaf pinned from trusted SSH; certificate chain/time verified; legacy no-SAN certificate",
+    "net_admin_app_configurable": true,
+    "candidate": "--cap-drop=net_admin -v $(APP_DATA):/data",
+    "validation": {
+      "is_valid": true,
+      "input_options": "--cap-drop=net_admin -v $(APP_DATA):/data",
+      "error_msg": "",
+      "un_supported_options": []
+    },
+    "qualification_limit": "Options validation does not establish activation acceptance or effective capability masks"
+  },
+  "baseline_applications": {
+    "47612b3175fe": "RUNNING",
+    "7d28e5da7cf5": "DEPLOYED",
+    "f3a53cfeeb41": "RUNNING",
+    "bf648a62d694": "RUNNING"
+  },
+  "initial_resources": {
+    "available_memory_mb": 384,
+    "available_cpu_percent": 21
+  },
+  "existing_application_trunk_up": true,
+  "fixture_network": {
+    "vlan": 129,
+    "guest_interface": 0,
+    "addressing": "DHCP authorized by operator; no static address configured",
+    "shared_network_configuration_changed": false
+  },
+  "assertions": {
+    "a_own_marker_and_socket_match": false,
+    "a_sibling_challenge_absent_at_selected_paths": false,
+    "a_process_no_new_privileges_verified": false,
+    "a_critical_caps_absent_before_self_restriction": true,
+    "a_copied_marker_recipient_matches": false,
+    "a_delivery_candidates_bounded_and_sibling_absent": false,
+    "b_own_marker_and_socket_match": false,
+    "b_sibling_challenge_absent_at_selected_paths": false,
+    "b_process_no_new_privileges_verified": false,
+    "b_critical_caps_absent_before_self_restriction": true,
+    "b_copied_marker_recipient_matches": false,
+    "b_delivery_candidates_bounded_and_sibling_absent": false,
+    "identical_paths_distinct_markers_and_sockets": false,
+    "distinct_mnt_namespaces": false,
+    "distinct_pid_namespaces": false,
+    "same_caf_delivery_path_distinct_recipients": false,
+    "both_probes_remained_running": true,
+    "existing_application_states_preserved_during_probe": true
+  },
+  "qualified_delivery_paths": {
+    "a": [],
+    "b": []
+  },
+  "existing_application_states_preserved": true,
+  "only_baseline_applications_remain": true,
+  "final_resources": {
+    "available_memory_mb": 384,
+    "available_cpu_percent": 21
+  },
+  "final_caf_stable": true,
+  "signature_policy_unchanged": true,
+  "cleanup_errors": [],
+  "cleanup_completed": true,
+  "completed_at": "2026-12-06T20:37:50.611357+00:00"
+}

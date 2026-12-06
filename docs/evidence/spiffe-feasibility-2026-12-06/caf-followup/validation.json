@@ -1,0 +1,35 @@
+{
+  "assessment_date": "2026-12-06",
+  "scope": "Test-only feasibility helpers; no CVK runtime source changed",
+  "python_unittest": {
+    "command": "python3 -m unittest discover -s scripts/spiffe-feasibility -p 'test_*.py' -q",
+    "tests": 71,
+    "result": "passed"
+  },
+  "go_helpers": {
+    "device_probe_final_v5": "race tests passed; vet and real Linux/amd64 fixture checks passed",
+    "agent_launcher": "race tests and vet passed",
+    "spiffe_client": "race tests and vet passed; guarded real-SPIRE and argument-free alias smokes passed"
+  },
+  "native_private_delivery": {
+    "artifact": "substrate-v5.json",
+    "assertions": 18,
+    "result": "passed",
+    "cleanup_completed": true
+  },
+  "attestation": {
+    "synthetic_tests": 12,
+    "actual_capture_negative_mutations": 7,
+    "result": "cryptographic evidence valid; software authorization not granted"
+  },
+  "documentation_build": {
+    "command": "python -m mkdocs build --strict",
+    "result": "passed"
+  },
+  "native_svid": {
+    "artifact": "svid-native.json",
+    "assertions": 10,
+    "result": "passed",
+    "cleanup_completed": true
+  }
+}

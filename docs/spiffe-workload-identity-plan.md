@@ -3,14 +3,19 @@
 Status: feasibility assessment recorded, 6 December 2026.
 
 See [feasibility findings](spiffe-feasibility-findings.md) for the IOS XE pilot,
-NX-OS comparison and reference isolation results. Device identity isolation is
-still unvalidated; product implementation remains gated.
+NX-OS comparison and reference isolation results. Trusted CAF capability and
+selected private-path controls and native SVID lifecycle checks now pass on
+the pilot. The per-app-agent route is feasible within the tested scope; product
+workload security remains gated on protected instance/enrollment binding,
+lifecycle and authorization design and review.
 
-The IOS XE pilot rejected Docker `security-opt` and then `cap-drop=ALL`
-during fixture activation; all owned resources were removed.
-Backend capability checks must verify effective process/runtime restrictions;
-the feasibility probe's internal `no_new_privs` guard does not establish a
-general container security-policy implementation.
+The initial IOS XE `security-opt`/`cap-drop=ALL` rejections are preserved as
+history. Trusted CAF discovery and actual measurements now qualify the named
+`--cap-drop=net_admin` profile on this switch. Both physical apps pass private
+marker/socket/recipient controls, native SVID issuance, three rotations and
+registration-withdrawal checks, followed by complete cleanup. Other capabilities remain, and
+fresh execs have neither platform NNP nor seccomp filtering; the probe's own
+NNP guard is a process restriction, not a general workload security policy.
 
 Introduce optional cryptographic identities for application containers deployed
 by Cisco Virtual Kubelet onto Cisco devices. The first useful outcome is an
@@ -21,9 +26,9 @@ primary scope; telemetry correlation is a supporting capability.
 
 Start with a platform feasibility gate, then implement only the deployment
 path that proves local workload identity and isolated credential delivery.
-No current CVK driver provides that complete contract. This proposal does not
-introduce a SPIRE dependency, change a device, or enable a security feature.
-Implementation follows assessment of this plan and the qualification results.
+No current CVK driver provides that complete contract. No CVK runtime dependency or default security behavior has changed. Only
+disposable feasibility fixtures have been deployed. Implementation follows
+assessment of this plan and the qualification results.
 
 The December telemetry patch remains in [PR 226](https://github.com/cisco-open/cisco-virtual-kubelet/pull/226)
 and its prerequisite PRs. This planning branch starts from `main`, independently
@@ -134,6 +139,51 @@ attestation. An agent's enrollment needs independently trusted evidence: a
 qualified device-local key/certificate, supported hardware-backed attestation,
 or a tightly controlled operator enrollment procedure. Do not infer identity
 from a serial number, IP address, virtual Node name or telemetry resource label.
+
+## IOS XE Trust Anchor Module enrollment candidate
+
+The 6 December follow-up demonstrated signed SUDI and Boot Integrity Visibility
+responses on the C9300-24UX/17.18.01 pilot. An offline verifier checked the
+independently pinned Cisco issuers, certificate validity and supplied CRLs,
+expected inventory identity, two distinct nonce-bound signatures, and replay
+of the reported measurements into PCR0/PCR8. See the
+[attestation evidence and limits](evidence/spiffe-feasibility-2026-12-06/attestation-followup/README.md).
+All nine captured measurements also match the signed Cisco Known Good Values
+bundle diagnostically. Its signature verifies, but the publishing issuer's CRL
+is expired and OCSP was unavailable; reference-policy approval remains
+outstanding. See the [KGV assessment](evidence/spiffe-feasibility-2026-12-06/attestation-followup/kgv.json).
+
+This supports further assessment of a Cisco-specific enrollment verifier. It
+does not establish compatibility with SPIRE's built-in `tpm_devid` attestor:
+that plugin requires a locally accessible TPM 2.0 and provisioned LDevID key
+blobs/certificate, and explicitly excludes manufacturer IDevIDs. No such TPM
+interface or key provisioning path was established inside IOx. The IOS XE BIV
+response is not a generic TPM quote or a container measurement.
+[SPIRE 1.16 TPM DevID requirements](https://github.com/spiffe/spire/blob/v1.16.0/doc/plugin_agent_nodeattestor_tpm_devid.md).
+
+Before implementing enrollment, assess this complete protocol:
+
+1. A verifier creates an unpredictable, short-lived, single-use challenge and
+   associates it with the expected device, requested agent key and enrollment
+   attempt. Verify signed reference data before using KGV measurements.
+2. Collect SUDI/BIV through the independently authenticated management channel;
+   verify device identity, evidence signatures, boot policy and replay state.
+   Define re-attestation, firmware-change handling and reference-data updates.
+3. Prove how the agent's CSR/key and exact runtime instance are bound to that
+   evidence. Merely including a CSR hash in the nonce permits an authorized
+   intermediary to relay the request to another device; it does not prove that
+   the key resides there. A protected provisioning/delivery mechanism or a
+   supported device-local key proof must close this gap explicitly.
+4. Restrict issuance to current, authorized Pod/container bindings and test
+   sibling denial, replacement, rotation, expiry and compromise recovery.
+   Device boot evidence cannot substitute for these workload checks.
+
+Expose separate states for evidence authenticity, boot-policy approval,
+enrollment binding and workload authorization. A single green "attested" flag
+would hide materially different failures. Audit the KGV/policy revision and
+challenge outcome without publishing raw certificates, serials or bootstrap
+material. Device attestation can strengthen workload enrollment and explain
+APM identity health, while telemetry labels remain correlation data.
 
 ## Preferred architecture
 

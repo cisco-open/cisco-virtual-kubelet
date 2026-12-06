@@ -1,0 +1,331 @@
+{
+  "scope": "Advertised CAF policy; activation and measured runtime enforcement are separate checks",
+  "target_model": "C9300-24UX",
+  "software": "IOS XE 17.18.01",
+  "mgmt_api_version": "2.0",
+  "systemcapabilities_supported": {
+    "app-configurable-syscap": {
+      "audit_control": {
+        "status": false,
+        "description": "enable or disable kernel auditing"
+      },
+      "net_admin": {
+        "status": true,
+        "description": "Perform various network-related operations"
+      },
+      "sys_chroot": {
+        "status": false,
+        "cisco_signed": true,
+        "description": "changes the root directory"
+      }
+    },
+    "system-wide-syscap": {
+      "audit_write": {
+        "status": true,
+        "description": "write records to Kernel auditing log"
+      },
+      "block_suspend": {
+        "status": false,
+        "description": "Employ features that can block system suspend"
+      },
+      "mac_admin": {
+        "status": false,
+        "description": " Allow MAC configuration or state changes"
+      },
+      "mac_override": {
+        "status": false,
+        "description": "override Mandatory Access Control. (for Smack)"
+      },
+      "mknod": {
+        "status": false,
+        "description": "create special files using mknod"
+      },
+      "net_broadcast": {
+        "status": false,
+        "description": "Make socket broadcasts, and listen to multicasts"
+      },
+      "sys_boot": {
+        "status": false,
+        "description": "use reboot and kexec_load"
+      },
+      "sys_module": {
+        "status": false,
+        "description": "Load and unload kernel modules"
+      },
+      "sys_nice": {
+        "status": false,
+        "description": "Raise process nice value"
+      },
+      "sys_pacct": {
+        "status": false,
+        "description": "use acct to switch process accounting on or off"
+      },
+      "sys_ptrace": {
+        "status": false,
+        "description": "to trace arbitrary process using ptrace"
+      },
+      "sys_rawio": {
+        "status": false,
+        "description": "perform IO,port operations,ioctl,open /dev/mem and /dev/kmem map files"
+      },
+      "sys_resource": {
+        "status": false,
+        "description": "use reserved space on ext2 filesystem, override disk quota limits,etc"
+      },
+      "sys_time": {
+        "status": false,
+        "description": "Set system clock"
+      },
+      "syslog": {
+        "status": false,
+        "description": "Perform privileged syslog operation"
+      },
+      "wake_alarm": {
+        "status": false,
+        "description": "Trigger something that will wake up the system"
+      }
+    }
+  },
+  "compute_policy": [
+    {
+      "iox_release": "2.0",
+      "supported_app_types": [
+        "docker",
+        "lxc",
+        "vm"
+      ],
+      "supported_profile_types": [
+        "c1.tiny",
+        "custom",
+        "exclusive",
+        "default"
+      ],
+      "exec_console_supported": false,
+      "copy_from_host_supported": false,
+      "supported_host_mount_paths": [
+        "/vol/usb1/iox_data_share",
+        "/vol/usb1/iox_host_data_share",
+        "/vol/usb1/iox/repo-docker/docker-data/",
+        "/local/local1/core_dir/"
+      ],
+      "supported_host_owned_mount_paths": [
+        "/bootflash/SHARED-IOX",
+        "/tmp/xml",
+        "/tmp/binos-IOX",
+        "/tmp/HTX-IOX",
+        "/tmp/psv"
+      ],
+      "black_listed_docker_runtime_options": [
+        "privileged",
+        "name",
+        "memory-swap",
+        "attach",
+        "a",
+        "blkio-weight-device",
+        "cgroup-parent",
+        "cidfile",
+        "cpu-count",
+        "cpus",
+        "device-cgroup-rule",
+        "device-read-bps",
+        "device-read-iops",
+        "device-write-bps",
+        "disable-content-trust",
+        "env-file",
+        "device-write-iops",
+        "interactive",
+        "i",
+        "io-maxbandwidth",
+        "io-maxiops",
+        "ip",
+        "ip6",
+        "isolation",
+        "link",
+        "pid",
+        "runtime",
+        "storage-opt",
+        "sysctl",
+        "tty",
+        "t",
+        "userns",
+        "uts",
+        "volume-driver",
+        "oom-kill-disable"
+      ],
+      "restricted_docker_run_options": [],
+      "docker_runtime_supported_options": [
+        "rm",
+        "volume",
+        "v",
+        "net",
+        "network",
+        "log-driver",
+        "log-opt",
+        "privileged",
+        "userns",
+        "uts",
+        "blkio-weight",
+        "cap-add",
+        "cap-drop",
+        "cpu-shares",
+        "c",
+        "cpu-period",
+        "cpu-quota",
+        "cpu-rt-period",
+        "cpu-rt-runtime",
+        "cpuset-cpus",
+        "cpuset-mems",
+        "device",
+        "dns",
+        "dns-opt",
+        "dns-option",
+        "dns-search",
+        "expose",
+        "add-host",
+        "group-add",
+        "init",
+        "init-path",
+        "ipc",
+        "memory",
+        "m",
+        "memory-swappiness",
+        "memory-swap",
+        "kernel-memory",
+        "memory-reservation",
+        "mount",
+        "net-alias",
+        "network-alias",
+        "tmpfs",
+        "oom-kill-disable",
+        "oom-score-adj",
+        "pids-limit",
+        "publish",
+        "p",
+        "publish-all",
+        "P",
+        "read-only",
+        "restart",
+        "shm-size",
+        "sysctl",
+        "ulimit",
+        "volumes-from",
+        "hostname",
+        "h",
+        "user",
+        "u",
+        "env",
+        "e",
+        "name",
+        "entrypoint",
+        "workdir",
+        "w",
+        "mac-address",
+        "label",
+        "l",
+        "stop-signal",
+        "stop-timeout",
+        "health-start-period",
+        "health-cmd",
+        "health-interval",
+        "health-timeout",
+        "health-retries",
+        "no-healthcheck"
+      ]
+    }
+  ],
+  "private_capability_response_sha256": "5f98b5d0ec490400621ea8de49cc9b6a5e80c2fa3d62bd568b15c91a9211bcef",
+  "runtime_options_observed_at": "2026-12-06T20:11:46.358787+00:00",
+  "runtime_options": [
+    {
+      "candidate": "--cap-drop=ALL",
+      "http_status": 200,
+      "validation_status": {
+        "is_valid": true,
+        "input_options": "--cap-drop=ALL",
+        "error_msg": "",
+        "un_supported_options": []
+      }
+    },
+    {
+      "candidate": "--cap-drop=net_admin",
+      "http_status": 200,
+      "validation_status": {
+        "is_valid": true,
+        "input_options": "--cap-drop=net_admin",
+        "error_msg": "",
+        "un_supported_options": []
+      }
+    },
+    {
+      "candidate": "--cap-drop net_admin",
+      "http_status": 200,
+      "validation_status": {
+        "is_valid": true,
+        "input_options": "--cap-drop net_admin",
+        "error_msg": "",
+        "un_supported_options": []
+      }
+    },
+    {
+      "candidate": "--cap-drop=setfcap",
+      "http_status": 200,
+      "validation_status": {
+        "is_valid": true,
+        "input_options": "--cap-drop=setfcap",
+        "error_msg": "",
+        "un_supported_options": []
+      }
+    },
+    {
+      "candidate": "--cap-drop=net_admin -v $(APP_DATA):/data",
+      "http_status": 200,
+      "validation_status": {
+        "is_valid": true,
+        "input_options": "--cap-drop=net_admin -v $(APP_DATA):/data",
+        "error_msg": "",
+        "un_supported_options": []
+      }
+    },
+    {
+      "candidate": "--user=65532:65532 --cap-drop=net_admin --read-only --tmpfs /run/identity:rw,nosuid,nodev,size=16m,uid=65532,gid=65532,mode=0700 -v $(APP_DATA):/data:ro",
+      "http_status": 200,
+      "validation_status": {
+        "is_valid": true,
+        "input_options": "--user=65532:65532 --cap-drop=net_admin --read-only --tmpfs /run/identity:rw,nosuid,nodev,size=16m,uid=65532,gid=65532,mode=0700 -v $(APP_DATA):/data:ro",
+        "error_msg": "",
+        "un_supported_options": []
+      }
+    },
+    {
+      "candidate": "--security-opt=no-new-privileges",
+      "http_status": 200,
+      "validation_status": {
+        "is_valid": false,
+        "input_options": "--security-opt=no-new-privileges",
+        "error_msg": "Given runtime options are invalid!",
+        "un_supported_options": [
+          "security-opt"
+        ]
+      }
+    },
+    {
+      "candidate": "--pid=host",
+      "http_status": 200,
+      "validation_status": {
+        "is_valid": false,
+        "input_options": "--pid=host",
+        "error_msg": "Given runtime options are invalid!",
+        "un_supported_options": [
+          "pid",
+          "pid"
+        ]
+      }
+    }
+  ],
+  "trust": {
+    "transport": "TLS CERT_REQUIRED chain and time validation plus exact leaf SHA256 pin learned over pre-existing pinned SSH",
+    "legacy_identity_exception": "No SAN; exact certificate pin substitutes for DNS/IP name matching",
+    "leaf_sha256": "341949e269cb4241afbdc67245776e7f7421c40addc385e4d53c8fb4154b90ce",
+    "device_trust_configuration_changed": false
+  }
+}

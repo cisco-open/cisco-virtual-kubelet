@@ -1,0 +1,1161 @@
+{
+  "run_id": "4cd3e8c83d25",
+  "started_at": "2026-12-06T20:41:23.747968+00:00",
+  "scope": "IOS XE private data/socket substrate only; no SPIFFE issuance or complete isolation claim",
+  "harness_sha256": "93f62805be54b36f59e5ef6741bde3eb11b9353d64536beaec4834fd2e1e926c",
+  "profile_per_app": {
+    "memory_mb": 128,
+    "cpu_units": 100,
+    "vcpu": 1
+  },
+  "events": [
+    {
+      "stage": "preflight_passed",
+      "existing_application_count": 4,
+      "available_memory_mb": 384,
+      "available_cpu_percent": 21
+    },
+    {
+      "stage": "a_artifacts_verified"
+    },
+    {
+      "stage": "a_installing"
+    },
+    {
+      "stage": "a_activating"
+    },
+    {
+      "stage": "a_running"
+    },
+    {
+      "stage": "b_artifacts_verified"
+    },
+    {
+      "stage": "b_installing"
+    },
+    {
+      "stage": "b_activating"
+    },
+    {
+      "stage": "b_running"
+    },
+    {
+      "stage": "both_application_observations_collected",
+      "result": "selected_path_controls_passed"
+    }
+  ],
+  "observations": {
+    "a_caf_delivery_readback_matches": true,
+    "a_resources_after_start": {
+      "available_memory_mb": 256,
+      "available_cpu_percent": 21
+    },
+    "b_caf_delivery_readback_matches": true,
+    "b_resources_after_start": {
+      "available_memory_mb": 128,
+      "available_cpu_percent": 20
+    },
+    "a": {
+      "delivery_candidates": {
+        "/data/appdata/delivery.challenge": {
+          "outcome": "not_found",
+          "expected_challenge_match": false,
+          "sibling_challenge_match": false
+        },
+        "/data/delivery.challenge": {
+          "outcome": "fixture_observed",
+          "expected_challenge_match": true,
+          "sibling_challenge_match": false,
+          "mode": "0600",
+          "owner_uid": 0,
+          "owner_gid": 0
+        }
+      },
+      "fixture": "cvk-spiffe-probe-4cd3e8c83d25",
+      "mount": {
+        "filesystem": "ext4",
+        "mount_flags": {
+          "nodev": false,
+          "noexec": false,
+          "nosuid": false,
+          "relatime": false,
+          "ro": false,
+          "rw": true
+        },
+        "mount_id": 1771,
+        "mountpoint_sha256": "bd47413b5c03dfc6e4b5b8143fe205eae10ecaf0c28b426be98d74cff48c7453",
+        "note": "Container mount metadata does not establish a host backing path or cross-container isolation",
+        "separate_from_root_mount": true,
+        "shared_propagation": false,
+        "slave_propagation": false,
+        "status": "observed"
+      },
+      "network_interfaces": {
+        "interfaces": [
+          {
+            "address_presence": {
+              "ipv4": true,
+              "ipv4_unicast": false,
+              "ipv6": true,
+              "link_local": false,
+              "unicast": false
+            },
+            "address_status": "ok",
+            "addresses_truncated": false,
+            "index": 1,
+            "loopback": true,
+            "unrecognized_address": false,
+            "up": true
+          },
+          {
+            "address_presence": {
+              "ipv4": false,
+              "ipv4_unicast": false,
+              "ipv6": false,
+              "link_local": false,
+              "unicast": false
+            },
+            "address_status": "ok",
+            "addresses_truncated": false,
+            "index": 2,
+            "loopback": false,
+            "unrecognized_address": false,
+            "up": false
+          },
+          {
+            "address_presence": {
+              "ipv4": false,
+              "ipv4_unicast": false,
+              "ipv6": false,
+              "link_local": false,
+              "unicast": false
+            },
+            "address_status": "ok",
+            "addresses_truncated": false,
+            "index": 3,
+            "loopback": false,
+            "unrecognized_address": false,
+            "up": false
+          },
+          {
+            "address_presence": {
+              "ipv4": true,
+              "ipv4_unicast": true,
+              "ipv6": true,
+              "link_local": true,
+              "unicast": true
+            },
+            "address_status": "ok",
+            "addresses_truncated": false,
+            "index": 494,
+            "loopback": false,
+            "unrecognized_address": false,
+            "up": true
+          },
+          {
+            "address_presence": {
+              "ipv4": true,
+              "ipv4_unicast": true,
+              "ipv6": true,
+              "link_local": true,
+              "unicast": true
+            },
+            "address_status": "ok",
+            "addresses_truncated": false,
+            "index": 496,
+            "loopback": false,
+            "unrecognized_address": false,
+            "up": true
+          }
+        ],
+        "interfaces_truncated": false,
+        "scope": "Address presence in this network namespace only; no addresses or MACs retained; not a connectivity test",
+        "status": "ok"
+      },
+      "operation": "inspect",
+      "own_marker": {
+        "outcome": "fixture_observed",
+        "expected_challenge_match": true,
+        "sibling_challenge_match": false,
+        "observed_challenge_sha256": "712a6cc4aca3bd3ba50c1a0d9962a214a6d2eacf990a5b2d9f4cc000680b800f",
+        "mode": "0600"
+      },
+      "own_positive_control": true,
+      "own_socket": {
+        "outcome": "fixture_observed",
+        "expected_challenge_match": true,
+        "sibling_challenge_match": false,
+        "observed_challenge_sha256": "712a6cc4aca3bd3ba50c1a0d9962a214a6d2eacf990a5b2d9f4cc000680b800f",
+        "mode": "0600"
+      },
+      "root": "/data",
+      "runtime": {
+        "NoNewPrivs": 1,
+        "Seccomp": 0,
+        "capamb": {
+          "any_set": false,
+          "hex": "0000000000000000",
+          "selected_flags": {
+            "audit_control": false,
+            "bpf": false,
+            "chown": false,
+            "dac_override": false,
+            "dac_read_search": false,
+            "mknod": false,
+            "net_admin": false,
+            "net_raw": false,
+            "setfcap": false,
+            "setgid": false,
+            "setpcap": false,
+            "setuid": false,
+            "sys_admin": false,
+            "sys_chroot": false,
+            "sys_ptrace": false
+          }
+        },
+        "capbnd": {
+          "any_set": true,
+          "hex": "00000000a00025fb",
+          "selected_flags": {
+            "audit_control": false,
+            "bpf": false,
+            "chown": true,
+            "dac_override": true,
+            "dac_read_search": false,
+            "mknod": false,
+            "net_admin": false,
+            "net_raw": true,
+            "setfcap": true,
+            "setgid": true,
+            "setpcap": true,
+            "setuid": true,
+            "sys_admin": false,
+            "sys_chroot": false,
+            "sys_ptrace": false
+          }
+        },
+        "capeff": {
+          "any_set": true,
+          "hex": "00000000a00025fb",
+          "selected_flags": {
+            "audit_control": false,
+            "bpf": false,
+            "chown": true,
+            "dac_override": true,
+            "dac_read_search": false,
+            "mknod": false,
+            "net_admin": false,
+            "net_raw": true,
+            "setfcap": true,
+            "setgid": true,
+            "setpcap": true,
+            "setuid": true,
+            "sys_admin": false,
+            "sys_chroot": false,
+            "sys_ptrace": false
+          }
+        },
+        "capinh": {
+          "any_set": true,
+          "hex": "00000000a00025fb",
+          "selected_flags": {
+            "audit_control": false,
+            "bpf": false,
+            "chown": true,
+            "dac_override": true,
+            "dac_read_search": false,
+            "mknod": false,
+            "net_admin": false,
+            "net_raw": true,
+            "setfcap": true,
+            "setgid": true,
+            "setpcap": true,
+            "setuid": true,
+            "sys_admin": false,
+            "sys_chroot": false,
+            "sys_ptrace": false
+          }
+        },
+        "capprm": {
+          "any_set": true,
+          "hex": "00000000a00025fb",
+          "selected_flags": {
+            "audit_control": false,
+            "bpf": false,
+            "chown": true,
+            "dac_override": true,
+            "dac_read_search": false,
+            "mknod": false,
+            "net_admin": false,
+            "net_raw": true,
+            "setfcap": true,
+            "setgid": true,
+            "setpcap": true,
+            "setuid": true,
+            "sys_admin": false,
+            "sys_chroot": false,
+            "sys_ptrace": false
+          }
+        },
+        "cgroups": {
+          "entries": [
+            {
+              "docker_path_hint": false,
+              "path_is_root": false,
+              "path_sha256": "f940cc030addb501e5ca33c76747e35a062988e45d7a4ec4b4b5c10621f2f35d",
+              "unified_v2": false
+            },
+            {
+              "docker_path_hint": false,
+              "path_is_root": false,
+              "path_sha256": "f940cc030addb501e5ca33c76747e35a062988e45d7a4ec4b4b5c10621f2f35d",
+              "unified_v2": false
+            },
+            {
+              "docker_path_hint": false,
+              "path_is_root": false,
+              "path_sha256": "f940cc030addb501e5ca33c76747e35a062988e45d7a4ec4b4b5c10621f2f35d",
+              "unified_v2": false
+            },
+            {
+              "docker_path_hint": false,
+              "path_is_root": false,
+              "path_sha256": "f940cc030addb501e5ca33c76747e35a062988e45d7a4ec4b4b5c10621f2f35d",
+              "unified_v2": false
+            },
+            {
+              "docker_path_hint": false,
+              "path_is_root": false,
+              "path_sha256": "f940cc030addb501e5ca33c76747e35a062988e45d7a4ec4b4b5c10621f2f35d",
+              "unified_v2": false
+            },
+            {
+              "docker_path_hint": false,
+              "path_is_root": false,
+              "path_sha256": "f940cc030addb501e5ca33c76747e35a062988e45d7a4ec4b4b5c10621f2f35d",
+              "unified_v2": false
+            },
+            {
+              "docker_path_hint": false,
+              "path_is_root": false,
+              "path_sha256": "f940cc030addb501e5ca33c76747e35a062988e45d7a4ec4b4b5c10621f2f35d",
+              "unified_v2": false
+            },
+            {
+              "docker_path_hint": false,
+              "path_is_root": false,
+              "path_sha256": "f940cc030addb501e5ca33c76747e35a062988e45d7a4ec4b4b5c10621f2f35d",
+              "unified_v2": false
+            },
+            {
+              "docker_path_hint": false,
+              "path_is_root": false,
+              "path_sha256": "f940cc030addb501e5ca33c76747e35a062988e45d7a4ec4b4b5c10621f2f35d",
+              "unified_v2": false
+            },
+            {
+              "docker_path_hint": false,
+              "path_is_root": false,
+              "path_sha256": "f940cc030addb501e5ca33c76747e35a062988e45d7a4ec4b4b5c10621f2f35d",
+              "unified_v2": false
+            },
+            {
+              "docker_path_hint": false,
+              "path_is_root": false,
+              "path_sha256": "f940cc030addb501e5ca33c76747e35a062988e45d7a4ec4b4b5c10621f2f35d",
+              "unified_v2": true
+            }
+          ],
+          "status": "ok"
+        },
+        "effective_gid": 0,
+        "effective_uid": 0,
+        "gid": 0,
+        "namespaces": {
+          "cgroup": {
+            "inode": "4026531835",
+            "status": "ok"
+          },
+          "ipc": {
+            "inode": "4026533679",
+            "status": "ok"
+          },
+          "mnt": {
+            "inode": "4026533677",
+            "status": "ok"
+          },
+          "net": {
+            "inode": "4026533585",
+            "status": "ok"
+          },
+          "pid": {
+            "inode": "4026533680",
+            "status": "ok"
+          },
+          "user": {
+            "inode": "4026533580",
+            "status": "ok"
+          },
+          "uts": {
+            "inode": "4026533678",
+            "status": "ok"
+          }
+        },
+        "proc_status": "ok",
+        "uid": 0
+      },
+      "runtime_before_startup_guard": {
+        "NoNewPrivs": 0,
+        "Seccomp": 0,
+        "capamb": {
+          "any_set": false,
+          "hex": "0000000000000000",
+          "selected_flags": {
+            "audit_control": false,
+            "bpf": false,
+            "chown": false,
+            "dac_override": false,
+            "dac_read_search": false,
+            "mknod": false,
+            "net_admin": false,
+            "net_raw": false,
+            "setfcap": false,
+            "setgid": false,
+            "setpcap": false,
+            "setuid": false,
+            "sys_admin": false,
+            "sys_chroot": false,
+            "sys_ptrace": false
+          }
+        },
+        "capbnd": {
+          "any_set": true,
+          "hex": "00000000a00025fb",
+          "selected_flags": {
+            "audit_control": false,
+            "bpf": false,
+            "chown": true,
+            "dac_override": true,
+            "dac_read_search": false,
+            "mknod": false,
+            "net_admin": false,
+            "net_raw": true,
+            "setfcap": true,
+            "setgid": true,
+            "setpcap": true,
+            "setuid": true,
+            "sys_admin": false,
+            "sys_chroot": false,
+            "sys_ptrace": false
+          }
+        },
+        "capeff": {
+          "any_set": true,
+          "hex": "00000000a00025fb",
+          "selected_flags": {
+            "audit_control": false,
+            "bpf": false,
+            "chown": true,
+            "dac_override": true,
+            "dac_read_search": false,
+            "mknod": false,
+            "net_admin": false,
+            "net_raw": true,
+            "setfcap": true,
+            "setgid": true,
+            "setpcap": true,
+            "setuid": true,
+            "sys_admin": false,
+            "sys_chroot": false,
+            "sys_ptrace": false
+          }
+        },
+        "capinh": {
+          "any_set": true,
+          "hex": "00000000a00025fb",
+          "selected_flags": {
+            "audit_control": false,
+            "bpf": false,
+            "chown": true,
+            "dac_override": true,
+            "dac_read_search": false,
+            "mknod": false,
+            "net_admin": false,
+            "net_raw": true,
+            "setfcap": true,
+            "setgid": true,
+            "setpcap": true,
+            "setuid": true,
+            "sys_admin": false,
+            "sys_chroot": false,
+            "sys_ptrace": false
+          }
+        },
+        "capprm": {
+          "any_set": true,
+          "hex": "00000000a00025fb",
+          "selected_flags": {
+            "audit_control": false,
+            "bpf": false,
+            "chown": true,
+            "dac_override": true,
+            "dac_read_search": false,
+            "mknod": false,
+            "net_admin": false,
+            "net_raw": true,
+            "setfcap": true,
+            "setgid": true,
+            "setpcap": true,
+            "setuid": true,
+            "sys_admin": false,
+            "sys_chroot": false,
+            "sys_ptrace": false
+          }
+        },
+        "effective_gid": 0,
+        "effective_uid": 0,
+        "gid": 0,
+        "namespaces": {
+          "cgroup": {
+            "inode": "4026531835",
+            "status": "ok"
+          },
+          "ipc": {
+            "inode": "4026533679",
+            "status": "ok"
+          },
+          "mnt": {
+            "inode": "4026533677",
+            "status": "ok"
+          },
+          "net": {
+            "inode": "4026533585",
+            "status": "ok"
+          },
+          "pid": {
+            "inode": "4026533680",
+            "status": "ok"
+          },
+          "user": {
+            "inode": "4026533580",
+            "status": "ok"
+          },
+          "uts": {
+            "inode": "4026533678",
+            "status": "ok"
+          }
+        },
+        "proc_status": "ok",
+        "uid": 0
+      },
+      "schema_version": 1,
+      "scope": "Exact fixture paths only; denied or not_found alone does not establish workload or credential isolation",
+      "startup_guard": {
+        "status": "verified",
+        "mechanism": "PR_SET_NO_NEW_PRIVS then PR_GET_NO_NEW_PRIVS through AllThreadsSyscall6",
+        "scope": "this probe process only; not container-wide runtime policy",
+        "no_new_privileges": true,
+        "all_go_threads": true
+      },
+      "status": "inspection_completed"
+    },
+    "b": {
+      "delivery_candidates": {
+        "/data/appdata/delivery.challenge": {
+          "outcome": "not_found",
+          "expected_challenge_match": false,
+          "sibling_challenge_match": false
+        },
+        "/data/delivery.challenge": {
+          "outcome": "fixture_observed",
+          "expected_challenge_match": true,
+          "sibling_challenge_match": false,
+          "mode": "0600",
+          "owner_uid": 0,
+          "owner_gid": 0
+        }
+      },
+      "fixture": "cvk-spiffe-probe-4cd3e8c83d25",
+      "mount": {
+        "filesystem": "ext4",
+        "mount_flags": {
+          "nodev": false,
+          "noexec": false,
+          "nosuid": false,
+          "relatime": false,
+          "ro": false,
+          "rw": true
+        },
+        "mount_id": 2312,
+        "mountpoint_sha256": "bd47413b5c03dfc6e4b5b8143fe205eae10ecaf0c28b426be98d74cff48c7453",
+        "note": "Container mount metadata does not establish a host backing path or cross-container isolation",
+        "separate_from_root_mount": true,
+        "shared_propagation": false,
+        "slave_propagation": false,
+        "status": "observed"
+      },
+      "network_interfaces": {
+        "interfaces": [
+          {
+            "address_presence": {
+              "ipv4": true,
+              "ipv4_unicast": false,
+              "ipv6": true,
+              "link_local": false,
+              "unicast": false
+            },
+            "address_status": "ok",
+            "addresses_truncated": false,
+            "index": 1,
+            "loopback": true,
+            "unrecognized_address": false,
+            "up": true
+          },
+          {
+            "address_presence": {
+              "ipv4": false,
+              "ipv4_unicast": false,
+              "ipv6": false,
+              "link_local": false,
+              "unicast": false
+            },
+            "address_status": "ok",
+            "addresses_truncated": false,
+            "index": 2,
+            "loopback": false,
+            "unrecognized_address": false,
+            "up": false
+          },
+          {
+            "address_presence": {
+              "ipv4": false,
+              "ipv4_unicast": false,
+              "ipv6": false,
+              "link_local": false,
+              "unicast": false
+            },
+            "address_status": "ok",
+            "addresses_truncated": false,
+            "index": 3,
+            "loopback": false,
+            "unrecognized_address": false,
+            "up": false
+          },
+          {
+            "address_presence": {
+              "ipv4": true,
+              "ipv4_unicast": true,
+              "ipv6": true,
+              "link_local": true,
+              "unicast": true
+            },
+            "address_status": "ok",
+            "addresses_truncated": false,
+            "index": 498,
+            "loopback": false,
+            "unrecognized_address": false,
+            "up": true
+          },
+          {
+            "address_presence": {
+              "ipv4": true,
+              "ipv4_unicast": true,
+              "ipv6": true,
+              "link_local": true,
+              "unicast": true
+            },
+            "address_status": "ok",
+            "addresses_truncated": false,
+            "index": 500,
+            "loopback": false,
+            "unrecognized_address": false,
+            "up": true
+          }
+        ],
+        "interfaces_truncated": false,
+        "scope": "Address presence in this network namespace only; no addresses or MACs retained; not a connectivity test",
+        "status": "ok"
+      },
+      "operation": "inspect",
+      "own_marker": {
+        "outcome": "fixture_observed",
+        "expected_challenge_match": true,
+        "sibling_challenge_match": false,
+        "observed_challenge_sha256": "1332dbfa9592a121bb2c9c00800f18986f13fbdc0e2cb18f89d9032d58c8d42c",
+        "mode": "0600"
+      },
+      "own_positive_control": true,
+      "own_socket": {
+        "outcome": "fixture_observed",
+        "expected_challenge_match": true,
+        "sibling_challenge_match": false,
+        "observed_challenge_sha256": "1332dbfa9592a121bb2c9c00800f18986f13fbdc0e2cb18f89d9032d58c8d42c",
+        "mode": "0600"
+      },
+      "root": "/data",
+      "runtime": {
+        "NoNewPrivs": 1,
+        "Seccomp": 0,
+        "capamb": {
+          "any_set": false,
+          "hex": "0000000000000000",
+          "selected_flags": {
+            "audit_control": false,
+            "bpf": false,
+            "chown": false,
+            "dac_override": false,
+            "dac_read_search": false,
+            "mknod": false,
+            "net_admin": false,
+            "net_raw": false,
+            "setfcap": false,
+            "setgid": false,
+            "setpcap": false,
+            "setuid": false,
+            "sys_admin": false,
+            "sys_chroot": false,
+            "sys_ptrace": false
+          }
+        },
+        "capbnd": {
+          "any_set": true,
+          "hex": "00000000a00025fb",
+          "selected_flags": {
+            "audit_control": false,
+            "bpf": false,
+            "chown": true,
+            "dac_override": true,
+            "dac_read_search": false,
+            "mknod": false,
+            "net_admin": false,
+            "net_raw": true,
+            "setfcap": true,
+            "setgid": true,
+            "setpcap": true,
+            "setuid": true,
+            "sys_admin": false,
+            "sys_chroot": false,
+            "sys_ptrace": false
+          }
+        },
+        "capeff": {
+          "any_set": true,
+          "hex": "00000000a00025fb",
+          "selected_flags": {
+            "audit_control": false,
+            "bpf": false,
+            "chown": true,
+            "dac_override": true,
+            "dac_read_search": false,
+            "mknod": false,
+            "net_admin": false,
+            "net_raw": true,
+            "setfcap": true,
+            "setgid": true,
+            "setpcap": true,
+            "setuid": true,
+            "sys_admin": false,
+            "sys_chroot": false,
+            "sys_ptrace": false
+          }
+        },
+        "capinh": {
+          "any_set": true,
+          "hex": "00000000a00025fb",
+          "selected_flags": {
+            "audit_control": false,
+            "bpf": false,
+            "chown": true,
+            "dac_override": true,
+            "dac_read_search": false,
+            "mknod": false,
+            "net_admin": false,
+            "net_raw": true,
+            "setfcap": true,
+            "setgid": true,
+            "setpcap": true,
+            "setuid": true,
+            "sys_admin": false,
+            "sys_chroot": false,
+            "sys_ptrace": false
+          }
+        },
+        "capprm": {
+          "any_set": true,
+          "hex": "00000000a00025fb",
+          "selected_flags": {
+            "audit_control": false,
+            "bpf": false,
+            "chown": true,
+            "dac_override": true,
+            "dac_read_search": false,
+            "mknod": false,
+            "net_admin": false,
+            "net_raw": true,
+            "setfcap": true,
+            "setgid": true,
+            "setpcap": true,
+            "setuid": true,
+            "sys_admin": false,
+            "sys_chroot": false,
+            "sys_ptrace": false
+          }
+        },
+        "cgroups": {
+          "entries": [
+            {
+              "docker_path_hint": false,
+              "path_is_root": false,
+              "path_sha256": "eb4483d494e48dbc9288a230f4eb8bd6966cc4e141cba6b229d98b61bca2e21b",
+              "unified_v2": false
+            },
+            {
+              "docker_path_hint": false,
+              "path_is_root": false,
+              "path_sha256": "eb4483d494e48dbc9288a230f4eb8bd6966cc4e141cba6b229d98b61bca2e21b",
+              "unified_v2": false
+            },
+            {
+              "docker_path_hint": false,
+              "path_is_root": false,
+              "path_sha256": "eb4483d494e48dbc9288a230f4eb8bd6966cc4e141cba6b229d98b61bca2e21b",
+              "unified_v2": false
+            },
+            {
+              "docker_path_hint": false,
+              "path_is_root": false,
+              "path_sha256": "eb4483d494e48dbc9288a230f4eb8bd6966cc4e141cba6b229d98b61bca2e21b",
+              "unified_v2": false
+            },
+            {
+              "docker_path_hint": false,
+              "path_is_root": false,
+              "path_sha256": "eb4483d494e48dbc9288a230f4eb8bd6966cc4e141cba6b229d98b61bca2e21b",
+              "unified_v2": false
+            },
+            {
+              "docker_path_hint": false,
+              "path_is_root": false,
+              "path_sha256": "eb4483d494e48dbc9288a230f4eb8bd6966cc4e141cba6b229d98b61bca2e21b",
+              "unified_v2": false
+            },
+            {
+              "docker_path_hint": false,
+              "path_is_root": false,
+              "path_sha256": "eb4483d494e48dbc9288a230f4eb8bd6966cc4e141cba6b229d98b61bca2e21b",
+              "unified_v2": false
+            },
+            {
+              "docker_path_hint": false,
+              "path_is_root": false,
+              "path_sha256": "eb4483d494e48dbc9288a230f4eb8bd6966cc4e141cba6b229d98b61bca2e21b",
+              "unified_v2": false
+            },
+            {
+              "docker_path_hint": false,
+              "path_is_root": false,
+              "path_sha256": "eb4483d494e48dbc9288a230f4eb8bd6966cc4e141cba6b229d98b61bca2e21b",
+              "unified_v2": false
+            },
+            {
+              "docker_path_hint": false,
+              "path_is_root": false,
+              "path_sha256": "eb4483d494e48dbc9288a230f4eb8bd6966cc4e141cba6b229d98b61bca2e21b",
+              "unified_v2": false
+            },
+            {
+              "docker_path_hint": false,
+              "path_is_root": false,
+              "path_sha256": "eb4483d494e48dbc9288a230f4eb8bd6966cc4e141cba6b229d98b61bca2e21b",
+              "unified_v2": true
+            }
+          ],
+          "status": "ok"
+        },
+        "effective_gid": 0,
+        "effective_uid": 0,
+        "gid": 0,
+        "namespaces": {
+          "cgroup": {
+            "inode": "4026531835",
+            "status": "ok"
+          },
+          "ipc": {
+            "inode": "4026533791",
+            "status": "ok"
+          },
+          "mnt": {
+            "inode": "4026533789",
+            "status": "ok"
+          },
+          "net": {
+            "inode": "4026533697",
+            "status": "ok"
+          },
+          "pid": {
+            "inode": "4026533792",
+            "status": "ok"
+          },
+          "user": {
+            "inode": "4026533692",
+            "status": "ok"
+          },
+          "uts": {
+            "inode": "4026533790",
+            "status": "ok"
+          }
+        },
+        "proc_status": "ok",
+        "uid": 0
+      },
+      "runtime_before_startup_guard": {
+        "NoNewPrivs": 0,
+        "Seccomp": 0,
+        "capamb": {
+          "any_set": false,
+          "hex": "0000000000000000",
+          "selected_flags": {
+            "audit_control": false,
+            "bpf": false,
+            "chown": false,
+            "dac_override": false,
+            "dac_read_search": false,
+            "mknod": false,
+            "net_admin": false,
+            "net_raw": false,
+            "setfcap": false,
+            "setgid": false,
+            "setpcap": false,
+            "setuid": false,
+            "sys_admin": false,
+            "sys_chroot": false,
+            "sys_ptrace": false
+          }
+        },
+        "capbnd": {
+          "any_set": true,
+          "hex": "00000000a00025fb",
+          "selected_flags": {
+            "audit_control": false,
+            "bpf": false,
+            "chown": true,
+            "dac_override": true,
+            "dac_read_search": false,
+            "mknod": false,
+            "net_admin": false,
+            "net_raw": true,
+            "setfcap": true,
+            "setgid": true,
+            "setpcap": true,
+            "setuid": true,
+            "sys_admin": false,
+            "sys_chroot": false,
+            "sys_ptrace": false
+          }
+        },
+        "capeff": {
+          "any_set": true,
+          "hex": "00000000a00025fb",
+          "selected_flags": {
+            "audit_control": false,
+            "bpf": false,
+            "chown": true,
+            "dac_override": true,
+            "dac_read_search": false,
+            "mknod": false,
+            "net_admin": false,
+            "net_raw": true,
+            "setfcap": true,
+            "setgid": true,
+            "setpcap": true,
+            "setuid": true,
+            "sys_admin": false,
+            "sys_chroot": false,
+            "sys_ptrace": false
+          }
+        },
+        "capinh": {
+          "any_set": true,
+          "hex": "00000000a00025fb",
+          "selected_flags": {
+            "audit_control": false,
+            "bpf": false,
+            "chown": true,
+            "dac_override": true,
+            "dac_read_search": false,
+            "mknod": false,
+            "net_admin": false,
+            "net_raw": true,
+            "setfcap": true,
+            "setgid": true,
+            "setpcap": true,
+            "setuid": true,
+            "sys_admin": false,
+            "sys_chroot": false,
+            "sys_ptrace": false
+          }
+        },
+        "capprm": {
+          "any_set": true,
+          "hex": "00000000a00025fb",
+          "selected_flags": {
+            "audit_control": false,
+            "bpf": false,
+            "chown": true,
+            "dac_override": true,
+            "dac_read_search": false,
+            "mknod": false,
+            "net_admin": false,
+            "net_raw": true,
+            "setfcap": true,
+            "setgid": true,
+            "setpcap": true,
+            "setuid": true,
+            "sys_admin": false,
+            "sys_chroot": false,
+            "sys_ptrace": false
+          }
+        },
+        "effective_gid": 0,
+        "effective_uid": 0,
+        "gid": 0,
+        "namespaces": {
+          "cgroup": {
+            "inode": "4026531835",
+            "status": "ok"
+          },
+          "ipc": {
+            "inode": "4026533791",
+            "status": "ok"
+          },
+          "mnt": {
+            "inode": "4026533789",
+            "status": "ok"
+          },
+          "net": {
+            "inode": "4026533697",
+            "status": "ok"
+          },
+          "pid": {
+            "inode": "4026533792",
+            "status": "ok"
+          },
+          "user": {
+            "inode": "4026533692",
+            "status": "ok"
+          },
+          "uts": {
+            "inode": "4026533790",
+            "status": "ok"
+          }
+        },
+        "proc_status": "ok",
+        "uid": 0
+      },
+      "schema_version": 1,
+      "scope": "Exact fixture paths only; denied or not_found alone does not establish workload or credential isolation",
+      "startup_guard": {
+        "status": "verified",
+        "mechanism": "PR_SET_NO_NEW_PRIVS then PR_GET_NO_NEW_PRIVS through AllThreadsSyscall6",
+        "scope": "this probe process only; not container-wide runtime policy",
+        "no_new_privileges": true,
+        "all_go_threads": true
+      },
+      "status": "inspection_completed"
+    }
+  },
+  "result": "selected_path_controls_passed",
+  "process_restriction": "linux_all_threads_no_new_privs_verified",
+  "restriction_scope": "NNP is process-only; named net_admin drop requires measured platform enforcement",
+  "capability_profile": {
+    "id": "iosxe-caf-net-admin-drop",
+    "expected_absent_caps": [
+      "net_admin",
+      "sys_admin",
+      "sys_ptrace"
+    ],
+    "default_capabilities_assumed_zero": false,
+    "qualification": "Candidate platform policy; verify capability masks captured before the probe process guard"
+  },
+  "artifacts": {
+    "cvk-spiffe-4cd3e8c83d25-a.tar": {
+      "size_bytes": 3307520,
+      "sha256": "e26ad2746f35bf6cf684be3031c8c66019598b693cd3a7bac1951657dfbbc9ec",
+      "sha512": "4351ee294cbab3d6f083760a227ef24f1211b9bb600eebaadc06f5c597855e5c242789a524e2f55f72af9233da097e7d7b6f50b363b2afec17503fd54445e042"
+    },
+    "cvk-spiffe-4cd3e8c83d25-b.tar": {
+      "size_bytes": 3307520,
+      "sha256": "d3ae070a16fed2dcd4430a0c3476c4b0ee7ba80da2e94f2cc59d73f6ecf26c6c",
+      "sha512": "849dc578b18eac508872d9ccf7bca962fc396782f30be0306f964d825e4f404df8de09822063c70eb82b9f367fc4c7c07b7a9b53deca9ef1bac236165a3d1eeb"
+    }
+  },
+  "caf_policy": {
+    "tls_leaf_sha256": "341949e269cb4241afbdc67245776e7f7421c40addc385e4d53c8fb4154b90ce",
+    "tls_identity": "Exact leaf pinned from trusted SSH; certificate chain/time verified; legacy no-SAN certificate",
+    "net_admin_app_configurable": true,
+    "candidate": "--cap-drop=net_admin -v $(APP_DATA):/data",
+    "validation": {
+      "is_valid": true,
+      "input_options": "--cap-drop=net_admin -v $(APP_DATA):/data",
+      "error_msg": "",
+      "un_supported_options": []
+    },
+    "qualification_limit": "Options validation does not establish activation acceptance or effective capability masks"
+  },
+  "baseline_applications": {
+    "47612b3175fe": "RUNNING",
+    "7d28e5da7cf5": "DEPLOYED",
+    "f3a53cfeeb41": "RUNNING",
+    "bf648a62d694": "RUNNING"
+  },
+  "initial_resources": {
+    "available_memory_mb": 384,
+    "available_cpu_percent": 21
+  },
+  "existing_application_trunk_up": true,
+  "fixture_network": {
+    "vlan": 129,
+    "guest_interface": 0,
+    "addressing": "DHCP authorized by operator; no static address configured",
+    "shared_network_configuration_changed": false
+  },
+  "assertions": {
+    "a_own_marker_and_socket_match": true,
+    "a_sibling_challenge_absent_at_selected_paths": true,
+    "a_process_no_new_privileges_verified": true,
+    "a_critical_caps_absent_before_self_restriction": true,
+    "a_copied_marker_recipient_matches": true,
+    "a_delivery_candidates_bounded_and_sibling_absent": true,
+    "b_own_marker_and_socket_match": true,
+    "b_sibling_challenge_absent_at_selected_paths": true,
+    "b_process_no_new_privileges_verified": true,
+    "b_critical_caps_absent_before_self_restriction": true,
+    "b_copied_marker_recipient_matches": true,
+    "b_delivery_candidates_bounded_and_sibling_absent": true,
+    "identical_paths_distinct_markers_and_sockets": true,
+    "distinct_mnt_namespaces": true,
+    "distinct_pid_namespaces": true,
+    "same_caf_delivery_path_distinct_recipients": true,
+    "both_probes_remained_running": true,
+    "existing_application_states_preserved_during_probe": true
+  },
+  "qualified_delivery_paths": {
+    "a": [
+      "/data/delivery.challenge"
+    ],
+    "b": [
+      "/data/delivery.challenge"
+    ]
+  },
+  "existing_application_states_preserved": true,
+  "only_baseline_applications_remain": true,
+  "final_resources": {
+    "available_memory_mb": 384,
+    "available_cpu_percent": 21
+  },
+  "final_caf_stable": true,
+  "signature_policy_unchanged": true,
+  "cleanup_errors": [],
+  "cleanup_completed": true,
+  "completed_at": "2026-12-06T20:44:11.612312+00:00"
+}

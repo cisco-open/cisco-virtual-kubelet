@@ -1,0 +1,41 @@
+{
+  "scope": "offline_mutations_of_captured_device_evidence_only",
+  "all_negative_checks_rejected": true,
+  "checks": [
+    {
+      "check": "sudi_replay_under_changed_expected_challenge",
+      "rejected": true,
+      "reason": "openssl_verification_failed"
+    },
+    {
+      "check": "integrity_replay_under_changed_expected_challenge",
+      "rejected": true,
+      "reason": "openssl_verification_failed"
+    },
+    {
+      "check": "tampered_signed_pcr",
+      "rejected": true,
+      "reason": "openssl_verification_failed"
+    },
+    {
+      "check": "tampered_printed_measurement_with_unchanged_signature",
+      "rejected": true,
+      "reason": "pcr0_measurement_replay_mismatch"
+    },
+    {
+      "check": "wrong_inventory_serial",
+      "rejected": true,
+      "reason": "expected_device_identity_mismatch"
+    },
+    {
+      "check": "wrong_independent_root",
+      "rejected": true,
+      "reason": "independent_ca_mismatch"
+    },
+    {
+      "check": "tampered_crl_signature",
+      "rejected": true,
+      "reason": "openssl_verification_failed"
+    }
+  ]
+}

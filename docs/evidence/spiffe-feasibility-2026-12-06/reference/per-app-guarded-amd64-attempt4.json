@@ -1,0 +1,475 @@
+{
+  "run_id": "cvk-per-app-196feb2f47",
+  "started_at": "2026-12-06T20:31:32.231640+00:00",
+  "scope": "Off-device Linux/amd64 per-app SPIRE agents under Docker limits; not IOS XE, DHCP, CAF delivery or TAM qualification",
+  "images": {
+    "agent": "ghcr.io/spiffe/spire-agent@sha256:c50310c6a48796185a22e80b4575e0c50904ca401a855abe6d62f2e1b03ec8ac",
+    "server": "ghcr.io/spiffe/spire-server@sha256:8deb76f389ce5dcdcc3dd2feba014c382459764a6727699acd2445d89d527f98"
+  },
+  "spire_version": "1.16.0",
+  "guarded_launcher": true,
+  "limits_per_app": {
+    "memory_bytes": 134217728,
+    "swap_disabled": true,
+    "cpus": 1,
+    "pids": 64,
+    "gomemlimit": "64MiB",
+    "gomaxprocs": "1"
+  },
+  "tests": {
+    "agent_version_verified": true,
+    "a_only_own_identity": true,
+    "a_agent_exec_inherits_nnp": false,
+    "a_client_sets_own_nnp": true,
+    "b_only_own_identity": true,
+    "b_agent_exec_inherits_nnp": false,
+    "b_client_sets_own_nnp": true,
+    "different_keys_same_uid_separate_parents": true,
+    "both_agents_three_rotations": true,
+    "both_agents_three_key_rotations": true,
+    "all_observed_keys_match_certificates": true,
+    "a_withdrawn_b_unaffected": true,
+    "no_observed_oom_or_agent_exit": true
+  },
+  "samples": [
+    {
+      "observed_at": "2026-12-06T20:31:44.768412+00:00",
+      "apps": {
+        "a": {
+          "running": true,
+          "oom_killed": false,
+          "sampled_process_rss_kib": 113712
+        }
+      }
+    },
+    {
+      "observed_at": "2026-12-06T20:31:51.618993+00:00",
+      "apps": {
+        "a": {
+          "running": true,
+          "oom_killed": false,
+          "sampled_process_rss_kib": 113812
+        },
+        "b": {
+          "running": true,
+          "oom_killed": false,
+          "sampled_process_rss_kib": 114172
+        }
+      }
+    },
+    {
+      "observed_at": "2026-12-06T20:31:51.960939+00:00",
+      "apps": {
+        "a": {
+          "running": true,
+          "oom_killed": false,
+          "sampled_process_rss_kib": 113892
+        },
+        "b": {
+          "running": true,
+          "oom_killed": false,
+          "sampled_process_rss_kib": 114244
+        }
+      }
+    },
+    {
+      "observed_at": "2026-12-06T20:31:57.298593+00:00",
+      "apps": {
+        "a": {
+          "running": true,
+          "oom_killed": false,
+          "sampled_process_rss_kib": 114000
+        },
+        "b": {
+          "running": true,
+          "oom_killed": false,
+          "sampled_process_rss_kib": 114388
+        }
+      }
+    },
+    {
+      "observed_at": "2026-12-06T20:32:02.617037+00:00",
+      "apps": {
+        "a": {
+          "running": true,
+          "oom_killed": false,
+          "sampled_process_rss_kib": 114100
+        },
+        "b": {
+          "running": true,
+          "oom_killed": false,
+          "sampled_process_rss_kib": 114520
+        }
+      }
+    },
+    {
+      "observed_at": "2026-12-06T20:32:07.937467+00:00",
+      "apps": {
+        "a": {
+          "running": true,
+          "oom_killed": false,
+          "sampled_process_rss_kib": 114208
+        },
+        "b": {
+          "running": true,
+          "oom_killed": false,
+          "sampled_process_rss_kib": 114604
+        }
+      }
+    },
+    {
+      "observed_at": "2026-12-06T20:32:13.268317+00:00",
+      "apps": {
+        "a": {
+          "running": true,
+          "oom_killed": false,
+          "sampled_process_rss_kib": 114788
+        },
+        "b": {
+          "running": true,
+          "oom_killed": false,
+          "sampled_process_rss_kib": 114732
+        }
+      }
+    },
+    {
+      "observed_at": "2026-12-06T20:32:18.670838+00:00",
+      "apps": {
+        "a": {
+          "running": true,
+          "oom_killed": false,
+          "sampled_process_rss_kib": 114908
+        },
+        "b": {
+          "running": true,
+          "oom_killed": false,
+          "sampled_process_rss_kib": 115160
+        }
+      }
+    },
+    {
+      "observed_at": "2026-12-06T20:32:24.017394+00:00",
+      "apps": {
+        "a": {
+          "running": true,
+          "oom_killed": false,
+          "sampled_process_rss_kib": 115012
+        },
+        "b": {
+          "running": true,
+          "oom_killed": false,
+          "sampled_process_rss_kib": 115496
+        }
+      }
+    },
+    {
+      "observed_at": "2026-12-06T20:32:29.338534+00:00",
+      "apps": {
+        "a": {
+          "running": true,
+          "oom_killed": false,
+          "sampled_process_rss_kib": 115136
+        },
+        "b": {
+          "running": true,
+          "oom_killed": false,
+          "sampled_process_rss_kib": 115612
+        }
+      }
+    },
+    {
+      "observed_at": "2026-12-06T20:32:34.660478+00:00",
+      "apps": {
+        "a": {
+          "running": true,
+          "oom_killed": false,
+          "sampled_process_rss_kib": 115308
+        },
+        "b": {
+          "running": true,
+          "oom_killed": false,
+          "sampled_process_rss_kib": 115740
+        }
+      }
+    },
+    {
+      "observed_at": "2026-12-06T20:32:39.969504+00:00",
+      "apps": {
+        "a": {
+          "running": true,
+          "oom_killed": false,
+          "sampled_process_rss_kib": 115912
+        },
+        "b": {
+          "running": true,
+          "oom_killed": false,
+          "sampled_process_rss_kib": 115828
+        }
+      }
+    },
+    {
+      "observed_at": "2026-12-06T20:32:45.289399+00:00",
+      "apps": {
+        "a": {
+          "running": true,
+          "oom_killed": false,
+          "sampled_process_rss_kib": 115932
+        },
+        "b": {
+          "running": true,
+          "oom_killed": false,
+          "sampled_process_rss_kib": 116244
+        }
+      }
+    },
+    {
+      "observed_at": "2026-12-06T20:32:50.622689+00:00",
+      "apps": {
+        "a": {
+          "running": true,
+          "oom_killed": false,
+          "sampled_process_rss_kib": 115964
+        },
+        "b": {
+          "running": true,
+          "oom_killed": false,
+          "sampled_process_rss_kib": 116456
+        }
+      }
+    },
+    {
+      "observed_at": "2026-12-06T20:32:55.950815+00:00",
+      "apps": {
+        "a": {
+          "running": true,
+          "oom_killed": false,
+          "sampled_process_rss_kib": 115992
+        },
+        "b": {
+          "running": true,
+          "oom_killed": false,
+          "sampled_process_rss_kib": 116476
+        }
+      }
+    },
+    {
+      "observed_at": "2026-12-06T20:33:01.298022+00:00",
+      "apps": {
+        "a": {
+          "running": true,
+          "oom_killed": false,
+          "sampled_process_rss_kib": 116040
+        },
+        "b": {
+          "running": true,
+          "oom_killed": false,
+          "sampled_process_rss_kib": 116484
+        }
+      }
+    },
+    {
+      "observed_at": "2026-12-06T20:33:06.661336+00:00",
+      "apps": {
+        "a": {
+          "running": true,
+          "oom_killed": false,
+          "sampled_process_rss_kib": 116184
+        },
+        "b": {
+          "running": true,
+          "oom_killed": false,
+          "sampled_process_rss_kib": 116568
+        }
+      }
+    },
+    {
+      "observed_at": "2026-12-06T20:33:11.993679+00:00",
+      "apps": {
+        "a": {
+          "running": true,
+          "oom_killed": false,
+          "sampled_process_rss_kib": 116256
+        },
+        "b": {
+          "running": true,
+          "oom_killed": false,
+          "sampled_process_rss_kib": 116576
+        }
+      }
+    },
+    {
+      "observed_at": "2026-12-06T20:33:17.327182+00:00",
+      "apps": {
+        "a": {
+          "running": true,
+          "oom_killed": false,
+          "sampled_process_rss_kib": 116260
+        },
+        "b": {
+          "running": true,
+          "oom_killed": false,
+          "sampled_process_rss_kib": 116652
+        }
+      }
+    },
+    {
+      "observed_at": "2026-12-06T20:33:28.414365+00:00",
+      "apps": {
+        "a": {
+          "running": true,
+          "oom_killed": false,
+          "sampled_process_rss_kib": 116408
+        },
+        "b": {
+          "running": true,
+          "oom_killed": false,
+          "sampled_process_rss_kib": 116692
+        }
+      }
+    }
+  ],
+  "result": "failed_assertions",
+  "engine": {
+    "Os": "linux",
+    "Arch": "arm64",
+    "Version": "29.8.2"
+  },
+  "execution_note": "Linux/amd64 app containers on Docker ARM64 emulation; resource results do not size the physical device",
+  "agent_binary": {
+    "size_bytes": 78437656,
+    "sha256": "b5a35df17f4491c55e5f37d2e34e35bfa81f4199311c9932cd6b174145ced9ce"
+  },
+  "probe_binary": {
+    "size_bytes": 16061397,
+    "sha256": "bd4bb2fe4d1dad210d154ed0b995d83132e614c4a5c29923ed4f53576723f545"
+  },
+  "launcher_binary_sha256": "4e4bde57e5e5ea1ff31e2c0d7eb8eb7b69323aa38ad6edae20be4ddfe908b784",
+  "nnp_observer_source_sha256": "7d9d852c203f1d181d1329c573d48b05d2c9bac178fc69d8310cf2d7e085c908",
+  "app_image_config_digest": "sha256:69357b3da695f1f02eaf614c101e61ed4bf32be1b0b3d7e345344adb95a82311",
+  "bootstrap_metadata": {
+    "a": [
+      {
+        "regular": true,
+        "uid": 0,
+        "mode": "0o600",
+        "size_bounded": true
+      }
+    ],
+    "b": [
+      {
+        "regular": true,
+        "uid": 0,
+        "mode": "0o600",
+        "size_bounded": true
+      }
+    ]
+  },
+  "initial": {
+    "a": {
+      "identities": [
+        {
+          "spiffe_id": "spiffe://cvk-per-app.test/workload/a",
+          "certificate_sha256": "c966d01d47ca14fdf8ad190c29f9faee4831cb81c511fd11434ce0395ce7652a",
+          "public_key_sha256": "2ab2887f5ee8450215b04b27a4201f24ace605ba35eedddad8303f4885bafbb0",
+          "not_after": "2026-12-06T20:32:43Z",
+          "key_matches_certificate": true
+        }
+      ],
+      "startup_guard": {
+        "status": "verified",
+        "mechanism": "PR_SET_NO_NEW_PRIVS then PR_GET_NO_NEW_PRIVS through AllThreadsSyscall6",
+        "scope": "this probe process only; not container-wide runtime policy",
+        "no_new_privileges": true,
+        "all_go_threads": true
+      },
+      "status": "ok"
+    },
+    "b": {
+      "identities": [
+        {
+          "spiffe_id": "spiffe://cvk-per-app.test/workload/b",
+          "certificate_sha256": "f2efeb9b0303c90264425c5ca506e5a12183b1ad242d8fc5a29f9741487a7b2e",
+          "public_key_sha256": "e9b003711c09351ac74669fbdd8e5b6d1ea2f8f2fa275277d0f5165a805d8a0c",
+          "not_after": "2026-12-06T20:32:49Z",
+          "key_matches_certificate": true
+        }
+      ],
+      "startup_guard": {
+        "status": "verified",
+        "mechanism": "PR_SET_NO_NEW_PRIVS then PR_GET_NO_NEW_PRIVS through AllThreadsSyscall6",
+        "scope": "this probe process only; not container-wide runtime policy",
+        "no_new_privileges": true,
+        "all_go_threads": true
+      },
+      "status": "ok"
+    }
+  },
+  "registration_ids": {
+    "a": "6789e2f4-63dd-419f-888a-b693e5b3a999",
+    "b": "0251d884-17a4-41b3-acb8-603ddc79beab"
+  },
+  "rotations": {
+    "a": [
+      {
+        "spiffe_id": "spiffe://cvk-per-app.test/workload/a",
+        "certificate_sha256": "c966d01d47ca14fdf8ad190c29f9faee4831cb81c511fd11434ce0395ce7652a",
+        "public_key_sha256": "2ab2887f5ee8450215b04b27a4201f24ace605ba35eedddad8303f4885bafbb0",
+        "not_after": "2026-12-06T20:32:43Z",
+        "key_matches_certificate": true
+      },
+      {
+        "spiffe_id": "spiffe://cvk-per-app.test/workload/a",
+        "certificate_sha256": "23c7222c83b178db71a4f4d7fca7f0cbeb88d2b0489a6e2b8fe6e6420c5f4c22",
+        "public_key_sha256": "e8cc97c26e25259bd56e69be33a6b11973a16c17b9d38dcb22b9d76fcfc221a4",
+        "not_after": "2026-12-06T20:33:08Z",
+        "key_matches_certificate": true
+      },
+      {
+        "spiffe_id": "spiffe://cvk-per-app.test/workload/a",
+        "certificate_sha256": "9158dc29d8b542967d0f3e6b50975217eb7a22388a1906c01ea9c7fe67996546",
+        "public_key_sha256": "64121157eb7c72a49e268124a8032207b9c7ccce8eacc69a2e72bb3fa240a015",
+        "not_after": "2026-12-06T20:33:38Z",
+        "key_matches_certificate": true
+      },
+      {
+        "spiffe_id": "spiffe://cvk-per-app.test/workload/a",
+        "certificate_sha256": "bb367710b4b6b287a865e621ad4257a57e8060e8c7d4979b44b3b94547a02969",
+        "public_key_sha256": "6f7e29fc5f5719c22e2a845142603118bdfd760cd6b3f7813b7146a37408df82",
+        "not_after": "2026-12-06T20:34:03Z",
+        "key_matches_certificate": true
+      }
+    ],
+    "b": [
+      {
+        "spiffe_id": "spiffe://cvk-per-app.test/workload/b",
+        "certificate_sha256": "f2efeb9b0303c90264425c5ca506e5a12183b1ad242d8fc5a29f9741487a7b2e",
+        "public_key_sha256": "e9b003711c09351ac74669fbdd8e5b6d1ea2f8f2fa275277d0f5165a805d8a0c",
+        "not_after": "2026-12-06T20:32:49Z",
+        "key_matches_certificate": true
+      },
+      {
+        "spiffe_id": "spiffe://cvk-per-app.test/workload/b",
+        "certificate_sha256": "92524c2f0433d0f7285bef538ab6d616217af63b44da2cabaf6a4762dbd9802e",
+        "public_key_sha256": "4da04bc1102c5deeffb3fd8d95cc234f9d52290a89973ee603a5b76c0a8706db",
+        "not_after": "2026-12-06T20:33:15Z",
+        "key_matches_certificate": true
+      },
+      {
+        "spiffe_id": "spiffe://cvk-per-app.test/workload/b",
+        "certificate_sha256": "f489b78cf4b79ca2fad59123edbb98d13644a3933c59fa5a190e580273d65d8c",
+        "public_key_sha256": "5b08de9902ee4bd37988064314b2fe261e68025b4800adf181d485ad28f0038a",
+        "not_after": "2026-12-06T20:33:46Z",
+        "key_matches_certificate": true
+      },
+      {
+        "spiffe_id": "spiffe://cvk-per-app.test/workload/b",
+        "certificate_sha256": "8add34adc8e62f913a95106b79379b513ba53de46fb0135f80eb12c3e717adb1",
+        "public_key_sha256": "680bf230572046c2ff155f13110abd9bc26fa028b6c8e4753a56af57887cce44",
+        "not_after": "2026-12-06T20:34:16Z",
+        "key_matches_certificate": true
+      }
+    ]
+  },
+  "cleanup_completed": true,
+  "completed_at": "2026-12-06T20:33:29.151892+00:00"
+}

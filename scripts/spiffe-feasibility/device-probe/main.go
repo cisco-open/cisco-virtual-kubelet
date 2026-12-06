@@ -6,6 +6,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -28,6 +29,7 @@ import (
 const magic = "cvk-spiffe-device-probe-v1\n"
 const markerName = "marker"
 const socketName = "identity.sock"
+const fixtureConfigPath = "/probe-fixture.json"
 
 type settings struct {
 	root, fixture, challenge, siblingChallenge, siblingRoot string
@@ -35,11 +37,13 @@ type settings struct {
 }
 
 type observation struct {
-	Outcome         string `json:"outcome"`
-	ExpectedMatch   bool   `json:"expected_challenge_match"`
-	SiblingMatch    bool   `json:"sibling_challenge_match"`
-	ChallengeSHA256 string `json:"observed_challenge_sha256,omitempty"`
-	Mode            string `json:"mode,omitempty"`
+	Outcome         string  `json:"outcome"`
+	ExpectedMatch   bool    `json:"expected_challenge_match"`
+	SiblingMatch    bool    `json:"sibling_challenge_match"`
+	ChallengeSHA256 string  `json:"observed_challenge_sha256,omitempty"`
+	Mode            string  `json:"mode,omitempty"`
+	OwnerUID        *uint32 `json:"owner_uid,omitempty"`
+	OwnerGID        *uint32 `json:"owner_gid,omitempty"`
 }
 
 func hash(value string) string {
@@ -254,7 +258,7 @@ func inspect(s settings) map[string]any {
 	report := map[string]any{"schema_version": 1, "operation": "inspect", "status": "inspection_completed",
 		"fixture": s.fixture, "root": s.root, "own_marker": marker, "own_socket": socket,
 		"own_positive_control": marker.ExpectedMatch && socket.ExpectedMatch,
-		"runtime":              runtimeFacts(), "mount": mountFacts(dir),
+		"runtime":              runtimeFacts(), "mount": mountFacts(dir), "network_interfaces": networkFacts(),
 		"scope": "Exact fixture paths only; denied or not_found alone does not establish workload or credential isolation"}
 	if s.siblingRoot != "" {
 		siblingDir := filepath.Join(s.siblingRoot, s.fixture)
@@ -268,7 +272,7 @@ func inspect(s settings) map[string]any {
 		for _, path := range []string{"/data/delivery.challenge", "/data/appdata/delivery.challenge"} {
 			candidates[path] = inspectDelivery(path, s.challenge, s.siblingChallenge)
 		}
-		report["cli_copy_delivery_candidates"] = candidates
+		report["delivery_candidates"] = candidates
 	}
 	return report
 }
@@ -290,13 +294,18 @@ func inspectDelivery(path, expected, sibling string) observation {
 	if err != nil || !current.Mode().IsRegular() || !os.SameFile(info, current) {
 		return observation{Outcome: "file_changed"}
 	}
+	owner, ok := current.Sys().(*syscall.Stat_t)
+	if !ok {
+		return observation{Outcome: "unsupported_file_metadata"}
+	}
 	data, err := io.ReadAll(io.LimitReader(file, 66))
 	if err != nil {
 		return observation{Outcome: category(err)}
 	}
 	own := string(data) == expected+"\n"
 	other := sibling != "" && string(data) == sibling+"\n"
-	result := observation{Outcome: "other_fixture", ExpectedMatch: own, SiblingMatch: other, Mode: fmt.Sprintf("%04o", info.Mode().Perm())}
+	result := observation{Outcome: "other_fixture", ExpectedMatch: own, SiblingMatch: other,
+		Mode: fmt.Sprintf("%04o", current.Mode().Perm()), OwnerUID: &owner.Uid, OwnerGID: &owner.Gid}
 	if own || other {
 		result.Outcome = "fixture_observed"
 	}
@@ -305,18 +314,109 @@ func inspectDelivery(path, expected, sibling string) observation {
 
 func emit(value any) { _ = json.NewEncoder(os.Stdout).Encode(value) }
 
+// compactInspectSettings keeps the fixed IOS session command below its 128-byte
+// argument limit. It cannot select another root, path or operation.
+func compactInspectSettings(args []string) (settings, bool) {
+	if len(args) != 3 || !regexp.MustCompile(`^[a-f0-9]{12}$`).MatchString(args[0]) ||
+		!regexp.MustCompile(`^[a-f0-9]{32}$`).MatchString(args[1]) ||
+		!regexp.MustCompile(`^[a-f0-9]{32}$`).MatchString(args[2]) {
+		return settings{}, false
+	}
+	s := settings{root: "/data", fixture: "cvk-spiffe-probe-" + args[0],
+		challenge: args[1], siblingChallenge: args[2], deliveryCheck: true}
+	return s, s.validate()
+}
+
+func decodeFixtureSettings(data []byte) (settings, bool) {
+	if len(data) > 256 {
+		return settings{}, false
+	}
+	decoder := json.NewDecoder(bytes.NewReader(data))
+	start, err := decoder.Token()
+	if err != nil || start != json.Delim('{') {
+		return settings{}, false
+	}
+	values := map[string]string{}
+	for decoder.More() {
+		keyToken, err := decoder.Token()
+		key, isString := keyToken.(string)
+		if err != nil || !isString || (key != "run_id" && key != "own_challenge" && key != "sibling_challenge") {
+			return settings{}, false
+		}
+		if _, duplicate := values[key]; duplicate {
+			return settings{}, false
+		}
+		var value string
+		if decoder.Decode(&value) != nil {
+			return settings{}, false
+		}
+		values[key] = value
+	}
+	end, err := decoder.Token()
+	if err != nil || end != json.Delim('}') || len(values) != 3 || decoder.Decode(new(any)) != io.EOF {
+		return settings{}, false
+	}
+	return compactInspectSettings([]string{values["run_id"], values["own_challenge"], values["sibling_challenge"]})
+}
+
+func loadFixtureSettings(path string) (settings, bool) {
+	file, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		return settings{}, false
+	}
+	defer file.Close()
+	info, err := file.Stat()
+	if err != nil || !info.Mode().IsRegular() || info.Size() > 256 {
+		return settings{}, false
+	}
+	data, err := io.ReadAll(io.LimitReader(file, 257))
+	if err != nil {
+		return settings{}, false
+	}
+	return decodeFixtureSettings(data)
+}
+
 func main() {
+	// Observe only this process's bounded status and namespace metadata before
+	// applying the cooperative restriction. No fixture or mount is accessed here.
+	beforeGuard := runtimeBeforeGuardFacts()
 	guard := startupGuard()
-	write := func(report map[string]any) { report["startup_guard"] = guard; emit(report) }
+	write := func(report map[string]any) {
+		report["runtime_before_startup_guard"] = beforeGuard
+		report["startup_guard"] = guard
+		if report["status"] == "invalid_arguments" {
+			report["argument_count"] = min(max(len(os.Args)-1, 0), 16)
+		}
+		emit(report)
+	}
 	if guard.Status != "verified" {
 		write(map[string]any{"status": "startup_guard_failed"})
 		os.Exit(1)
+	}
+	if len(os.Args) == 1 {
+		s, valid := loadFixtureSettings(fixtureConfigPath)
+		if !valid {
+			write(map[string]any{"status": "invalid_fixture_configuration"})
+			os.Exit(2)
+		}
+		write(inspect(s))
+		return
 	}
 	if len(os.Args) < 2 {
 		write(map[string]any{"status": "invalid_arguments"})
 		os.Exit(2)
 	}
 	var s settings
+	if os.Args[1] == "inspect-fixture" {
+		var valid bool
+		s, valid = compactInspectSettings(os.Args[2:])
+		if !valid {
+			write(map[string]any{"status": "invalid_arguments"})
+			os.Exit(2)
+		}
+		write(inspect(s))
+		return
+	}
 	flags := flag.NewFlagSet("probe", flag.ContinueOnError)
 	flags.SetOutput(io.Discard) // Invalid arguments must not echo supplied text.
 	flags.StringVar(&s.root, "root", "", "explicit known application data directory")
@@ -324,7 +424,7 @@ func main() {
 	flags.StringVar(&s.challenge, "challenge", "", "nonsecret per-application challenge")
 	flags.StringVar(&s.siblingChallenge, "sibling-challenge", "", "other fixture's nonsecret challenge")
 	flags.StringVar(&s.siblingRoot, "sibling-root", "", "optional exact known sibling data directory")
-	flags.BoolVar(&s.deliveryCheck, "delivery-check", false, "check only the two known CLI-copy delivery.challenge paths")
+	flags.BoolVar(&s.deliveryCheck, "delivery-check", false, "check only the two known app-data delivery.challenge paths")
 	if flags.Parse(os.Args[2:]) != nil || flags.NArg() != 0 || !s.validate() {
 		write(map[string]any{"status": "invalid_arguments"})
 		os.Exit(2)

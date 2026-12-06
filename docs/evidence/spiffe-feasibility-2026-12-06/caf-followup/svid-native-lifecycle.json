@@ -1,0 +1,538 @@
+{
+  "run_id": "eed868762ee8",
+  "scope": "Test-only owned hardware lifecycle; issuer policy assessed by caller",
+  "harness_sha256": "40f102ea923755bd52c02a63302e71f7113e8bc1ebe5438795f73e4c92441c9f",
+  "package_manifest_sha256": "16138bf695a4f589782c4bffd679a0a8c7336c0b0959ac5a40ab6c609d913800",
+  "started_at": "2026-12-06T20:49:52.580942+00:00",
+  "bootstrap_transport": "Pinned CAF HTTPS; no token in archive, CLI, HTTP or evidence",
+  "bootstrap_file": "/data/join.token",
+  "events": [
+    {
+      "role": "a",
+      "state": "activated"
+    },
+    {
+      "role": "b",
+      "state": "activated"
+    },
+    {
+      "role": "a",
+      "private_bootstrap_readback_matches": true
+    },
+    {
+      "role": "a",
+      "state": "running"
+    },
+    {
+      "role": "b",
+      "private_bootstrap_readback_matches": true
+    },
+    {
+      "role": "b",
+      "state": "running"
+    }
+  ],
+  "fetches": [
+    {
+      "role": "a",
+      "report": {
+        "identities": [
+          {
+            "spiffe_id": "spiffe://cvk-iosxe-svid-eed868762ee8.test/workload/eed868762ee8/a",
+            "certificate_sha256": "752163a63ff67b5b04e9f9908d966bd021d778e729989a8a021d178355ed19c5",
+            "public_key_sha256": "f90eed6f7c4934f5937fc537bcb3149d57c83664933aa1490326550c08a58093",
+            "not_after": "2026-12-06T20:54:37Z",
+            "key_matches_certificate": true
+          }
+        ],
+        "startup_guard": {
+          "status": "verified",
+          "all_go_threads": true,
+          "no_new_privileges": true
+        },
+        "status": "ok"
+      }
+    },
+    {
+      "role": "b",
+      "report": {
+        "identities": [
+          {
+            "spiffe_id": "spiffe://cvk-iosxe-svid-eed868762ee8.test/workload/eed868762ee8/b",
+            "certificate_sha256": "01b936f39374d7ee33358399c16e2fd66bb1e0b5530d16123b1952ac8df6633c",
+            "public_key_sha256": "ed7b736daac302c2b0e65e3beadb244f1f8694fad9b7e37fd9d51653ce1f07d6",
+            "not_after": "2026-12-06T20:55:05Z",
+            "key_matches_certificate": true
+          }
+        ],
+        "startup_guard": {
+          "status": "verified",
+          "all_go_threads": true,
+          "no_new_privileges": true
+        },
+        "status": "ok"
+      }
+    },
+    {
+      "role": "a",
+      "report": {
+        "identities": [
+          {
+            "spiffe_id": "spiffe://cvk-iosxe-svid-eed868762ee8.test/workload/eed868762ee8/a",
+            "certificate_sha256": "e79fc1cf651e65e4232628b7af06c8959d1ce0b54b2fefbb17e2dcdbc49c1ac0",
+            "public_key_sha256": "c7507b3a85dd098de3913962cbff64417d6e9fce4a1b32fb7a397ae14e6417ac",
+            "not_after": "2026-12-06T20:55:27Z",
+            "key_matches_certificate": true
+          }
+        ],
+        "startup_guard": {
+          "status": "verified",
+          "all_go_threads": true,
+          "no_new_privileges": true
+        },
+        "status": "ok"
+      }
+    },
+    {
+      "role": "b",
+      "report": {
+        "identities": [
+          {
+            "spiffe_id": "spiffe://cvk-iosxe-svid-eed868762ee8.test/workload/eed868762ee8/b",
+            "certificate_sha256": "8a32ebadf2434c62135e9d8ce3d67b1b9adb15164edc244a66f4dcc359bbcd6d",
+            "public_key_sha256": "05833be852bdc01d6a43317b105f607807b84527f7ff917bb35e79982a2c72da",
+            "not_after": "2026-12-06T20:55:31Z",
+            "key_matches_certificate": true
+          }
+        ],
+        "startup_guard": {
+          "status": "verified",
+          "all_go_threads": true,
+          "no_new_privileges": true
+        },
+        "status": "ok"
+      }
+    },
+    {
+      "role": "a",
+      "report": {
+        "identities": [
+          {
+            "spiffe_id": "spiffe://cvk-iosxe-svid-eed868762ee8.test/workload/eed868762ee8/a",
+            "certificate_sha256": "e79fc1cf651e65e4232628b7af06c8959d1ce0b54b2fefbb17e2dcdbc49c1ac0",
+            "public_key_sha256": "c7507b3a85dd098de3913962cbff64417d6e9fce4a1b32fb7a397ae14e6417ac",
+            "not_after": "2026-12-06T20:55:27Z",
+            "key_matches_certificate": true
+          }
+        ],
+        "startup_guard": {
+          "status": "verified",
+          "all_go_threads": true,
+          "no_new_privileges": true
+        },
+        "status": "ok"
+      }
+    },
+    {
+      "role": "b",
+      "report": {
+        "identities": [
+          {
+            "spiffe_id": "spiffe://cvk-iosxe-svid-eed868762ee8.test/workload/eed868762ee8/b",
+            "certificate_sha256": "8a32ebadf2434c62135e9d8ce3d67b1b9adb15164edc244a66f4dcc359bbcd6d",
+            "public_key_sha256": "05833be852bdc01d6a43317b105f607807b84527f7ff917bb35e79982a2c72da",
+            "not_after": "2026-12-06T20:55:31Z",
+            "key_matches_certificate": true
+          }
+        ],
+        "startup_guard": {
+          "status": "verified",
+          "all_go_threads": true,
+          "no_new_privileges": true
+        },
+        "status": "ok"
+      }
+    },
+    {
+      "role": "a",
+      "report": {
+        "identities": [
+          {
+            "spiffe_id": "spiffe://cvk-iosxe-svid-eed868762ee8.test/workload/eed868762ee8/a",
+            "certificate_sha256": "f9080cc7dc3abf44601e9985cdab5f59fe991fd2056e82a4e0d7981b5758adef",
+            "public_key_sha256": "168464edb0ff7afeb8ae93fdbd73d0f359910c89d86e89932d4f815ab8333524",
+            "not_after": "2026-12-06T20:55:52Z",
+            "key_matches_certificate": true
+          }
+        ],
+        "startup_guard": {
+          "status": "verified",
+          "all_go_threads": true,
+          "no_new_privileges": true
+        },
+        "status": "ok"
+      }
+    },
+    {
+      "role": "b",
+      "report": {
+        "identities": [
+          {
+            "spiffe_id": "spiffe://cvk-iosxe-svid-eed868762ee8.test/workload/eed868762ee8/b",
+            "certificate_sha256": "ce0388795592d2d8689d54e607e285f0e755953ff3183fa186d857d0db0f7cc1",
+            "public_key_sha256": "d6023e02b74631921eeba4fb100f07fbf652d39cd7827ed97af862bb816ca85a",
+            "not_after": "2026-12-06T20:56:01Z",
+            "key_matches_certificate": true
+          }
+        ],
+        "startup_guard": {
+          "status": "verified",
+          "all_go_threads": true,
+          "no_new_privileges": true
+        },
+        "status": "ok"
+      }
+    },
+    {
+      "role": "a",
+      "report": {
+        "identities": [
+          {
+            "spiffe_id": "spiffe://cvk-iosxe-svid-eed868762ee8.test/workload/eed868762ee8/a",
+            "certificate_sha256": "f9080cc7dc3abf44601e9985cdab5f59fe991fd2056e82a4e0d7981b5758adef",
+            "public_key_sha256": "168464edb0ff7afeb8ae93fdbd73d0f359910c89d86e89932d4f815ab8333524",
+            "not_after": "2026-12-06T20:55:52Z",
+            "key_matches_certificate": true
+          }
+        ],
+        "startup_guard": {
+          "status": "verified",
+          "all_go_threads": true,
+          "no_new_privileges": true
+        },
+        "status": "ok"
+      }
+    },
+    {
+      "role": "b",
+      "report": {
+        "identities": [
+          {
+            "spiffe_id": "spiffe://cvk-iosxe-svid-eed868762ee8.test/workload/eed868762ee8/b",
+            "certificate_sha256": "ce0388795592d2d8689d54e607e285f0e755953ff3183fa186d857d0db0f7cc1",
+            "public_key_sha256": "d6023e02b74631921eeba4fb100f07fbf652d39cd7827ed97af862bb816ca85a",
+            "not_after": "2026-12-06T20:56:01Z",
+            "key_matches_certificate": true
+          }
+        ],
+        "startup_guard": {
+          "status": "verified",
+          "all_go_threads": true,
+          "no_new_privileges": true
+        },
+        "status": "ok"
+      }
+    },
+    {
+      "role": "a",
+      "report": {
+        "identities": [
+          {
+            "spiffe_id": "spiffe://cvk-iosxe-svid-eed868762ee8.test/workload/eed868762ee8/a",
+            "certificate_sha256": "3dbe402e55a4f3517a4efb17f34f4c5ade1bb544084f972bbacb88c88425a6c6",
+            "public_key_sha256": "a0e610d2c34c2d18ec21fa0c3e542f54d9818528cc537c46d62c6963b0596ae7",
+            "not_after": "2026-12-06T20:56:16Z",
+            "key_matches_certificate": true
+          }
+        ],
+        "startup_guard": {
+          "status": "verified",
+          "all_go_threads": true,
+          "no_new_privileges": true
+        },
+        "status": "ok"
+      }
+    },
+    {
+      "role": "b",
+      "report": {
+        "identities": [
+          {
+            "spiffe_id": "spiffe://cvk-iosxe-svid-eed868762ee8.test/workload/eed868762ee8/b",
+            "certificate_sha256": "e917f9c7ad4f6dd015c0e50c5a7a16e0a94752d298468c569f662a6716b9db9c",
+            "public_key_sha256": "08317367a0b0ad3cb03b1d938a95f46e5a6bf207309f8710c6aec0390020be88",
+            "not_after": "2026-12-06T20:56:25Z",
+            "key_matches_certificate": true
+          }
+        ],
+        "startup_guard": {
+          "status": "verified",
+          "all_go_threads": true,
+          "no_new_privileges": true
+        },
+        "status": "ok"
+      }
+    },
+    {
+      "role": "a",
+      "report": {
+        "identities": [
+          {
+            "spiffe_id": "spiffe://cvk-iosxe-svid-eed868762ee8.test/workload/eed868762ee8/a",
+            "certificate_sha256": "3dbe402e55a4f3517a4efb17f34f4c5ade1bb544084f972bbacb88c88425a6c6",
+            "public_key_sha256": "a0e610d2c34c2d18ec21fa0c3e542f54d9818528cc537c46d62c6963b0596ae7",
+            "not_after": "2026-12-06T20:56:16Z",
+            "key_matches_certificate": true
+          }
+        ],
+        "startup_guard": {
+          "status": "verified",
+          "all_go_threads": true,
+          "no_new_privileges": true
+        },
+        "status": "ok"
+      }
+    },
+    {
+      "role": "a",
+      "report": {
+        "grpc_code": "PermissionDenied",
+        "status": "denied"
+      }
+    },
+    {
+      "role": "b",
+      "report": {
+        "identities": [
+          {
+            "spiffe_id": "spiffe://cvk-iosxe-svid-eed868762ee8.test/workload/eed868762ee8/b",
+            "certificate_sha256": "e917f9c7ad4f6dd015c0e50c5a7a16e0a94752d298468c569f662a6716b9db9c",
+            "public_key_sha256": "08317367a0b0ad3cb03b1d938a95f46e5a6bf207309f8710c6aec0390020be88",
+            "not_after": "2026-12-06T20:56:25Z",
+            "key_matches_certificate": true
+          }
+        ],
+        "startup_guard": {
+          "status": "verified",
+          "all_go_threads": true,
+          "no_new_privileges": true
+        },
+        "status": "ok"
+      }
+    }
+  ],
+  "agent_statuses": [
+    {
+      "role": "a",
+      "report": {
+        "operation": "agent-status",
+        "pid1": {
+          "capabilities": {
+            "CapAmb": {
+              "net_admin": false,
+              "sys_admin": false,
+              "sys_ptrace": false
+            },
+            "CapBnd": {
+              "net_admin": false,
+              "sys_admin": false,
+              "sys_ptrace": false
+            },
+            "CapEff": {
+              "net_admin": false,
+              "sys_admin": false,
+              "sys_ptrace": false
+            },
+            "CapInh": {
+              "net_admin": false,
+              "sys_admin": false,
+              "sys_ptrace": false
+            },
+            "CapPrm": {
+              "net_admin": false,
+              "sys_admin": false,
+              "sys_ptrace": false
+            }
+          },
+          "command_contains_agent": true,
+          "command_read": "ok",
+          "exe_read": "ok",
+          "executable_is_agent": true,
+          "executable_is_emulator": false,
+          "no_new_privileges": true,
+          "status_read": "ok",
+          "uid": 0
+        },
+        "startup_guard": {
+          "status": "verified",
+          "all_go_threads": true,
+          "no_new_privileges": true
+        },
+        "status": "inspection_completed"
+      }
+    },
+    {
+      "role": "b",
+      "report": {
+        "operation": "agent-status",
+        "pid1": {
+          "capabilities": {
+            "CapAmb": {
+              "net_admin": false,
+              "sys_admin": false,
+              "sys_ptrace": false
+            },
+            "CapBnd": {
+              "net_admin": false,
+              "sys_admin": false,
+              "sys_ptrace": false
+            },
+            "CapEff": {
+              "net_admin": false,
+              "sys_admin": false,
+              "sys_ptrace": false
+            },
+            "CapInh": {
+              "net_admin": false,
+              "sys_admin": false,
+              "sys_ptrace": false
+            },
+            "CapPrm": {
+              "net_admin": false,
+              "sys_admin": false,
+              "sys_ptrace": false
+            }
+          },
+          "command_contains_agent": true,
+          "command_read": "ok",
+          "exe_read": "ok",
+          "executable_is_agent": true,
+          "executable_is_emulator": false,
+          "no_new_privileges": true,
+          "status_read": "ok",
+          "uid": 0
+        },
+        "startup_guard": {
+          "status": "verified",
+          "all_go_threads": true,
+          "no_new_privileges": true
+        },
+        "status": "inspection_completed"
+      }
+    },
+    {
+      "role": "a",
+      "report": {
+        "operation": "agent-status",
+        "pid1": {
+          "capabilities": {
+            "CapAmb": {
+              "net_admin": false,
+              "sys_admin": false,
+              "sys_ptrace": false
+            },
+            "CapBnd": {
+              "net_admin": false,
+              "sys_admin": false,
+              "sys_ptrace": false
+            },
+            "CapEff": {
+              "net_admin": false,
+              "sys_admin": false,
+              "sys_ptrace": false
+            },
+            "CapInh": {
+              "net_admin": false,
+              "sys_admin": false,
+              "sys_ptrace": false
+            },
+            "CapPrm": {
+              "net_admin": false,
+              "sys_admin": false,
+              "sys_ptrace": false
+            }
+          },
+          "command_contains_agent": true,
+          "command_read": "ok",
+          "exe_read": "ok",
+          "executable_is_agent": true,
+          "executable_is_emulator": false,
+          "no_new_privileges": true,
+          "status_read": "ok",
+          "uid": 0
+        },
+        "startup_guard": {
+          "status": "verified",
+          "all_go_threads": true,
+          "no_new_privileges": true
+        },
+        "status": "inspection_completed"
+      }
+    },
+    {
+      "role": "b",
+      "report": {
+        "operation": "agent-status",
+        "pid1": {
+          "capabilities": {
+            "CapAmb": {
+              "net_admin": false,
+              "sys_admin": false,
+              "sys_ptrace": false
+            },
+            "CapBnd": {
+              "net_admin": false,
+              "sys_admin": false,
+              "sys_ptrace": false
+            },
+            "CapEff": {
+              "net_admin": false,
+              "sys_admin": false,
+              "sys_ptrace": false
+            },
+            "CapInh": {
+              "net_admin": false,
+              "sys_admin": false,
+              "sys_ptrace": false
+            },
+            "CapPrm": {
+              "net_admin": false,
+              "sys_admin": false,
+              "sys_ptrace": false
+            }
+          },
+          "command_contains_agent": true,
+          "command_read": "ok",
+          "exe_read": "ok",
+          "executable_is_agent": true,
+          "executable_is_emulator": false,
+          "no_new_privileges": true,
+          "status_read": "ok",
+          "uid": 0
+        },
+        "startup_guard": {
+          "status": "verified",
+          "all_go_threads": true,
+          "no_new_privileges": true
+        },
+        "status": "inspection_completed"
+      }
+    }
+  ],
+  "result": "caller_completed_lifecycle",
+  "initial_resources": {
+    "available_memory_mb": 384,
+    "available_cpu_percent": 21
+  },
+  "flash_admission": {
+    "archive_bytes": 182927360,
+    "required_free_reserve_bytes": 67108864
+  },
+  "final_resources": {
+    "available_memory_mb": 384,
+    "available_cpu_percent": 21
+  },
+  "cleanup_errors": [],
+  "cleanup_completed": true,
+  "completed_at": "2026-12-06T20:56:50.615415+00:00"
+}

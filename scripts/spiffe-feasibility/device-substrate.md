@@ -54,12 +54,20 @@ trustpoints and refer to historical resources.
 
 The builder also emits one non-secret delivery challenge file per app, with
 independent hashes and the exact `delivery.challenge` relative destination.
-Serve only the four files in `serve_files` from a temporary origin on the
-approved lab host. The current Mac interface is `192.168.129.199`; choose an
-unused port and route only those filenames in `packages.json`. No secret files
-are served.
+Serve only the two package archives in `serve_files` from a temporary origin on
+the approved lab host. The current Mac interface is `192.168.129.199`; choose an
+unused port and route only those archive filenames in `packages.json`. Delivery
+challenge files use the authenticated CAF HTTPS path below; they are not served
+over HTTP or staged in switch flash. No secret files are served.
 The switch must verify the independently retained SHA512 over pinned SSH
 **before installation**. HTTP alone is not artifact authentication.
+
+The immutable v3 artifacts for run `7e67b5ea9643` predate this metadata correction:
+their manifest still lists challenge files in `serve_files` and records delivery
+`flash_path` fields. The v3 harness served only archives and selected CAF HTTPS
+for private delivery; those stale fields did not describe the executed route.
+Keep the original manifest and build hashes intact when reviewing that attempt.
+New builds emit archive-only `serve_files` and no delivery flash path.
 
 ## Preconditions and admission
 
@@ -178,24 +186,32 @@ a loop-device mount as a host directory. Without an independently known
 backing path, the valid claim is separation of these selected mounted paths,
 not denial of every host alias or complete container isolation.
 
-Cisco also documents this app-scoped data-copy command:
+The selected private-delivery route uses Cisco's authenticated, app-scoped CAF
+file API through the independently trusted HTTPS connection:
 
 ```text
-app-hosting data appid <owned-id> copy flash:<owned-marker-file> <relative-destination>
+POST /iox/api/v2/hosting/apps/<owned-id>/appdata/delivery.challenge
+Content-Type: application/octet-stream
+
+<that owned app's challenge-file bytes>
 ```
 
-Its destination is within the application's persistent data mount. Current
-evidence has not established whether this target resolves that relative path
-under `/data` or `/data/appdata`. Do not copy real credentials or overwrite the
-probe's marker/socket to find out. Transfer and verify each app's `delivery`
-file exactly as for its archive, then run the copy above with the relative
-destination `delivery.challenge`. Add `--delivery-check` to that app's inspect
-command to check only `/data/delivery.challenge` and
-`/data/appdata/delivery.challenge`. Require the correct app's challenge on
-both sides, with the other app's challenge absent. This identifies the copied
-file's destination without broad filesystem enumeration. Even a successful
-transfer does not prove atomic live rotation or credentials' confidentiality.
-Remove the owned flash challenge files alongside the archives during teardown.
+Use the target's qualified CAF API prefix and authentication. Confirm the
+destination is absent before upload; an authorization failure is a failed gate,
+and an ambiguous upload requires read-back instead of automatic replay. Do not
+fall back to HTTP, flash staging, a broader identity or changed global trust.
+The `caf_client.py` helper implements bounded raw-body upload and exact-path
+read-back; target support is established only by the actual response and bytes.
+
+The API destination is within the application's persistent data mount. Do not
+copy real credentials or overwrite the probe's marker/socket to discover its
+container path. Add `--delivery-check` to that app's inspect command to check
+only `/data/delivery.challenge` and `/data/appdata/delivery.challenge`. Require
+the correct app's challenge on both sides, with the other app's challenge absent.
+This identifies the delivered file's destination without broad filesystem
+enumeration. Even successful delivery does not prove atomic live rotation or
+credential confidentiality. The app-scoped test files are removed with their
+owned applications; only the package archives require flash cleanup.
 
 ## Ownership-specific teardown
 

@@ -1,0 +1,111 @@
+{
+  "schema_version": 1,
+  "purpose": "Disposable private-path substrate test; no SPIFFE issuance or device support claim",
+  "run_id": "7e67b5ea9643",
+  "source_sha256": "f5db222c15464a5417fe0ef996074fe45226acfb53b6df19e12df95910cecff0",
+  "source_files_sha256": {
+    "guard.go": "b12aec44ee7d566952a7e4c813f93bd2bd39880ea8fca4ba5d8fe302552a6de5",
+    "guard_linux.go": "044d251cf88dd5c88dd2ac7488a791e743c79fd8dcb22e56d822cc17af8d0685",
+    "guard_other.go": "34a447b9cefdbde381585020f600cb215cf5b3db49feceb8721639370eb15eab",
+    "main.go": "56127e7922cdd2bd1c9b6092310e47fa29e321e7e1daa08463baedeb0f4dc531",
+    "metadata.go": "7661779efcb79f243fbdf9529b85fcceeea8d5f52cc98a3cf3045addd206577a"
+  },
+  "builder_sha256": "3696691ac6569dff0864792e2ac355ed0175ee39e2d5a915beabdf51355d8481",
+  "binary_sha256": "24c03adde267ea3df18090696fa3b553bdf92f3504e0d2a2517b229bb49e725e",
+  "compiler": "go version go1.26.11 darwin/arm64",
+  "build": {
+    "goos": "linux",
+    "goarch": "amd64",
+    "goamd64": "v1",
+    "cgo_enabled": false
+  },
+  "data_root": "/data",
+  "fixture": "cvk-spiffe-probe-7e67b5ea9643",
+  "required_runtime_options": [
+    "-v $(APP_DATA):/data",
+    "--cap-drop=net_admin"
+  ],
+  "capability_profile": {
+    "id": "iosxe-caf-net-admin-drop",
+    "expected_absent_caps": [
+      "net_admin",
+      "sys_admin",
+      "sys_ptrace"
+    ],
+    "default_capabilities_assumed_zero": false,
+    "qualification": "Candidate platform policy; verify capability masks captured before the probe process guard"
+  },
+  "probe_process_restriction": "linux_all_threads_no_new_privs_verified",
+  "required_process_guard": {
+    "mechanism": "Linux PR_SET_NO_NEW_PRIVS via syscall.AllThreadsSyscall6, verified with PR_GET_NO_NEW_PRIVS",
+    "operations": [
+      "idle",
+      "inspect"
+    ],
+    "failure_behavior": "fail closed before fixture file or socket operations",
+    "scope": "probe process and descendants, not a container-wide runtime policy",
+    "reason": "IOS XE pilot rejected Docker security-opt during activation",
+    "cgo_enabled": false
+  },
+  "proposed_resources_per_app": {
+    "cpu_units": 100,
+    "memory_mb": 128,
+    "vcpu": 1,
+    "persist_disk_mb": 10
+  },
+  "packages": [
+    {
+      "instance": "a",
+      "app_id": "spisub_7e67b5ea9643_a",
+      "filename": "cvk-spiffe-7e67b5ea9643-a.tar",
+      "flash_path": "flash:cvk-spiffe-7e67b5ea9643-a.tar",
+      "bytes": 3143680,
+      "sha256": "e87348d103b0f3a45d5aa0f225da3192ebdd57f5f4b9918b1d9a3781bbd45148",
+      "sha512": "1e83602e9bd6d1ab8ccafa1017f51699a9f5f31dd1c789a30433f30d8ef01f3f2eca9f2941f8138be59bc175cb78edbe88168dd07ab3e40a67f40147174ad2df",
+      "image_config_id": "sha256:25936f18f5a863d2e1baef504c399612fabda4ab87c45ea6cca8d1b67e69ea3a",
+      "layer_diff_id": "sha256:dc6196161e03e4100157eb8dd8c051f789c7cce6b66ee968e1f812b4bf0c0108",
+      "repo_tag": "cvk-spiffe-substrate/a:7e67b5ea9643",
+      "entrypoint": [
+        "/probe"
+      ],
+      "delivery": {
+        "filename": "cvk-spiffe-7e67b5ea9643-a.challenge",
+        "flash_path": "flash:cvk-spiffe-7e67b5ea9643-a.challenge",
+        "bytes": 33,
+        "sha256": "b69d0eab0cf289e89713cf1a7fc38acdae951b4200ec39d04eb8a8e8d5208e84",
+        "sha512": "302f961fdb9ceb752f50b83c7786226601bf3d676892020141cdd9abe42f736e1b8ff2c3cacc2b58bc5bde29bd294224849194c457153f8b51ebde1334bf146b",
+        "app_relative_destination": "delivery.challenge"
+      }
+    },
+    {
+      "instance": "b",
+      "app_id": "spisub_7e67b5ea9643_b",
+      "filename": "cvk-spiffe-7e67b5ea9643-b.tar",
+      "flash_path": "flash:cvk-spiffe-7e67b5ea9643-b.tar",
+      "bytes": 3143680,
+      "sha256": "720eee6db3f5893ae65df1602b2c98fb0a18686ce362ae2acc62e44772bcaa91",
+      "sha512": "ea1c4e7e1ce434ddc780ae70c6c764caefc250a2be8c486b4c5b0e704ea5f343b16ecf35a7b4e454517a11049669dacc2f004fae0b0bbbf39391e12211c1c244",
+      "image_config_id": "sha256:a73fee01be1ce97c395e9f617e3eaa79f513ba5d1843369a5e5c876c98ad3397",
+      "layer_diff_id": "sha256:dc6196161e03e4100157eb8dd8c051f789c7cce6b66ee968e1f812b4bf0c0108",
+      "repo_tag": "cvk-spiffe-substrate/b:7e67b5ea9643",
+      "entrypoint": [
+        "/probe"
+      ],
+      "delivery": {
+        "filename": "cvk-spiffe-7e67b5ea9643-b.challenge",
+        "flash_path": "flash:cvk-spiffe-7e67b5ea9643-b.challenge",
+        "bytes": 33,
+        "sha256": "308774fe08232dcddffa9d82b2102efb35c432e749fcd14ec02a7b01e48449c2",
+        "sha512": "015425f12f105cb18556daea9a8a120d078f03968cc9cd67ed586c8b37004b66cebc58608d99a96af9c1e7ae6beaa075bef0e5611f827c7311e8931e815e2496",
+        "app_relative_destination": "delivery.challenge"
+      }
+    }
+  ],
+  "serve_files": [
+    "cvk-spiffe-7e67b5ea9643-a.tar",
+    "cvk-spiffe-7e67b5ea9643-a.challenge",
+    "cvk-spiffe-7e67b5ea9643-b.tar",
+    "cvk-spiffe-7e67b5ea9643-b.challenge"
+  ],
+  "artifact_metadata_note": "Immutable v3 builder metadata listed public nonsecret challenge files as HTTP serve candidates/flash paths. Actual follow-up harness served only package tar files and used authenticated CAF HTTPS for delivery. Current builder has been corrected; original artifacts were not rewritten."
+}

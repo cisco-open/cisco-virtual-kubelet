@@ -46,10 +46,13 @@ def add_file(archive, name, data, mode=0o644):
     archive.addfile(member, io.BytesIO(data))
 
 
-def package(binary, output, run_id, instance, challenge, fixture):
+def package(binary, output, run_id, instance, challenge, sibling_challenge, fixture):
+    fixture_config = json_bytes({"run_id": run_id, "own_challenge": challenge,
+                                 "sibling_challenge": sibling_challenge})
     layer_buffer = io.BytesIO()
     with tarfile.open(fileobj=layer_buffer, mode="w", format=tarfile.USTAR_FORMAT) as archive:
         add_file(archive, "probe", binary, 0o755)
+        add_file(archive, "probe-fixture.json", fixture_config, 0o644)
     layer = layer_buffer.getvalue()
     layer_id = digest(layer)
     tag = f"cvk-spiffe-substrate/{instance}:{run_id}"
@@ -100,11 +103,11 @@ def package(binary, output, run_id, instance, challenge, fixture):
         "layer_diff_id": "sha256:" + layer_id,
         "repo_tag": tag,
         "challenge": challenge,
+        "inspection_config": {"path": "/probe-fixture.json", "sha256": digest(fixture_config)},
         "entrypoint": ["/probe"],
         "args": argv,
         "delivery": {
             "filename": delivery_name,
-            "flash_path": "flash:" + delivery_name,
             "bytes": len(delivery_bytes),
             "sha256": digest(delivery_bytes),
             "sha512": digest(delivery_bytes, "sha512"),
@@ -116,12 +119,12 @@ def package(binary, output, run_id, instance, challenge, fixture):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output-dir", type=Path, required=True, help="New directory outside the repository")
-    parser.add_argument("--run-id", default=None, help="8-16 lowercase hex characters; random by default")
+    parser.add_argument("--run-id", default=None, help="Exactly 12 lowercase hex characters; random by default")
     parser.add_argument("--go", default="go", help="Go compiler executable, passed without a shell")
     args = parser.parse_args()
     run_id = args.run_id or secrets.token_hex(6)
-    if not re.fullmatch(r"[a-f0-9]{8,16}", run_id):
-        parser.error("--run-id must contain 8-16 lowercase hexadecimal characters")
+    if not re.fullmatch(r"[a-f0-9]{12}", run_id):
+        parser.error("--run-id must contain exactly 12 lowercase hexadecimal characters")
     output = args.output_dir.expanduser().resolve()
     if output == REPO or REPO in output.parents:
         parser.error("--output-dir must be outside the repository")
@@ -151,7 +154,11 @@ def main():
     if binary[:6] != b"\x7fELF\x02\x01" or binary[18:20] != b"\x3e\x00":
         raise RuntimeError("compiler did not produce a Linux amd64 executable")
     fixture = "cvk-spiffe-probe-" + run_id
-    packages = [package(binary, output, run_id, name, secrets.token_hex(16), fixture) for name in ("a", "b")]
+    challenges = {name: secrets.token_hex(16) for name in ("a", "b")}
+    while challenges["a"] == challenges["b"]:
+        challenges["b"] = secrets.token_hex(16)
+    packages = [package(binary, output, run_id, name, challenges[name],
+                        challenges["b" if name == "a" else "a"], fixture) for name in ("a", "b")]
     metadata = {
         "schema_version": 1,
         "purpose": "Disposable private-path substrate test; no SPIFFE issuance or device support claim",
@@ -164,11 +171,18 @@ def main():
         "build": {"goos": "linux", "goarch": "amd64", "goamd64": "v1", "cgo_enabled": False},
         "data_root": DATA_ROOT,
         "fixture": fixture,
-        "required_runtime_options": ["-v $(APP_DATA):/data", "--cap-drop=ALL"],
+        "inspection_command": ["/probe"],
+        "required_runtime_options": ["-v $(APP_DATA):/data", "--cap-drop=net_admin"],
+        "capability_profile": {
+            "id": "iosxe-caf-net-admin-drop",
+            "expected_absent_caps": ["net_admin", "sys_admin", "sys_ptrace"],
+            "default_capabilities_assumed_zero": False,
+            "qualification": "Candidate platform policy; verify capability masks captured before the probe process guard",
+        },
         "probe_process_restriction": "linux_all_threads_no_new_privs_verified",
         "required_process_guard": {
             "mechanism": "Linux PR_SET_NO_NEW_PRIVS via syscall.AllThreadsSyscall6, verified with PR_GET_NO_NEW_PRIVS",
-            "operations": ["idle", "inspect"],
+            "operations": ["idle", "inspect", "inspect-fixture", "argument_free_inspect"],
             "failure_behavior": "fail closed before fixture file or socket operations",
             "scope": "probe process and descendants, not a container-wide runtime policy",
             "reason": "IOS XE pilot rejected Docker security-opt during activation",
@@ -176,7 +190,7 @@ def main():
         },
         "proposed_resources_per_app": {"cpu_units": 100, "memory_mb": 128, "vcpu": 1, "persist_disk_mb": 10},
         "packages": packages,
-        "serve_files": [item["filename"] for p in packages for item in (p, p["delivery"])],
+        "serve_files": [p["filename"] for p in packages],
     }
     (output / "packages.json").write_text(json.dumps(metadata, indent=2) + "\n")
     for algorithm in ("sha256", "sha512"):

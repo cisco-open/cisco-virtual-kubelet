@@ -1,0 +1,291 @@
+{
+  "run_id": "cvk-per-app-e31d040b59",
+  "started_at": "2026-12-06T20:38:28.263669+00:00",
+  "scope": "Off-device Linux/amd64 per-app SPIRE agents under Docker limits; not IOS XE, DHCP, CAF delivery or TAM qualification",
+  "images": {
+    "agent": "ghcr.io/spiffe/spire-agent@sha256:c50310c6a48796185a22e80b4575e0c50904ca401a855abe6d62f2e1b03ec8ac",
+    "server": "ghcr.io/spiffe/spire-server@sha256:8deb76f389ce5dcdcc3dd2feba014c382459764a6727699acd2445d89d527f98"
+  },
+  "spire_version": "1.16.0",
+  "guarded_launcher": true,
+  "rotation_qualification": false,
+  "limits_per_app": {
+    "memory_bytes": 134217728,
+    "swap_disabled": true,
+    "cpus": 1,
+    "pids": 64,
+    "gomemlimit": "64MiB",
+    "gomaxprocs": "1"
+  },
+  "tests": {
+    "agent_version_verified": true,
+    "a_only_own_identity": true,
+    "a_agent_exec_inherits_nnp": true,
+    "a_client_sets_own_nnp": true,
+    "a_bounded_agent_status": true,
+    "b_only_own_identity": true,
+    "b_agent_exec_inherits_nnp": true,
+    "b_client_sets_own_nnp": true,
+    "b_bounded_agent_status": true,
+    "different_keys_same_uid_separate_parents": true,
+    "all_observed_keys_match_certificates": true,
+    "a_withdrawn_b_unaffected": true,
+    "no_observed_oom_or_agent_exit": true
+  },
+  "samples": [
+    {
+      "observed_at": "2026-12-06T20:38:43.490166+00:00",
+      "apps": {
+        "a": {
+          "running": true,
+          "oom_killed": false,
+          "sampled_process_rss_kib": 113956
+        }
+      }
+    },
+    {
+      "observed_at": "2026-12-06T20:38:50.627568+00:00",
+      "apps": {
+        "a": {
+          "running": true,
+          "oom_killed": false,
+          "sampled_process_rss_kib": 113988
+        },
+        "b": {
+          "running": true,
+          "oom_killed": false,
+          "sampled_process_rss_kib": 113992
+        }
+      }
+    },
+    {
+      "observed_at": "2026-12-06T20:38:52.226744+00:00",
+      "apps": {
+        "a": {
+          "running": true,
+          "oom_killed": false,
+          "sampled_process_rss_kib": 114168
+        },
+        "b": {
+          "running": true,
+          "oom_killed": false,
+          "sampled_process_rss_kib": 114064
+        }
+      }
+    }
+  ],
+  "result": "pass",
+  "engine": {
+    "Os": "linux",
+    "Arch": "arm64",
+    "Version": "29.8.2"
+  },
+  "execution_note": "Linux/amd64 app containers on Docker ARM64 emulation; resource results do not size the physical device",
+  "agent_binary": {
+    "size_bytes": 78437656,
+    "sha256": "b5a35df17f4491c55e5f37d2e34e35bfa81f4199311c9932cd6b174145ced9ce"
+  },
+  "probe_binary": {
+    "size_bytes": 16070870,
+    "sha256": "6c75a3e49116c8d8112d72715376ca687bc91f35470046bb8dfce61e4a0bd859"
+  },
+  "launcher_binary_sha256": "4e4bde57e5e5ea1ff31e2c0d7eb8eb7b69323aa38ad6edae20be4ddfe908b784",
+  "nnp_observer_source_sha256": "835bfd453619b672a9c465efce9caa6f296aa661564818d4a96f57225ee83932",
+  "app_image_config_digest": "sha256:c66f855cb27aa05c50149130887fca714e1c41d3fd0674b3e2155602cd2b53e5",
+  "bootstrap_metadata": {
+    "a": [
+      {
+        "regular": true,
+        "uid": 0,
+        "mode": "0o600",
+        "size_bounded": true
+      }
+    ],
+    "b": [
+      {
+        "regular": true,
+        "uid": 0,
+        "mode": "0o600",
+        "size_bounded": true
+      }
+    ]
+  },
+  "agent_runtime_observations": {
+    "a": {
+      "pid1_command_contains_agent": true,
+      "pid1_executable_is_agent": false,
+      "pid1_executable_is_emulator": true,
+      "pid1_nnp": true
+    },
+    "b": {
+      "pid1_command_contains_agent": true,
+      "pid1_executable_is_agent": false,
+      "pid1_executable_is_emulator": true,
+      "pid1_nnp": true
+    }
+  },
+  "agent_status": {
+    "a": {
+      "operation": "agent-status",
+      "pid1": {
+        "capabilities": {
+          "CapAmb": {
+            "net_admin": false,
+            "sys_admin": false,
+            "sys_ptrace": false
+          },
+          "CapBnd": {
+            "net_admin": false,
+            "sys_admin": false,
+            "sys_ptrace": false
+          },
+          "CapEff": {
+            "net_admin": false,
+            "sys_admin": false,
+            "sys_ptrace": false
+          },
+          "CapInh": {
+            "net_admin": false,
+            "sys_admin": false,
+            "sys_ptrace": false
+          },
+          "CapPrm": {
+            "net_admin": false,
+            "sys_admin": false,
+            "sys_ptrace": false
+          }
+        },
+        "command_contains_agent": true,
+        "command_read": "ok",
+        "exe_read": "ok",
+        "executable_is_agent": false,
+        "executable_is_emulator": true,
+        "no_new_privileges": true,
+        "status_read": "ok",
+        "uid": 0
+      },
+      "startup_guard": {
+        "status": "verified",
+        "mechanism": "PR_SET_NO_NEW_PRIVS then PR_GET_NO_NEW_PRIVS through AllThreadsSyscall6",
+        "scope": "this probe process only; not container-wide runtime policy",
+        "no_new_privileges": true,
+        "all_go_threads": true
+      },
+      "status": "inspection_completed"
+    },
+    "b": {
+      "operation": "agent-status",
+      "pid1": {
+        "capabilities": {
+          "CapAmb": {
+            "net_admin": false,
+            "sys_admin": false,
+            "sys_ptrace": false
+          },
+          "CapBnd": {
+            "net_admin": false,
+            "sys_admin": false,
+            "sys_ptrace": false
+          },
+          "CapEff": {
+            "net_admin": false,
+            "sys_admin": false,
+            "sys_ptrace": false
+          },
+          "CapInh": {
+            "net_admin": false,
+            "sys_admin": false,
+            "sys_ptrace": false
+          },
+          "CapPrm": {
+            "net_admin": false,
+            "sys_admin": false,
+            "sys_ptrace": false
+          }
+        },
+        "command_contains_agent": true,
+        "command_read": "ok",
+        "exe_read": "ok",
+        "executable_is_agent": false,
+        "executable_is_emulator": true,
+        "no_new_privileges": true,
+        "status_read": "ok",
+        "uid": 0
+      },
+      "startup_guard": {
+        "status": "verified",
+        "mechanism": "PR_SET_NO_NEW_PRIVS then PR_GET_NO_NEW_PRIVS through AllThreadsSyscall6",
+        "scope": "this probe process only; not container-wide runtime policy",
+        "no_new_privileges": true,
+        "all_go_threads": true
+      },
+      "status": "inspection_completed"
+    }
+  },
+  "initial": {
+    "a": {
+      "identities": [
+        {
+          "spiffe_id": "spiffe://cvk-per-app.test/workload/a",
+          "certificate_sha256": "8ffc38e270a4f47736c5331f0532ddf1e8ce845c3f41b37c0bb9f8e34d6dc93a",
+          "public_key_sha256": "58224c3100aed7edaac5d85fbf4010e6e3d2f56f320460adb99372818dfe20ea",
+          "not_after": "2026-12-06T20:39:42Z",
+          "key_matches_certificate": true
+        }
+      ],
+      "startup_guard": {
+        "status": "verified",
+        "mechanism": "PR_SET_NO_NEW_PRIVS then PR_GET_NO_NEW_PRIVS through AllThreadsSyscall6",
+        "scope": "this probe process only; not container-wide runtime policy",
+        "no_new_privileges": true,
+        "all_go_threads": true
+      },
+      "status": "ok"
+    },
+    "b": {
+      "identities": [
+        {
+          "spiffe_id": "spiffe://cvk-per-app.test/workload/b",
+          "certificate_sha256": "67a469699854f36837f1566786bb3ca0ecc4cd5e99c37570ed50c34c79ebb5b2",
+          "public_key_sha256": "102dab4b610edafdc4cc6b294dcdedd8039c905a16095e69ff190e479e2daa1a",
+          "not_after": "2026-12-06T20:39:49Z",
+          "key_matches_certificate": true
+        }
+      ],
+      "startup_guard": {
+        "status": "verified",
+        "mechanism": "PR_SET_NO_NEW_PRIVS then PR_GET_NO_NEW_PRIVS through AllThreadsSyscall6",
+        "scope": "this probe process only; not container-wide runtime policy",
+        "no_new_privileges": true,
+        "all_go_threads": true
+      },
+      "status": "ok"
+    }
+  },
+  "registration_ids": {
+    "a": "3ce23494-2c1b-4fba-aabb-af47436c344a",
+    "b": "f84b7f68-d042-47f9-a22f-8f49101a94e8"
+  },
+  "rotations": {
+    "a": [
+      {
+        "spiffe_id": "spiffe://cvk-per-app.test/workload/a",
+        "certificate_sha256": "8ffc38e270a4f47736c5331f0532ddf1e8ce845c3f41b37c0bb9f8e34d6dc93a",
+        "public_key_sha256": "58224c3100aed7edaac5d85fbf4010e6e3d2f56f320460adb99372818dfe20ea",
+        "not_after": "2026-12-06T20:39:42Z",
+        "key_matches_certificate": true
+      }
+    ],
+    "b": [
+      {
+        "spiffe_id": "spiffe://cvk-per-app.test/workload/b",
+        "certificate_sha256": "67a469699854f36837f1566786bb3ca0ecc4cd5e99c37570ed50c34c79ebb5b2",
+        "public_key_sha256": "102dab4b610edafdc4cc6b294dcdedd8039c905a16095e69ff190e479e2daa1a",
+        "not_after": "2026-12-06T20:39:49Z",
+        "key_matches_certificate": true
+      }
+    ]
+  },
+  "cleanup_completed": true,
+  "completed_at": "2026-12-06T20:38:53.066047+00:00"
+}

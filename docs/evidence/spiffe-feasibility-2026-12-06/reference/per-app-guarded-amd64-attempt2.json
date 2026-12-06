@@ -1,0 +1,55 @@
+{
+  "run_id": "cvk-per-app-0ce6f5e4ad",
+  "started_at": "2026-12-06T20:29:11.106250+00:00",
+  "scope": "Off-device Linux/amd64 per-app SPIRE agents under Docker limits; not IOS XE, DHCP, CAF delivery or TAM qualification",
+  "images": {
+    "agent": "ghcr.io/spiffe/spire-agent@sha256:c50310c6a48796185a22e80b4575e0c50904ca401a855abe6d62f2e1b03ec8ac",
+    "server": "ghcr.io/spiffe/spire-server@sha256:8deb76f389ce5dcdcc3dd2feba014c382459764a6727699acd2445d89d527f98"
+  },
+  "spire_version": "1.16.0",
+  "guarded_launcher": true,
+  "limits_per_app": {
+    "memory_bytes": 134217728,
+    "swap_disabled": true,
+    "cpus": 1,
+    "pids": 64,
+    "gomemlimit": "64MiB",
+    "gomaxprocs": "1"
+  },
+  "tests": {
+    "agent_version_verified": true
+  },
+  "samples": [],
+  "result": "experiment_error",
+  "engine": {
+    "Os": "linux",
+    "Arch": "arm64",
+    "Version": "29.8.2"
+  },
+  "execution_note": "Linux/amd64 app containers on Docker ARM64 emulation; resource results do not size the physical device",
+  "agent_binary": {
+    "size_bytes": 78437656,
+    "sha256": "b5a35df17f4491c55e5f37d2e34e35bfa81f4199311c9932cd6b174145ced9ce"
+  },
+  "probe_binary": {
+    "size_bytes": 16061397,
+    "sha256": "bd4bb2fe4d1dad210d154ed0b995d83132e614c4a5c29923ed4f53576723f545"
+  },
+  "launcher_binary_sha256": "443d667439e1138d3897261c9f2cf8c78ebff1b74b28a4738741e65ebd8a2137",
+  "nnp_observer_source_sha256": "7d9d852c203f1d181d1329c573d48b05d2c9bac178fc69d8310cf2d7e085c908",
+  "app_image_config_digest": "sha256:ab1ec50b02765e4bc272be657c7ebee4970fd85f94e0ee13dc545cb579e2231f",
+  "enrollment_failure": {
+    "running": false,
+    "exit_code": 1,
+    "oom_killed": false,
+    "client_status": "probe_error",
+    "client_grpc_code": null,
+    "client_guard_status": null,
+    "launcher_status": "invalid_private_bootstrap",
+    "launcher_guard_status": "verified"
+  },
+  "error_category": "ExperimentError",
+  "error": "Per-app enrollment or fetch failed",
+  "cleanup_completed": true,
+  "completed_at": "2026-12-06T20:29:52.799949+00:00"
+}

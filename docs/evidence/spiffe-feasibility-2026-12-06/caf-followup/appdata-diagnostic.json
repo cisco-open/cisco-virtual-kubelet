@@ -1,0 +1,15 @@
+{
+  "scope": "Owned disposable app only; no upload in diagnostic",
+  "appdata_root_get": {
+    "status": 200,
+    "body": []
+  },
+  "missing_file_get": {
+    "status": 500,
+    "errorcode": -1033,
+    "message": "Error getting app data details",
+    "description": "No data file found at the owned /delivery.challenge path"
+  },
+  "interpretation": "Use recognized complete directory listing for absence; never treat arbitrary HTTP 500 as file absence",
+  "collector": "Pinned TLS, fresh CAF token after activation; same substrate harness plus read-only diagnostic wrapper"
+}

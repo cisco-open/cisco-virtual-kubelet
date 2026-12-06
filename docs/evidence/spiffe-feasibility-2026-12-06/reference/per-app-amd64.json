@@ -1,0 +1,420 @@
+{
+  "run_id": "cvk-per-app-208db28f9f",
+  "started_at": "2026-12-06T20:21:52.165850+00:00",
+  "scope": "Off-device Linux/amd64 per-app SPIRE agents under Docker limits; not IOS XE, DHCP, CAF delivery or TAM qualification",
+  "images": {
+    "agent": "ghcr.io/spiffe/spire-agent@sha256:c50310c6a48796185a22e80b4575e0c50904ca401a855abe6d62f2e1b03ec8ac",
+    "server": "ghcr.io/spiffe/spire-server@sha256:8deb76f389ce5dcdcc3dd2feba014c382459764a6727699acd2445d89d527f98"
+  },
+  "spire_version": "1.16.0",
+  "limits_per_app": {
+    "memory_bytes": 134217728,
+    "swap_disabled": true,
+    "cpus": 1,
+    "pids": 64,
+    "gomemlimit": "64MiB",
+    "gomaxprocs": "1"
+  },
+  "tests": {
+    "agent_version_verified": true,
+    "a_only_own_identity": true,
+    "b_only_own_identity": true,
+    "different_keys_same_uid_separate_parents": true,
+    "both_agents_three_rotations": true,
+    "both_agents_three_key_rotations": true,
+    "a_withdrawn_b_unaffected": true,
+    "no_observed_oom_or_agent_exit": true
+  },
+  "samples": [
+    {
+      "observed_at": "2026-12-06T20:22:09.722114+00:00",
+      "apps": {
+        "a": {
+          "running": true,
+          "oom_killed": false,
+          "sampled_process_rss_kib": 114404
+        }
+      }
+    },
+    {
+      "observed_at": "2026-12-06T20:22:16.614349+00:00",
+      "apps": {
+        "a": {
+          "running": true,
+          "oom_killed": false,
+          "sampled_process_rss_kib": 114436
+        },
+        "b": {
+          "running": true,
+          "oom_killed": false,
+          "sampled_process_rss_kib": 115772
+        }
+      }
+    },
+    {
+      "observed_at": "2026-12-06T20:22:16.919375+00:00",
+      "apps": {
+        "a": {
+          "running": true,
+          "oom_killed": false,
+          "sampled_process_rss_kib": 114532
+        },
+        "b": {
+          "running": true,
+          "oom_killed": false,
+          "sampled_process_rss_kib": 115772
+        }
+      }
+    },
+    {
+      "observed_at": "2026-12-06T20:22:22.234963+00:00",
+      "apps": {
+        "a": {
+          "running": true,
+          "oom_killed": false,
+          "sampled_process_rss_kib": 114624
+        },
+        "b": {
+          "running": true,
+          "oom_killed": false,
+          "sampled_process_rss_kib": 115776
+        }
+      }
+    },
+    {
+      "observed_at": "2026-12-06T20:22:27.646934+00:00",
+      "apps": {
+        "a": {
+          "running": true,
+          "oom_killed": false,
+          "sampled_process_rss_kib": 114740
+        },
+        "b": {
+          "running": true,
+          "oom_killed": false,
+          "sampled_process_rss_kib": 115780
+        }
+      }
+    },
+    {
+      "observed_at": "2026-12-06T20:22:32.975668+00:00",
+      "apps": {
+        "a": {
+          "running": true,
+          "oom_killed": false,
+          "sampled_process_rss_kib": 117056
+        },
+        "b": {
+          "running": true,
+          "oom_killed": false,
+          "sampled_process_rss_kib": 115788
+        }
+      }
+    },
+    {
+      "observed_at": "2026-12-06T20:22:38.336013+00:00",
+      "apps": {
+        "a": {
+          "running": true,
+          "oom_killed": false,
+          "sampled_process_rss_kib": 117124
+        },
+        "b": {
+          "running": true,
+          "oom_killed": false,
+          "sampled_process_rss_kib": 115900
+        }
+      }
+    },
+    {
+      "observed_at": "2026-12-06T20:22:43.682635+00:00",
+      "apps": {
+        "a": {
+          "running": true,
+          "oom_killed": false,
+          "sampled_process_rss_kib": 117132
+        },
+        "b": {
+          "running": true,
+          "oom_killed": false,
+          "sampled_process_rss_kib": 116456
+        }
+      }
+    },
+    {
+      "observed_at": "2026-12-06T20:22:49.025309+00:00",
+      "apps": {
+        "a": {
+          "running": true,
+          "oom_killed": false,
+          "sampled_process_rss_kib": 117132
+        },
+        "b": {
+          "running": true,
+          "oom_killed": false,
+          "sampled_process_rss_kib": 116608
+        }
+      }
+    },
+    {
+      "observed_at": "2026-12-06T20:22:54.357806+00:00",
+      "apps": {
+        "a": {
+          "running": true,
+          "oom_killed": false,
+          "sampled_process_rss_kib": 117212
+        },
+        "b": {
+          "running": true,
+          "oom_killed": false,
+          "sampled_process_rss_kib": 116712
+        }
+      }
+    },
+    {
+      "observed_at": "2026-12-06T20:22:59.686366+00:00",
+      "apps": {
+        "a": {
+          "running": true,
+          "oom_killed": false,
+          "sampled_process_rss_kib": 117212
+        },
+        "b": {
+          "running": true,
+          "oom_killed": false,
+          "sampled_process_rss_kib": 116832
+        }
+      }
+    },
+    {
+      "observed_at": "2026-12-06T20:23:05.010728+00:00",
+      "apps": {
+        "a": {
+          "running": true,
+          "oom_killed": false,
+          "sampled_process_rss_kib": 117544
+        },
+        "b": {
+          "running": true,
+          "oom_killed": false,
+          "sampled_process_rss_kib": 117316
+        }
+      }
+    },
+    {
+      "observed_at": "2026-12-06T20:23:10.326059+00:00",
+      "apps": {
+        "a": {
+          "running": true,
+          "oom_killed": false,
+          "sampled_process_rss_kib": 117612
+        },
+        "b": {
+          "running": true,
+          "oom_killed": false,
+          "sampled_process_rss_kib": 117408
+        }
+      }
+    },
+    {
+      "observed_at": "2026-12-06T20:23:15.654754+00:00",
+      "apps": {
+        "a": {
+          "running": true,
+          "oom_killed": false,
+          "sampled_process_rss_kib": 117620
+        },
+        "b": {
+          "running": true,
+          "oom_killed": false,
+          "sampled_process_rss_kib": 117572
+        }
+      }
+    },
+    {
+      "observed_at": "2026-12-06T20:23:20.996305+00:00",
+      "apps": {
+        "a": {
+          "running": true,
+          "oom_killed": false,
+          "sampled_process_rss_kib": 117620
+        },
+        "b": {
+          "running": true,
+          "oom_killed": false,
+          "sampled_process_rss_kib": 117616
+        }
+      }
+    },
+    {
+      "observed_at": "2026-12-06T20:23:26.347556+00:00",
+      "apps": {
+        "a": {
+          "running": true,
+          "oom_killed": false,
+          "sampled_process_rss_kib": 117636
+        },
+        "b": {
+          "running": true,
+          "oom_killed": false,
+          "sampled_process_rss_kib": 117640
+        }
+      }
+    },
+    {
+      "observed_at": "2026-12-06T20:23:31.674515+00:00",
+      "apps": {
+        "a": {
+          "running": true,
+          "oom_killed": false,
+          "sampled_process_rss_kib": 117668
+        },
+        "b": {
+          "running": true,
+          "oom_killed": false,
+          "sampled_process_rss_kib": 117680
+        }
+      }
+    },
+    {
+      "observed_at": "2026-12-06T20:23:37.003195+00:00",
+      "apps": {
+        "a": {
+          "running": true,
+          "oom_killed": false,
+          "sampled_process_rss_kib": 117668
+        },
+        "b": {
+          "running": true,
+          "oom_killed": false,
+          "sampled_process_rss_kib": 117732
+        }
+      }
+    },
+    {
+      "observed_at": "2026-12-06T20:23:44.639897+00:00",
+      "apps": {
+        "a": {
+          "running": true,
+          "oom_killed": false,
+          "sampled_process_rss_kib": 117736
+        },
+        "b": {
+          "running": true,
+          "oom_killed": false,
+          "sampled_process_rss_kib": 117792
+        }
+      }
+    }
+  ],
+  "result": "pass",
+  "engine": {
+    "Os": "linux",
+    "Arch": "arm64",
+    "Version": "29.8.2"
+  },
+  "execution_note": "Linux/amd64 app containers on Docker ARM64 emulation; resource results do not size the physical device",
+  "agent_binary": {
+    "size_bytes": 78437656,
+    "sha256": "b5a35df17f4491c55e5f37d2e34e35bfa81f4199311c9932cd6b174145ced9ce"
+  },
+  "probe_binary": {
+    "size_bytes": 16016032,
+    "sha256": "8549f2869a7489bd3ca856c2d27882d194c02a22f70aa7da9eb385aae39bf085"
+  },
+  "app_image_config_digest": "sha256:5fd4f4c1a777b23435fab28da4d58ccf09ea9b700b698aa5467d35d7a14cf461",
+  "initial": {
+    "a": {
+      "identities": [
+        {
+          "spiffe_id": "spiffe://cvk-per-app.test/workload/a",
+          "certificate_sha256": "fd4b57bf9e9d182d956cfc90951071eb7cad72415900f24a73a85e0bb6d6313e",
+          "public_key_sha256": "9380a698dc98f224e93ba0a2cec852e6daf5faf3215f34954c8bcfd8e33d8112",
+          "not_after": "2026-12-06T20:23:08Z",
+          "key_matches_certificate": true
+        }
+      ],
+      "status": "ok"
+    },
+    "b": {
+      "identities": [
+        {
+          "spiffe_id": "spiffe://cvk-per-app.test/workload/b",
+          "certificate_sha256": "d07375480cbf589e5b80b9b000843bfca8705727e51312abf88466aa7caa0375",
+          "public_key_sha256": "5180b299e3367716d13fa23741c21c51e7ce29f1667664cec7532926356177b6",
+          "not_after": "2026-12-06T20:23:15Z",
+          "key_matches_certificate": true
+        }
+      ],
+      "status": "ok"
+    }
+  },
+  "registration_ids": {
+    "a": "a7be3387-b5f2-4912-b42e-88842d1206a3",
+    "b": "0bbe612c-9d74-4864-b76e-f783d4ddce01"
+  },
+  "rotations": {
+    "a": [
+      {
+        "spiffe_id": "spiffe://cvk-per-app.test/workload/a",
+        "certificate_sha256": "fd4b57bf9e9d182d956cfc90951071eb7cad72415900f24a73a85e0bb6d6313e",
+        "public_key_sha256": "9380a698dc98f224e93ba0a2cec852e6daf5faf3215f34954c8bcfd8e33d8112",
+        "not_after": "2026-12-06T20:23:08Z",
+        "key_matches_certificate": true
+      },
+      {
+        "spiffe_id": "spiffe://cvk-per-app.test/workload/a",
+        "certificate_sha256": "6d00580f62aec0958a6eb320042871398badff5d7728a1c2d39e4e02fa0db59b",
+        "public_key_sha256": "63220933c391cd75a7066bb31ada409e637a3cacc2aab84d719462529b6b5aed",
+        "not_after": "2026-12-06T20:23:34Z",
+        "key_matches_certificate": true
+      },
+      {
+        "spiffe_id": "spiffe://cvk-per-app.test/workload/a",
+        "certificate_sha256": "d9a682928539564f15fe09e90e899de4da948916c3ad96f69fef3d29a16df476",
+        "public_key_sha256": "88cb49f37783b9dd736d320cccb0857f61b70aa977714d1f03682a6865e9aa7f",
+        "not_after": "2026-12-06T20:24:00Z",
+        "key_matches_certificate": true
+      },
+      {
+        "spiffe_id": "spiffe://cvk-per-app.test/workload/a",
+        "certificate_sha256": "0a9501fa79aa643783b79a66b7a0ba9f0ba93e5fabd6190e5cf17299e5db94ea",
+        "public_key_sha256": "55e456a6353c4b5367b09e7ef34e18cf73cb4af1a8e0a1ad5ad39d083591c8ca",
+        "not_after": "2026-12-06T20:24:24Z",
+        "key_matches_certificate": true
+      }
+    ],
+    "b": [
+      {
+        "spiffe_id": "spiffe://cvk-per-app.test/workload/b",
+        "certificate_sha256": "d07375480cbf589e5b80b9b000843bfca8705727e51312abf88466aa7caa0375",
+        "public_key_sha256": "5180b299e3367716d13fa23741c21c51e7ce29f1667664cec7532926356177b6",
+        "not_after": "2026-12-06T20:23:15Z",
+        "key_matches_certificate": true
+      },
+      {
+        "spiffe_id": "spiffe://cvk-per-app.test/workload/b",
+        "certificate_sha256": "2adf774378ab99634326a07b0a5e63f798350bded993f63610632c73bd785c46",
+        "public_key_sha256": "1ecf74feab17d3af398a01f4b0086456aeb48d45e6f73ac127f07474bfcb7753",
+        "not_after": "2026-12-06T20:23:40Z",
+        "key_matches_certificate": true
+      },
+      {
+        "spiffe_id": "spiffe://cvk-per-app.test/workload/b",
+        "certificate_sha256": "6606e2ece96be75a445abe7cb8cca990784a7e0ed219bfd1415c104f23a47dfb",
+        "public_key_sha256": "bd6c6c81d6d6ee3e1e6498beab54661e6453c1077f98472588ad0847b2edb888",
+        "not_after": "2026-12-06T20:24:09Z",
+        "key_matches_certificate": true
+      },
+      {
+        "spiffe_id": "spiffe://cvk-per-app.test/workload/b",
+        "certificate_sha256": "4f86b760d99a09e847c40f4ce0309af4b5cbedcc2a316da5d089e119007a28cc",
+        "public_key_sha256": "8c013096659c3fcc1c36e7e58aa3552b6b6f2ee12cfbeac3afecb1afd213815b",
+        "not_after": "2026-12-06T20:24:34Z",
+        "key_matches_certificate": true
+      }
+    ]
+  },
+  "cleanup_completed": true,
+  "completed_at": "2026-12-06T20:23:45.400351+00:00"
+}

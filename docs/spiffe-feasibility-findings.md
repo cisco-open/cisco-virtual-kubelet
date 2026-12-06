@@ -4,91 +4,169 @@ Assessment date: 6 December 2026. Scope: IOS XE pilot, NX-OS comparison and a
 disposable SPIRE reference experiment. Branch:
 `pr/johalley/spiffe-device-workload-plan`.
 
-**Do not proceed with product implementation yet.** The Linux reference passes
-its defined identity checks. On the actual IOS XE pilot, the hardened test
-application could be installed but its activation was rejected. Per-container
-SPIFFE identity isolation on Cisco hardware remains **unvalidated**. No NX-OS
-target was supplied or discovered.
+**Product implementation remains gated.** Trusted CAF access now qualifies a
+named IOS XE capability profile. Two physical applications pass the private
+file/socket controls and all ten native SVID issuance/rotation/withdrawal checks.
+Signed device identity/PCR evidence is also verified. This establishes feasibility
+of the tested per-app-agent route, not a complete production security design. No NX-OS target was supplied or discovered.
 
 | Validation surface | Result | Meaning |
 | --- | --- | --- |
-| IOS XE verified SSH inventory | Passed | Model, software, services, applications and spare resources were observed. |
-| IOS XE archive transfer and installation | Passed | Independently checked SHA-512 before installing the owned fixture. |
-| IOS XE hardened fixture activation | Blocked | `security-opt` and subsequently `cap-drop=ALL` were rejected. No fixture reached RUNNING. |
-| IOS XE private delivery and SPIFFE isolation | Not validated | Marker/socket controls and SVID issuance could not run. |
-| Disposable Linux SPIRE reference | 14 assertions passed | Separate identities/keys, copied-label denial, rotation and registration removal exercised with real SPIRE. |
-| Runtime administrator impersonation | Demonstrated | A trusted Docker creator can copy UID and labels and match the same identity registration. |
+| Trusted IOS XE SSH and CAF HTTPS | Passed | Pre-existing SSH host pin; exact HTTPS leaf pin with certificate-chain/time validation. |
+| Named capability profile | Passed on pilot | `--cap-drop=net_admin` activates; required capability bits are absent before voluntary process restrictions. |
+| Two-app private delivery | 18 assertions passed | Distinct marker/socket controls, app-scoped HTTPS delivery, separate mount/PID namespaces and preserved baseline apps. |
+| Private file metadata | Passed | Correct recipient at `/data/delivery.challenge`, UID/GID 0, mode 0600; sibling challenge absent at both tested paths. |
+| Native SVID isolation | 10 assertions passed | Own-only A/B identities, distinct keys, three rotations each, A withdrawal and B valid new fetch; complete teardown. |
+| SUDI/PCR cryptographic evidence | Passed | Expected device, issuer chain, supplied CRLs, distinct nonces, signatures and PCR reconstruction verified. |
+| KGV software approval | Not granted | Nine exact diagnostic matches; publishing-key revocation status remains unqualified. |
+| Linux SPIRE references | Passed within stated scope | Original Docker-attestor and separate per-app-agent experiments; see limits below. |
 | NX-OS comparison | Source assessment only | No Nexus endpoint or trusted connection profile was available. |
 
-## IOS XE pilot and concrete blockers
+## IOS XE capability and private-delivery qualification
 
-The operator-selected target is a **C9300-24UX on IOS XE 17.18.01**. Its
-pre-existing SSH host key was verified. IOx reports Docker **19.03.13-ce**,
-libvirt **5.5.0**, four installed applications with three running,
-**384 MB available memory** and **21 percent available CPU**. App-signature
-verification was already disabled and remained unchanged.
+The operator-selected pilot is a **C9300-24UX on IOS XE 17.18.01**, with Docker
+**19.03.13-ce** and libvirt **5.5.0**. Its baseline has four applications (three
+RUNNING, one DEPLOYED), **384 MB available memory** and **21 percent available
+CPU**. Existing app-signature verification was disabled and remained unchanged.
 
-The planned substrate test used two newly owned applications, each bounded to
-128 MB, 100 CPU units, one vCPU and 10 MB persistent disk. They had no TCP
-listener, issuer credentials or runtime socket. Both would use identical
-application-data paths with different non-secret challenges, checking for
-accidental sharing through marker files, Unix sockets and app-scoped data copy.
-Only the existing AppGigabitEthernet trunk was selected for app-local network
-attachment; no shared interface, VLAN, address or routing configuration changed.
-
-The first application installed successfully, but IOS XE rejected activation:
+The initial `security-opt` and `cap-drop=ALL` activation failures are preserved
+in the [earlier evidence](evidence/spiffe-feasibility-2026-12-06/iosxe/README.md).
+The CAF follow-up resolves that admission blocker with an explicit named policy:
 
 ```text
-Given option 'security-opt' is not supported!
+--cap-drop=net_admin -v $(APP_DATA):/data
 ```
 
-A revised fixture set and verified Linux `no_new_privs` across every Go runtime
-thread before accessing files or sockets. Its Linux tests passed, including
-existing and subsequently scheduled threads. That restriction applies to the
-probe process; it does not supply a container-wide security policy for arbitrary
-applications. The revised fixture retained Docker's capability-drop request.
-IOS XE then rejected activation with:
+CAF advertises `net_admin` as configurable. Its general options validator also
+accepts `ALL`, which actual activation rejects; syntax validation is therefore
+insufficient. The named profile was activated and measured on both applications.
+Effective, permitted and bounding masks were `00000000a00025fb`, excluding
+`net_admin`, `sys_admin` and `sys_ptrace` while retaining other capabilities.
+This is not a zero-capability or non-root profile. Fresh execs report
+`NoNewPrivs=0` and `Seccomp=0` before the probe verifies its own all-thread
+`no_new_privs` guard. The guard does not harden arbitrary hosted applications.
 
-```text
-System cap:'all', asked is not User configurable in app:...
-```
+CAF HTTPS identity uses the exact leaf exported over pinned SSH. Because the
+existing certificate has no SAN, this lab profile substitutes the independent
+leaf pin for DNS/IP name matching while retaining chain/time validation.
+No device trustpoint or global configuration was changed.
 
-This confirms rejection of **blanket capability dropping** on this target.
-It does not prove that every individual capability option is unsupported. No
-fallback to default application privileges was attempted. The next hardware
-experiment needs a supported, explicit capability profile before activation.
+The successful v5 run used two owned applications with 128 MB, 100 CPU units,
+one vCPU and 10 MB persistent disk each. Only nonsecret archives used the
+HTTP origin; SHA512 was verified over SSH before installation. Private marker
+bytes used pinned, authenticated CAF HTTPS upload and exact readback. The app
+configuration selects VLAN 129/guest-interface 0 with no static address, as
+requested by the operator. Both inspected network namespaces have active
+non-loopback IPv4 unicast interfaces; that presence alone does not establish
+which interface acquired a DHCP lease, renewal behavior or issuer reachability.
 
-Cisco documents individual capability dropping with `--cap-drop setfcap`.
-That example does not qualify this switch/release, and a CPU/memory `custom`
-resource profile is not a security profile. The observed `all` rejection also
-says nothing about which capabilities an application actually receives.
-[Cisco IOx application management](https://developer.cisco.com/docs/iox/app-management/),
-[IOS XE runtime configuration](https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/prog/configuration/1718/b-1718-programmability-cg/m_1717_prog_application_hosting.html).
+Both apps saw only their own marker and Unix socket at identical paths. CAF
+uploads appeared at `/data/delivery.challenge`, with UID/GID 0 and mode 0600;
+the other candidate path was absent. Both applications had distinct mount and
+PID namespaces. Every selected-path assertion passed. These checks do not prove
+that all host paths, malicious workload behaviors or runtime-administrator
+access are isolated.
 
-The initial failed attempt required explicit ownership-specific recovery after
-the harness conservatively treated the missing state transition as uncertain.
-Subsequent attempts recognized the terminal rejection and cleaned up
-automatically. **All owned applications, configuration and staging files were
-removed.** All four baseline applications retained their states; CAF remained
-stable, and 384 MB/21 percent reservation headroom was restored.
+The native inspection adapter needed two corrections: CAF's missing-file GET
+returns 500 while its parent directory lists correctly, and IOS's session
+argument handling differs from local Docker. The final probe uses a recognized
+parent listing before upload and an argument-free entry point with public
+fixture settings. Earlier failed observations remain recorded; they are
+instrumentation failures, not demonstrated cross-container compromise.
 
-See the [IOS XE evidence](evidence/spiffe-feasibility-2026-12-06/iosxe/README.md),
-[final admission result](evidence/spiffe-feasibility-2026-12-06/iosxe/substrate.json)
-and [initial recovery](evidence/spiffe-feasibility-2026-12-06/iosxe/substrate-attempt1-recovery.json).
+**All owned applications, app-local configuration and staged archives were
+removed.** All four baseline states, 384 MB/21 percent headroom, stable CAF and
+the existing signature policy were restored. See the
+[trusted CAF evidence](evidence/spiffe-feasibility-2026-12-06/caf-followup/README.md)
+and [native v5 result](evidence/spiffe-feasibility-2026-12-06/caf-followup/substrate-v5.json).
 
-Docker 19.03 is not an established version blocker: SPIRE 1.16.0's pinned
-client supports API 1.40 as its minimum. The actual device Docker API was not
-accessed or negotiated. Local process/cgroup visibility, access to the matching
-runtime inspection API, private socket delivery, SPIRE executable compatibility
-and resource fit still require device tests. The observed spare capacity is
-not a measured agent budget.
+The current CVK driver still lacks a qualified local-agent lifecycle, renewable
+credential delivery and independently verified running-image identity. The
+fixtures use direct device operations; CVK reconciliation, Pod recreation and
+device reboot behavior are not qualified by these tests.
 
-The current CVK driver supplies application correlation labels and static run
-options. It does not provide a qualified Workload API mount, local SPIRE agent
-lifecycle, renewable credential delivery or independently verified running-image
-identity. A Kubernetes worker process cannot attest a remote device process.
-The disposable applications used direct device CLI operations; CVK reconciliation
-and Pod-recreation behavior were not qualified by these attempts.
+## Native IOS XE SVID result
+
+The native experiment completed successfully on 6 December, 21:49–21:56 CET.
+Each owned IOx application ran an official pinned Linux/amd64 SPIRE 1.16 agent
+and a guarded SDK client, with its own registration parent and private Workload
+API. Both used UID 0; the experiment did not require a Docker API socket or
+host PID mount. All ten assertions passed:
+
+- A fetched only A's identity and B only B's; their initial and rotated keys
+  never overlapped, and each supplied key matched its certificate.
+- Both produced four distinct certificates and four distinct public keys,
+  establishing three successive rotations with 60-second SVID TTLs.
+- Native agent checks before and after the rotation window verified UID 0,
+  actual `/spire-agent` execution, inherited NNP and absence of `net_admin`,
+  `sys_admin` and `sys_ptrace` in effective/permitted/bounding sets.
+- Deleting A's registration caused a new A fetch to return **PermissionDenied**.
+  B still fetched its own valid SVID. This does not revoke already-issued
+  certificates or established TLS sessions.
+
+Fresh, 120-second, one-use join tokens were generated only after both apps
+activated. They were delivered through pinned CAF HTTPS to `/data/join.token`,
+checked by HTTPS readback and the root-owned/0600 launcher guard. No token was
+placed in the public archives, HTTP origin, IOS flash, command arguments or
+retained evidence. The bootstrap file remained private app data until teardown;
+secure erasure is not claimed. The issuer used an ephemeral local trust domain
+and public trust bundle, not TAM-based enrollment.
+
+All owned applications, their configuration and staged archives were removed,
+then the labelled local issuer/network and temporary directory were removed.
+Baseline states and 384 MB/21 percent resource headroom were restored. The
+128 MB per-app reservation supported this bounded experiment; native peak
+memory/CPU and a co-located real workload were not benchmarked.
+
+See the [native run and reproduction](evidence/spiffe-feasibility-2026-12-06/caf-followup/svid-native.md),
+[assertions](evidence/spiffe-feasibility-2026-12-06/caf-followup/svid-native.json)
+and [lifecycle evidence](evidence/spiffe-feasibility-2026-12-06/caf-followup/svid-native-lifecycle.json).
+The test still trusts CAF/runtime administrators and the registration owner.
+It does not qualify arbitrary-image enforcement, copied/stale enrollment,
+CVK-created Pod binding, device reboot or application peer authorization.
+
+## Trust Anchor Module and PCR evidence
+
+The operator's proposed device-attestation path is available on this pilot.
+Over the pinned SSH channel, the C9300 returned signed SUDI certificates and
+Boot Integrity Visibility measurements for two fresh, distinct verifier
+challenges. The offline verifier established:
+
+- Exact independent Cisco root/ACT2 issuer pins, the expected inventory device
+  identity, valid certificate chains and signatures on the supplied CRLs.
+- RSA-2048/SHA256 evidence signatures bound to the separately supplied nonces.
+- Reproduction of signed PCR0 from Boot0/bootloader measurements and signed
+  PCR8 from seven reported OS-package measurements in order.
+
+The twelve synthetic verifier tests include wrong/replayed challenges, changed
+PCRs or measurements, invalid key usage, appended trust anchors, substituted
+intermediates and a leaf that skips the expected intermediate. Seven mutations
+of the actual captures were also rejected. Raw certificates, device serials
+and captures remain outside the repository. See the
+[attestation evidence](evidence/spiffe-feasibility-2026-12-06/attestation-followup/README.md).
+
+The current Cisco KGV bundle's publishing chain and RSA/SHA512 signature verify.
+All nine captured measurements have exact diagnostic `biv_hash` matches;
+the seven OS values are nested under `cat9k_iosxe.17.18.01.SPA.bin`. This is not
+yet software-policy approval: the publisher's issuer CRL expired in December
+2018, and both forms of its OCSP endpoint returned HTTP 503. The expired list
+and unavailable responder do not prove revocation; they leave current status
+unqualified. Complete expected-measurement policy also needs assessment.
+[Detailed KGV result](evidence/spiffe-feasibility-2026-12-06/attestation-followup/kgv.json),
+[Cisco reference-data publication](https://www.cisco.com/c/en/us/about/trust-center/downloads.html).
+
+Boot evidence authenticates measured device state. It does not measure IOx
+containers, bind an agent CSR/key to a physical device, prove private SVID
+delivery, or exclude compromise after boot. This IOS XE format is not a generic
+TPM quote. SPIRE 1.16's built-in `tpm_devid` requires local TPM2 access and an
+LDevID; it explicitly excludes manufacturer IDevIDs. No compatible IOx TPM
+interface was established. A Cisco-specific verifier/provisioning design must
+address challenge expiry/replay, operator ownership, KGV policy and protected
+agent/instance/key binding before issuance. The
+[updated plan](spiffe-workload-identity-plan.md#ios-xe-trust-anchor-module-enrollment-candidate)
+separates those gates and their observability states.
+[Cisco BIV contract](https://www.cisco.com/c/en/us/td/docs/switches/lan/catalyst9300/software/release/17-18/configuration_guide/sys_mgmt/b_1718_sys_mgmt_9300_cg/boot_integrity_visibility.html),
+[SPIRE TPM DevID contract](https://github.com/spiffe/spire/blob/v1.16.0/doc/plugin_agent_nodeattestor_tpm_devid.md).
 
 ## What the Linux reference proves
 
@@ -129,6 +207,41 @@ This reference does not test device networking, application mTLS authorization,
 plaintext bypass, issuer trust rollover, long-lived stream withdrawal or a
 Cisco device reboot.
 
+## Per-application SPIRE reference and resource boundary
+
+A second reference co-locates one SPIRE 1.16 agent and the SDK client inside
+each of two Linux/amd64 containers, with separate parent registrations and
+private bootstrap files. Both workloads use UID 0; parent scope, rather than a
+globally unique UID, separates their registrations. It requires no Docker API
+or host PID mount. The final guarded run passes all thirteen checks: own-only
+identities, distinct keys, three certificate/key rotations each, key/certificate
+matching, A withdrawal with B unaffected, inherited agent NNP and independently
+applied client NNP, and no observed OOM/agent exit.
+
+Each reference container is limited to 128 MiB with no swap, one CPU and 64
+PIDs. The highest sampled process RSS was 116,276/116,992 KiB for A/B. These are
+emulated Linux observations, not peak values or an IOS XE application sizing
+result. They leave limited room for an additional real workload. Reference
+CPU limits are not equivalent to IOS XE's 100-unit resource reservation.
+[Guarded reference evidence](evidence/spiffe-feasibility-2026-12-06/reference/per-app-guarded-amd64.json).
+
+The retained failed attempts exposed test-fixture problems: Docker copy
+preserved host UID 501, which the strict root-owned/0600 bootstrap guard
+correctly rejected; and an observer initially required the native executable
+path even under amd64 emulation. Explicit root-owned fixture provisioning and
+separate native/emulator observations resolved them without weakening the
+launcher. Native IOS XE qualification still requires the actual agent path.
+Argument-free fetch/status aliases subsequently passed a small real-SPIRE
+smoke; the already-passed rotation run was not repeated for that adapter-only
+change. All owned local containers and temporary runtime resources were
+removed. [Alias smoke](evidence/spiffe-feasibility-2026-12-06/reference/argument-free-alias-smoke-amd64.json).
+
+This reference uses single-use lab join tokens, not TAM-based enrollment.
+A production design must protect the token/agent/Pod/runtime-instance binding,
+account for one agent per app, and test authorization, stale instance reuse,
+trust rollover and device lifecycle behavior. It is not a general shared-agent
+or remote-process-attestation solution.
+
 ## Image identity and selector caveat
 
 SPIRE's pinned Docker attestor obtains its image-config digest by inspecting
@@ -159,56 +272,42 @@ so a manually added socket mount is not a supported persistent integration.
 Documentation of bind mounts or root Bash access is not a per-container
 identity-isolation result.
 
-## Next gate
+## Remaining gates
 
-The next non-activating discovery uses an **existing, trusted CAF management
-profile** for this pilot. Its endpoint and HTTPS trust are not established by
-the IOS SSH credentials alone:
+Trusted CAF policy discovery, named-capability activation and selected private
+file/socket controls are complete for this pilot. They do not qualify another
+model, software release or arbitrary application security policy.
 
-```text
-ioxclient --profile <existing-pilot-profile> platform capability
-ioxclient --profile <existing-pilot-profile> platform docker-opts --options "--cap-drop setfcap"
-ioxclient --profile <existing-pilot-profile> platform docker-opts --options "--cap-drop ALL"
-```
+1. Assess the demonstrated per-app-agent model and its resource cost before
+   implementation. Initial issuer connectivity passed; VLAN-specific DHCP lease
+   correlation, renewal, failures and native peak resource use remain untested.
+2. Define protected device/agent/Pod/container instance and artifact binding,
+   then test copied enrollment material, expiry, replacement and reboot. The
+   lab's direct app operations do not qualify CVK reconciliation.
+3. Resolve authenticated KGV refresh/revocation policy and assess complete
+   expected measurements before using boot evidence to authorize enrollment.
+   Bind the agent key to that evidence without relying on a relayed nonce alone.
+4. Exercise peer mTLS authorization, unauthorized peers, plaintext bypass,
+   long-lived-session withdrawal and issuer trust rollover. Removing a
+   registration does not revoke already-issued certificates or open sessions.
+5. Obtain a Nexus target and trusted profile for a hardware comparison.
 
-These documented queries establish advertised capabilities and option validation,
-not effective enforcement. Measure the supported policy's effective, permitted
-and bounding sets before any voluntary application restriction, including new
-exec processes. Further cooperative capability clearing in our probe would not
-qualify arbitrary hosted workloads.
-[Cisco platform queries](https://developer.cisco.com/docs/iox/platform-management/),
-[profile configuration](https://developer.cisco.com/docs/iox/profiles/).
-
-Continue feasibility in this order:
-
-1. Qualify a vendor-supported IOS XE capability profile and agent/delivery
-   location. Distinguish device-enforced policy from application self-restriction.
-   Unsupported workload requirements must be rejected explicitly.
-2. With that profile, complete the two-application private-delivery experiment:
-   identical paths with independent positive controls, app-scoped file delivery,
-   effective mounts/permissions and ownership-specific cleanup. Do not treat
-   an APP_DATA name or a missing file alone as proof of isolation.
-3. Establish the exact local PID/cgroup/runtime/socket boundary, or separately
-   assess a broker with protected per-instance enrollment and delivery. A
-   forwarded Workload API from another kernel is not process attestation.
-4. Exercise actual A/B SVID issuance, sibling denial, copied metadata, immutable
-   image selection, Pod/app-ID recreation, renewal, expiry, authorization and
-   direct-network bypass on the switch. Qualify resource use and restart behavior.
-5. Obtain a Nexus target and trusted access profile before the comparison can
-   become hardware validation.
-
-Stage 0 remains incomplete. The [implementation plan](spiffe-workload-identity-plan.md)
-is gated on hardware identity/isolation evidence. No issuer or SPIRE agent was
-deployed to the Cisco device, and no product implementation has begun.
+Stage 0 remains incomplete pending these results and assessment of the chosen
+trust/deployment model. The [implementation plan](spiffe-workload-identity-plan.md)
+remains gated. Only disposable test harnesses and evidence have changed; no CVK
+runtime, CRD, worker authentication or default feature behavior was changed.
 
 ## Validation retained on the branch
 
-The IOS XE transport tests, helper race tests and vet/build checks passed.
-The real Linux all-thread privilege-guard test passed. The separate SPIRE client
-module's vulnerability scan reported no vulnerabilities; this is not a scan of
-all CVK dependencies. Four reference-harness timeout/redaction/cleanup tests and
-the inventory parser checks passed. Package, source and harness hashes match the
-retained evidence. The strict documentation build passed.
+All 71 local Python tests pass, covering TLS pinning/authentication, directory
+and upload safety, verifier attacks, package constraints and lifecycle failure
+simulations. Final device-probe race tests pass; the launcher and SDK client
+race/vet checks and real Linux smokes also pass. The strict documentation build passes.
+Native private-delivery and
+SVID runs pass 18 and 10 assertions respectively, with complete cleanup.
 
-Hardware activation failures remain recorded as failures; passing local tests
-and clean teardown do not turn them into an isolation qualification.
+The native v5 and SVID source, package and harness hashes match the frozen
+sources used for those runs. Earlier attempts retain their own historical
+hashes and failed outcomes; they are not claims about the current harness.
+No device credentials, raw SUDI certificates, private keys or bootstrap tokens
+are committed. Product implementation remains on hold for assessment.

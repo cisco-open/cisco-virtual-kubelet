@@ -1,0 +1,101 @@
+{
+  "run_id": "7e67b5ea9643",
+  "started_at": "2026-12-06T20:21:38.143298+00:00",
+  "scope": "IOS XE private data/socket substrate only; no SPIFFE issuance or complete isolation claim",
+  "harness_sha256": "5b547adcd281bf5be41011276005730cb44ab97d60d1ac1d0baceec9fece0b1d",
+  "profile_per_app": {
+    "memory_mb": 128,
+    "cpu_units": 100,
+    "vcpu": 1
+  },
+  "events": [
+    {
+      "stage": "preflight_passed",
+      "existing_application_count": 4,
+      "available_memory_mb": 384,
+      "available_cpu_percent": 21
+    },
+    {
+      "stage": "a_artifacts_verified"
+    },
+    {
+      "stage": "a_installing"
+    },
+    {
+      "stage": "a_activating"
+    },
+    {
+      "stage": "probe_stopped",
+      "stage_name": "a_authenticated_caf_delivery",
+      "category": "http_error"
+    }
+  ],
+  "observations": {},
+  "result": "blocked_or_failed",
+  "process_restriction": "linux_all_threads_no_new_privs_verified",
+  "restriction_scope": "NNP is process-only; named net_admin drop requires measured platform enforcement",
+  "capability_profile": {
+    "id": "iosxe-caf-net-admin-drop",
+    "expected_absent_caps": [
+      "net_admin",
+      "sys_admin",
+      "sys_ptrace"
+    ],
+    "default_capabilities_assumed_zero": false,
+    "qualification": "Candidate platform policy; verify capability masks captured before the probe process guard"
+  },
+  "artifacts": {
+    "cvk-spiffe-7e67b5ea9643-a.tar": {
+      "size_bytes": 3143680,
+      "sha256": "e87348d103b0f3a45d5aa0f225da3192ebdd57f5f4b9918b1d9a3781bbd45148",
+      "sha512": "1e83602e9bd6d1ab8ccafa1017f51699a9f5f31dd1c789a30433f30d8ef01f3f2eca9f2941f8138be59bc175cb78edbe88168dd07ab3e40a67f40147174ad2df"
+    },
+    "cvk-spiffe-7e67b5ea9643-b.tar": {
+      "size_bytes": 3143680,
+      "sha256": "720eee6db3f5893ae65df1602b2c98fb0a18686ce362ae2acc62e44772bcaa91",
+      "sha512": "ea1c4e7e1ce434ddc780ae70c6c764caefc250a2be8c486b4c5b0e704ea5f343b16ecf35a7b4e454517a11049669dacc2f004fae0b0bbbf39391e12211c1c244"
+    }
+  },
+  "caf_policy": {
+    "tls_leaf_sha256": "341949e269cb4241afbdc67245776e7f7421c40addc385e4d53c8fb4154b90ce",
+    "tls_identity": "Exact leaf pinned from trusted SSH; certificate chain/time verified; legacy no-SAN certificate",
+    "net_admin_app_configurable": true,
+    "candidate": "--cap-drop=net_admin -v $(APP_DATA):/data",
+    "validation": {
+      "is_valid": true,
+      "input_options": "--cap-drop=net_admin -v $(APP_DATA):/data",
+      "error_msg": "",
+      "un_supported_options": []
+    },
+    "qualification_limit": "Options validation does not establish activation acceptance or effective capability masks"
+  },
+  "baseline_applications": {
+    "47612b3175fe": "RUNNING",
+    "7d28e5da7cf5": "DEPLOYED",
+    "f3a53cfeeb41": "RUNNING",
+    "bf648a62d694": "RUNNING"
+  },
+  "initial_resources": {
+    "available_memory_mb": 384,
+    "available_cpu_percent": 21
+  },
+  "existing_application_trunk_up": true,
+  "failure_stage": "a_authenticated_caf_delivery",
+  "failure_category": "http_error",
+  "caf_failure": {
+    "code": "http_error",
+    "http_status": 500,
+    "ambiguous": false
+  },
+  "existing_application_states_preserved": true,
+  "only_baseline_applications_remain": true,
+  "final_resources": {
+    "available_memory_mb": 384,
+    "available_cpu_percent": 21
+  },
+  "final_caf_stable": true,
+  "signature_policy_unchanged": true,
+  "cleanup_errors": [],
+  "cleanup_completed": true,
+  "completed_at": "2026-12-06T20:22:26.436861+00:00"
+}
