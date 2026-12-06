@@ -1,0 +1,244 @@
+{
+  "schema_version": 1,
+  "run_id": "cvk-spiffe-72fd5d3375e9",
+  "started_at": "2026-12-06T19:34:15.523410+00:00",
+  "scope": "Disposable Docker Desktop Linux reference; no Cisco device contacted; not physical-device qualification.",
+  "spire_version": "1.16.0",
+  "spire_commit": "872c1d55b4d5ac7fc1bf05f0760f2ca740ab37aa",
+  "release_published_at": "2026-11-05T18:37:05Z",
+  "sources": [
+    "https://github.com/spiffe/spire/releases/tag/v1.16.0",
+    "https://github.com/spiffe/spire/blob/v1.16.0/doc/plugin_agent_workloadattestor_docker.md",
+    "https://github.com/spiffe/spire/blob/v1.16.0/doc/plugin_agent_workloadattestor_unix.md"
+  ],
+  "images": {
+    "agent": "ghcr.io/spiffe/spire-agent@sha256:095d14bfdcd81388d2ca443e7f7be3584a23b5cef09008b1872ac2645d9e0cbc",
+    "server": "ghcr.io/spiffe/spire-server@sha256:8deb76f389ce5dcdcc3dd2feba014c382459764a6727699acd2445d89d527f98"
+  },
+  "probe_sdk": {
+    "module": "github.com/spiffe/go-spiffe/v2",
+    "version": "v2.10.0",
+    "release": "https://github.com/spiffe/go-spiffe/releases/tag/v2.10.0",
+    "commit": "5abbbd987c15ac4371e4c5c9e0f4abcc34864aec",
+    "published_at": "2026-11-27T17:17:41Z",
+    "go": "1.26.11"
+  },
+  "image_verification": "Official GHCR platform manifests pinned by digest; binary --version checked. No cosign verification claim.",
+  "tests": {
+    "a_gets_only_a": true,
+    "b_gets_only_b_not_a": true,
+    "distinct_instance_keys": true,
+    "keys_match_certificates": true,
+    "a_no_runtime_or_credential_mounts": true,
+    "a_immutable_image_binding": true,
+    "b_no_runtime_or_credential_mounts": true,
+    "b_immutable_image_binding": true,
+    "copied_a_label_with_b_uid_denied": true,
+    "trusted_runtime_creator_can_impersonate_observed": true,
+    "three_successive_certificate_rotations": true,
+    "three_successive_key_rotations": true,
+    "deleted_registration_stops_new_fetch": true,
+    "sibling_b_unaffected_by_deletion": true
+  },
+  "limitations": [
+    "SPIRE 1.16 Docker image_config_digest inspects Config.Image rather than the running Image field. This recipe launches by immutable image ID and verifies both fields; a mutable-tag launch is not qualified.",
+    "A Docker creator who assigns both UID and labels can match the same entry and receive its key. Runtime creation authority is trusted; selectors do not independently prove a unique container ID.",
+    "Memory samples are sums of process RSS reported by docker top, not guaranteed peak RSS or a physical-device budget. Idle probe containers do not model an application workload or transient fetch-process peaks.",
+    "Deleting a registration prevents subsequent issuance/fetch after propagation; previously issued certificates and sessions are not retroactively revoked. Issuer trust rollover, stream withdrawal, reboot and physical platform enforcement remain unqualified."
+  ],
+  "engine": {
+    "Version": "29.8.2",
+    "Os": "linux",
+    "Arch": "arm64",
+    "kernel": "7.0.14-linuxkit"
+  },
+  "probe_image_config_digest": "sha256:7c587e266a3af11141cc6de91aa90552564c4a5ee51709bef290669b89f39d08",
+  "registration_ids": {
+    "a": "43710f1a-63bd-4cb6-8b05-218011fc4a07",
+    "b": "bf5fd0f4-8394-4b0c-a20a-3a380a5eb612"
+  },
+  "selectors": {
+    "a": [
+      "unix:uid:10001",
+      "docker:label:cvk.spiffe.instance:instance-a",
+      "docker:image_config_digest:sha256:7c587e266a3af11141cc6de91aa90552564c4a5ee51709bef290669b89f39d08"
+    ],
+    "b": [
+      "unix:uid:10002",
+      "docker:label:cvk.spiffe.instance:instance-b",
+      "docker:image_config_digest:sha256:7c587e266a3af11141cc6de91aa90552564c4a5ee51709bef290669b89f39d08"
+    ]
+  },
+  "initial": {
+    "a": {
+      "identities": [
+        {
+          "spiffe_id": "spiffe://cvk-reference.test/workload/a",
+          "certificate_sha256": "8ca05ab796e22f1c4de1ddcc4efb9dffe90352a66605e280b03d57d952e00720",
+          "public_key_sha256": "c7194ecc80f8c2040fc682fe3943a0d6fe16300a12c5b772a97c805b19ca086d",
+          "not_after": "2026-12-06T19:35:25Z",
+          "key_matches_certificate": true
+        }
+      ],
+      "status": "ok"
+    },
+    "b": {
+      "identities": [
+        {
+          "spiffe_id": "spiffe://cvk-reference.test/workload/b",
+          "certificate_sha256": "9e2f380d3b3c88af89cfbe0414320919baab896ad8c3d6891e6cc4c9bb7a2ee0",
+          "public_key_sha256": "576e961e65261aa5e988a12401dcddd7b111259c17a9d45504f33867d45ffa39",
+          "not_after": "2026-12-06T19:35:25Z",
+          "key_matches_certificate": true
+        }
+      ],
+      "status": "ok"
+    }
+  },
+  "copied_label": {
+    "grpc_code": "PermissionDenied",
+    "status": "denied"
+  },
+  "trusted_creator_forgery": {
+    "identities": [
+      {
+        "spiffe_id": "spiffe://cvk-reference.test/workload/a",
+        "certificate_sha256": "8ca05ab796e22f1c4de1ddcc4efb9dffe90352a66605e280b03d57d952e00720",
+        "public_key_sha256": "c7194ecc80f8c2040fc682fe3943a0d6fe16300a12c5b772a97c805b19ca086d",
+        "not_after": "2026-12-06T19:35:25Z",
+        "key_matches_certificate": true
+      }
+    ],
+    "status": "ok"
+  },
+  "memory_samples": [
+    {
+      "elapsed_seconds": 10.849,
+      "process_rss_kib": {}
+    },
+    {
+      "elapsed_seconds": 10.986,
+      "process_rss_kib": {}
+    },
+    {
+      "elapsed_seconds": 16.137,
+      "process_rss_kib": {}
+    },
+    {
+      "elapsed_seconds": 21.3,
+      "process_rss_kib": {}
+    },
+    {
+      "elapsed_seconds": 26.525,
+      "process_rss_kib": {}
+    },
+    {
+      "elapsed_seconds": 31.702,
+      "process_rss_kib": {}
+    },
+    {
+      "elapsed_seconds": 36.862,
+      "process_rss_kib": {}
+    },
+    {
+      "elapsed_seconds": 42.022,
+      "process_rss_kib": {}
+    },
+    {
+      "elapsed_seconds": 47.208,
+      "process_rss_kib": {}
+    },
+    {
+      "elapsed_seconds": 52.365,
+      "process_rss_kib": {}
+    },
+    {
+      "elapsed_seconds": 57.523,
+      "process_rss_kib": {}
+    },
+    {
+      "elapsed_seconds": 62.686,
+      "process_rss_kib": {}
+    },
+    {
+      "elapsed_seconds": 67.841,
+      "process_rss_kib": {}
+    },
+    {
+      "elapsed_seconds": 72.993,
+      "process_rss_kib": {}
+    },
+    {
+      "elapsed_seconds": 78.143,
+      "process_rss_kib": {}
+    },
+    {
+      "elapsed_seconds": 83.312,
+      "process_rss_kib": {}
+    },
+    {
+      "elapsed_seconds": 88.489,
+      "process_rss_kib": {}
+    },
+    {
+      "elapsed_seconds": 93.661,
+      "process_rss_kib": {}
+    }
+  ],
+  "rotation_observations": [
+    {
+      "spiffe_id": "spiffe://cvk-reference.test/workload/a",
+      "certificate_sha256": "8ca05ab796e22f1c4de1ddcc4efb9dffe90352a66605e280b03d57d952e00720",
+      "public_key_sha256": "c7194ecc80f8c2040fc682fe3943a0d6fe16300a12c5b772a97c805b19ca086d",
+      "not_after": "2026-12-06T19:35:25Z",
+      "key_matches_certificate": true
+    },
+    {
+      "spiffe_id": "spiffe://cvk-reference.test/workload/a",
+      "certificate_sha256": "e86af011a3bf78fbf336e9864c7189ea90dda3f08418e854dc8495a4f91194ed",
+      "public_key_sha256": "663844d47cce455ceec561ed7692e3092a911ee0b665d1448e75a9d2731b59fb",
+      "not_after": "2026-12-06T19:35:55Z",
+      "key_matches_certificate": true
+    },
+    {
+      "spiffe_id": "spiffe://cvk-reference.test/workload/a",
+      "certificate_sha256": "3568bb0f3916750f4154b4c3ac55ef6afcfa9b2495c87f3d4f7b2b873adcd0f3",
+      "public_key_sha256": "f73f1031e76d603bfe29da3801c4ea694055f54b32f87064f484b9178ec3b223",
+      "not_after": "2026-12-06T19:36:24Z",
+      "key_matches_certificate": true
+    },
+    {
+      "spiffe_id": "spiffe://cvk-reference.test/workload/a",
+      "certificate_sha256": "a3e84a0b3abcbc6ca04a8f8814ff411908f392a08e609a4f413ff78ef9db6a7a",
+      "public_key_sha256": "a4e0c9ba930f45f0c77df4ea4cec45a70b5f9d6c8ac98521e9c1e4757ab6cf73",
+      "not_after": "2026-12-06T19:36:49Z",
+      "key_matches_certificate": true
+    }
+  ],
+  "deleted_a_fetch": {
+    "grpc_code": "PermissionDenied",
+    "status": "denied"
+  },
+  "deletion_denial_seconds": 5.438,
+  "memory_summary": {
+    "server": {
+      "last_process_rss_kib": null,
+      "observed_max_process_rss_kib": null
+    },
+    "agent": {
+      "last_process_rss_kib": null,
+      "observed_max_process_rss_kib": null
+    },
+    "a": {
+      "last_process_rss_kib": null,
+      "observed_max_process_rss_kib": null
+    },
+    "b": {
+      "last_process_rss_kib": null,
+      "observed_max_process_rss_kib": null
+    }
+  },
+  "result": "pass",
+  "cleanup_completed": true,
+  "completed_at": "2026-12-06T19:36:00.766270+00:00"
+}

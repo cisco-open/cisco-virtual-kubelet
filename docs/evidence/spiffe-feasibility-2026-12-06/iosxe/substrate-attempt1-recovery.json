@@ -1,0 +1,14 @@
+{
+  "observed_at": "2026-12-06T19:52:13.197285+00:00",
+  "owned_app": "spisub_0d56c2543cfc_a",
+  "terminal_activation_rejection": "% Error: App Activation error: Given option 'security-opt' is not supported!",
+  "scope": "Recovery of attempt1 owned fixture only; no existing app or global configuration changes",
+  "baseline_restored": true,
+  "resources": {
+    "available_memory_mb": 384,
+    "available_cpu_percent": 21
+  },
+  "caf_stable": true,
+  "owned_app_config_and_files_absent": true,
+  "cleanup_completed": true
+}

@@ -1,0 +1,81 @@
+{
+  "run_id": "0d56c2543cfc",
+  "started_at": "2026-12-06T19:46:29.640214+00:00",
+  "scope": "IOS XE private data/socket substrate only; no SPIFFE issuance or complete isolation claim",
+  "profile_per_app": {
+    "memory_mb": 128,
+    "cpu_units": 100,
+    "vcpu": 1
+  },
+  "events": [
+    {
+      "stage": "preflight_passed",
+      "existing_application_count": 4,
+      "available_memory_mb": 384,
+      "available_cpu_percent": 21
+    },
+    {
+      "stage": "a_artifacts_verified"
+    },
+    {
+      "stage": "probe_stopped",
+      "stage_name": "a_activation",
+      "category": "owned_application_state_timeout"
+    }
+  ],
+  "observations": {},
+  "result": "blocked_or_failed",
+  "artifacts": {
+    "cvk-spiffe-0d56c2543cfc-a.tar": {
+      "size_bytes": 3123200,
+      "sha256": "4509edb1cd8689ba5facb9a4c60ad58668473e9808ef473164b8fb5092eaabe8",
+      "sha512": "c7989e2f89e981fca3266d159cbebc089168ff9e5ad04748bec8f967d4b7931cc6691023ad9197b211aaa578afbd89ad11e2551df565295f6862bc26164719f1"
+    },
+    "cvk-spiffe-0d56c2543cfc-a.challenge": {
+      "size_bytes": 33,
+      "sha256": "9d28205ce80d582a227fc526564f267420ce97700d20c8ed24d39bd18371dc21",
+      "sha512": "fb4ed5b08f3b533cedfe938d1fa032a8ccd6b30624b59065b4fde798d121f158a4ea29e99bbd3bf61158eb330c34b95f4b75216a0717814270ccf183abda1e72"
+    },
+    "cvk-spiffe-0d56c2543cfc-b.tar": {
+      "size_bytes": 3123200,
+      "sha256": "f0dd5ce667d23ec5b0bfeae4e094afae7b15257d872717ba271acf96ac056c66",
+      "sha512": "bef7e55ceea3ffece956fa23d7745f61e62d1812832b8a38058c6b244f8d0004019af3a9656240b7c3227673bceabfe711cdedf69f3ddebc358ab76c45d3ede7"
+    },
+    "cvk-spiffe-0d56c2543cfc-b.challenge": {
+      "size_bytes": 33,
+      "sha256": "b19183a301bd6f615e77ced993240281b93feb39e78b3fcfe9a2ba2459d873a8",
+      "sha512": "c7895e3a64c64acf2eeab3901a062387bc2a7932bab4fe987fbc0f5ada2031d852c1352856582e46c2f148c5ccb639e14e5bf0722e1eba65ecb42718eaabb760"
+    }
+  },
+  "baseline_applications": {
+    "47612b3175fe": "RUNNING",
+    "7d28e5da7cf5": "DEPLOYED",
+    "f3a53cfeeb41": "RUNNING",
+    "bf648a62d694": "RUNNING"
+  },
+  "initial_resources": {
+    "available_memory_mb": 384,
+    "available_cpu_percent": 21
+  },
+  "existing_application_trunk_up": true,
+  "failure_stage": "a_activation",
+  "failure_category": "owned_application_state_timeout",
+  "uncertain_operation": {
+    "kind": "activate",
+    "owned_target": "spisub_0d56c2543cfc_a"
+  },
+  "existing_application_states_preserved": true,
+  "only_baseline_applications_remain": false,
+  "final_resources": {
+    "available_memory_mb": 384,
+    "available_cpu_percent": 21
+  },
+  "final_caf_stable": true,
+  "signature_policy_unchanged": true,
+  "cleanup_errors": [
+    "remote_operation_unsettled",
+    "final_application_inventory_differs"
+  ],
+  "cleanup_completed": false,
+  "completed_at": "2026-12-06T19:50:31.461498+00:00"
+}

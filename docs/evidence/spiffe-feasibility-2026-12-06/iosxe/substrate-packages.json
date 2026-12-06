@@ -1,0 +1,120 @@
+{
+  "schema_version": 1,
+  "purpose": "Disposable private-path substrate test; no SPIFFE issuance or device support claim",
+  "run_id": "76c012a50fa3",
+  "source_sha256": "2a05d624931b6e9b44252d0bfe53ccd22cab67a27ca4d20f065676a6712f33c8",
+  "source_files_sha256": {
+    "guard.go": "b12aec44ee7d566952a7e4c813f93bd2bd39880ea8fca4ba5d8fe302552a6de5",
+    "guard_linux.go": "044d251cf88dd5c88dd2ac7488a791e743c79fd8dcb22e56d822cc17af8d0685",
+    "guard_other.go": "34a447b9cefdbde381585020f600cb215cf5b3db49feceb8721639370eb15eab",
+    "main.go": "22c8b69517d1e6da5796de4ebe9030dcd9d2fa65619c02dcf91c52922a3c6aff",
+    "metadata.go": "c8c337b72ff8e31d0971b4d5957c86f43e95d8bcf34c09956e9bf67c27653427"
+  },
+  "builder_sha256": "6bd9fffdb4fc48a7faa06a5a1b63f6bbcddf022d546fdd97d6ffd33799b1b537",
+  "binary_sha256": "9a281c75074ee2f97bedf312297e32aeb8b2d30e8fda339b1749e43ba241bbea",
+  "compiler": "go version go1.26.11 darwin/arm64",
+  "build": {
+    "goos": "linux",
+    "goarch": "amd64",
+    "goamd64": "v1",
+    "cgo_enabled": false
+  },
+  "data_root": "/data",
+  "fixture": "cvk-spiffe-probe-76c012a50fa3",
+  "required_runtime_options": [
+    "-v $(APP_DATA):/data",
+    "--cap-drop=ALL"
+  ],
+  "probe_process_restriction": "linux_all_threads_no_new_privs_verified",
+  "required_process_guard": {
+    "mechanism": "Linux PR_SET_NO_NEW_PRIVS via syscall.AllThreadsSyscall6, verified with PR_GET_NO_NEW_PRIVS",
+    "operations": [
+      "idle",
+      "inspect"
+    ],
+    "failure_behavior": "fail closed before fixture file or socket operations",
+    "scope": "probe process and descendants, not a container-wide runtime policy",
+    "reason": "IOS XE pilot rejected Docker security-opt during activation",
+    "cgo_enabled": false
+  },
+  "proposed_resources_per_app": {
+    "cpu_units": 100,
+    "memory_mb": 128,
+    "vcpu": 1,
+    "persist_disk_mb": 10
+  },
+  "packages": [
+    {
+      "instance": "a",
+      "app_id": "spisub_76c012a50fa3_a",
+      "filename": "cvk-spiffe-76c012a50fa3-a.tar",
+      "flash_path": "flash:cvk-spiffe-76c012a50fa3-a.tar",
+      "bytes": 3133440,
+      "sha256": "e0419d4946ae287f623e79764a1bf3a40c9346a5cf7d251f13dd0a098668d404",
+      "sha512": "dfc77a23a8f28c4d4877bba939062285e0925322887dbe5a4ef866fc373e4170af5fc6457c55223ccce318bac19df19baa1936741e7245face4f8c5d11d4c495",
+      "image_config_id": "sha256:c83402c87df57dd8f9b65ac6a6cfdead0604971790478581559414c986202016",
+      "layer_diff_id": "sha256:97eb016ef69a358fe78f7a5c447325bb8f3322aac58ec7bf794c17f2960e236d",
+      "repo_tag": "cvk-spiffe-substrate/a:76c012a50fa3",
+      "challenge": "fbf85b025ceabc2d15dc79ec7bc5181e",
+      "entrypoint": [
+        "/probe"
+      ],
+      "args": [
+        "idle",
+        "--root",
+        "/data",
+        "--fixture",
+        "cvk-spiffe-probe-76c012a50fa3",
+        "--challenge",
+        "fbf85b025ceabc2d15dc79ec7bc5181e"
+      ],
+      "delivery": {
+        "filename": "cvk-spiffe-76c012a50fa3-a.challenge",
+        "flash_path": "flash:cvk-spiffe-76c012a50fa3-a.challenge",
+        "bytes": 33,
+        "sha256": "cee912257c0fbaff2ad7d025adf3ea0ccca61854ff7dd6c89a2ef002cd1f1808",
+        "sha512": "669571968c31f35a9c4bfe640687cfe487e2063ebe331660375082db00e42fabeb8b1ce3b0695abeec7e27753fbf6966b91a91734d5a1605e1230643f88bf52d",
+        "app_relative_destination": "delivery.challenge"
+      }
+    },
+    {
+      "instance": "b",
+      "app_id": "spisub_76c012a50fa3_b",
+      "filename": "cvk-spiffe-76c012a50fa3-b.tar",
+      "flash_path": "flash:cvk-spiffe-76c012a50fa3-b.tar",
+      "bytes": 3133440,
+      "sha256": "2dea0972320125f5fc71cb7479993543661bb9442fdc3907cd5c4e40fd9bbb99",
+      "sha512": "7dab478ba4ff820a24a705c8161e76cc0674445b3a7d3fd879a82ae9d69caef35ff2d9b65c1e187b4eb40c47baab93748e33b0fd16a6b1c03a000b8be11cde50",
+      "image_config_id": "sha256:c7117763a504aca83b8cdfa510f50fa86bbf425f2ced813f649f1a3f7d74e404",
+      "layer_diff_id": "sha256:97eb016ef69a358fe78f7a5c447325bb8f3322aac58ec7bf794c17f2960e236d",
+      "repo_tag": "cvk-spiffe-substrate/b:76c012a50fa3",
+      "challenge": "70c1e1188138499fbc5484da5ef14cdc",
+      "entrypoint": [
+        "/probe"
+      ],
+      "args": [
+        "idle",
+        "--root",
+        "/data",
+        "--fixture",
+        "cvk-spiffe-probe-76c012a50fa3",
+        "--challenge",
+        "70c1e1188138499fbc5484da5ef14cdc"
+      ],
+      "delivery": {
+        "filename": "cvk-spiffe-76c012a50fa3-b.challenge",
+        "flash_path": "flash:cvk-spiffe-76c012a50fa3-b.challenge",
+        "bytes": 33,
+        "sha256": "4be1aa21cf26c4241b0d026a5e48847b25fc2f3299d38bcc33c329e959ccc069",
+        "sha512": "15abad274a1d9d2596243beb8caf7acac01ad9f4ae9ecc8d2cee19c3c28cfdafbfab846d9e715aa6b4eb3e0602687de09f6ce0a663513d2277724791ab7ad23d",
+        "app_relative_destination": "delivery.challenge"
+      }
+    }
+  ],
+  "serve_files": [
+    "cvk-spiffe-76c012a50fa3-a.tar",
+    "cvk-spiffe-76c012a50fa3-a.challenge",
+    "cvk-spiffe-76c012a50fa3-b.tar",
+    "cvk-spiffe-76c012a50fa3-b.challenge"
+  ]
+}

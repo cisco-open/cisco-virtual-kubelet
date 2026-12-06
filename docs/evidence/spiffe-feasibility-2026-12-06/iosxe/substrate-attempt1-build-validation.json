@@ -1,0 +1,23 @@
+{
+  "passed": true,
+  "run_id": "0d56c2543cfc",
+  "compiler": "go version go1.26.11 darwin/arm64",
+  "static_linux_amd64": true,
+  "archive_and_image_hashes_verified": true,
+  "two_unique_configs_and_challenges": true,
+  "same_binary_layer": true,
+  "no_exposed_ports_or_declared_volumes": true,
+  "delivery_hashes_verified": true,
+  "packages": [
+    {
+      "app_id": "spisub_0d56c2543cfc_a",
+      "filename": "cvk-spiffe-0d56c2543cfc-a.tar",
+      "bytes": 3123200
+    },
+    {
+      "app_id": "spisub_0d56c2543cfc_b",
+      "filename": "cvk-spiffe-0d56c2543cfc-b.tar",
+      "bytes": 3123200
+    }
+  ]
+}

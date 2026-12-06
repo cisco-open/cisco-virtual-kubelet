@@ -1,0 +1,41 @@
+{
+  "run_id": "76c012a50fa3",
+  "compiler": "go version go1.26.11 darwin/arm64",
+  "source_hashes_match": true,
+  "builder_hash_matches": true,
+  "archive_hashes_match": true,
+  "archive_structure_valid": true,
+  "linux_amd64_static_elf": true,
+  "distinct_instance_configuration_and_challenges": true,
+  "shared_executable_layer": true,
+  "guard_contract": "linux_all_threads_no_new_privs_verified",
+  "guard_all_threads_source_confirmed": true,
+  "linux_guard_tests_passed": true,
+  "linux_test_container": "cvk-spiffe-guard-20261206-v2",
+  "linux_test_runtime_options": [
+    "--network none",
+    "--read-only",
+    "--cap-drop ALL",
+    "--memory 128m",
+    "--cpus 1",
+    "--pids-limit 64",
+    "--tmpfs /tmp:rw,noexec,nosuid,nodev,size=64m"
+  ],
+  "linux_test_no_security_opt": true,
+  "packages": [
+    {
+      "app_id": "spisub_76c012a50fa3_a",
+      "filename": "cvk-spiffe-76c012a50fa3-a.tar",
+      "bytes": 3133440,
+      "sha256": "e0419d4946ae287f623e79764a1bf3a40c9346a5cf7d251f13dd0a098668d404",
+      "sha512": "dfc77a23a8f28c4d4877bba939062285e0925322887dbe5a4ef866fc373e4170af5fc6457c55223ccce318bac19df19baa1936741e7245face4f8c5d11d4c495"
+    },
+    {
+      "app_id": "spisub_76c012a50fa3_b",
+      "filename": "cvk-spiffe-76c012a50fa3-b.tar",
+      "bytes": 3133440,
+      "sha256": "2dea0972320125f5fc71cb7479993543661bb9442fdc3907cd5c4e40fd9bbb99",
+      "sha512": "7dab478ba4ff820a24a705c8161e76cc0674445b3a7d3fd879a82ae9d69caef35ff2d9b65c1e187b4eb40c47baab93748e33b0fd16a6b1c03a000b8be11cde50"
+    }
+  ]
+}

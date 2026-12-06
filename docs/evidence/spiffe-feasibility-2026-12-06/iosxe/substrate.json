@@ -1,0 +1,91 @@
+{
+  "run_id": "76c012a50fa3",
+  "started_at": "2026-12-06T19:57:25.009423+00:00",
+  "scope": "IOS XE private data/socket substrate only; no SPIFFE issuance or complete isolation claim",
+  "harness_sha256": "878e468cefe0112145e874af596e27db49064a0a58a0c5910777868b03b131a0",
+  "profile_per_app": {
+    "memory_mb": 128,
+    "cpu_units": 100,
+    "vcpu": 1
+  },
+  "events": [
+    {
+      "stage": "preflight_passed",
+      "existing_application_count": 4,
+      "available_memory_mb": 384,
+      "available_cpu_percent": 21
+    },
+    {
+      "stage": "a_artifacts_verified"
+    },
+    {
+      "stage": "a_installing"
+    },
+    {
+      "stage": "a_activating"
+    },
+    {
+      "stage": "probe_stopped",
+      "stage_name": "a_activation",
+      "category": "device_rejected_operation"
+    }
+  ],
+  "observations": {},
+  "result": "blocked_or_failed",
+  "process_restriction": "linux_all_threads_no_new_privs_verified",
+  "restriction_scope": "Probe process only; IOS XE rejects the Docker security-opt option",
+  "artifacts": {
+    "cvk-spiffe-76c012a50fa3-a.tar": {
+      "size_bytes": 3133440,
+      "sha256": "e0419d4946ae287f623e79764a1bf3a40c9346a5cf7d251f13dd0a098668d404",
+      "sha512": "dfc77a23a8f28c4d4877bba939062285e0925322887dbe5a4ef866fc373e4170af5fc6457c55223ccce318bac19df19baa1936741e7245face4f8c5d11d4c495"
+    },
+    "cvk-spiffe-76c012a50fa3-a.challenge": {
+      "size_bytes": 33,
+      "sha256": "cee912257c0fbaff2ad7d025adf3ea0ccca61854ff7dd6c89a2ef002cd1f1808",
+      "sha512": "669571968c31f35a9c4bfe640687cfe487e2063ebe331660375082db00e42fabeb8b1ce3b0695abeec7e27753fbf6966b91a91734d5a1605e1230643f88bf52d"
+    },
+    "cvk-spiffe-76c012a50fa3-b.tar": {
+      "size_bytes": 3133440,
+      "sha256": "2dea0972320125f5fc71cb7479993543661bb9442fdc3907cd5c4e40fd9bbb99",
+      "sha512": "7dab478ba4ff820a24a705c8161e76cc0674445b3a7d3fd879a82ae9d69caef35ff2d9b65c1e187b4eb40c47baab93748e33b0fd16a6b1c03a000b8be11cde50"
+    },
+    "cvk-spiffe-76c012a50fa3-b.challenge": {
+      "size_bytes": 33,
+      "sha256": "4be1aa21cf26c4241b0d026a5e48847b25fc2f3299d38bcc33c329e959ccc069",
+      "sha512": "15abad274a1d9d2596243beb8caf7acac01ad9f4ae9ecc8d2cee19c3c28cfdafbfab846d9e715aa6b4eb3e0602687de09f6ce0a663513d2277724791ab7ad23d"
+    }
+  },
+  "baseline_applications": {
+    "47612b3175fe": "RUNNING",
+    "7d28e5da7cf5": "DEPLOYED",
+    "f3a53cfeeb41": "RUNNING",
+    "bf648a62d694": "RUNNING"
+  },
+  "initial_resources": {
+    "available_memory_mb": 384,
+    "available_cpu_percent": 21
+  },
+  "existing_application_trunk_up": true,
+  "terminal_rejections": [
+    {
+      "stage": "a_activation",
+      "owned_fixture_activation_error": "System cap:'all', asked is not User configurable in app:spisub_76c012a50fa3_a",
+      "unsupported_option": null,
+      "response_sha256": "de8f0b2afa276c7f53d94802aaa8181999b4f8652ed03bb315c80331395ee883"
+    }
+  ],
+  "failure_stage": "a_activation",
+  "failure_category": "device_rejected_operation",
+  "existing_application_states_preserved": true,
+  "only_baseline_applications_remain": true,
+  "final_resources": {
+    "available_memory_mb": 384,
+    "available_cpu_percent": 21
+  },
+  "final_caf_stable": true,
+  "signature_policy_unchanged": true,
+  "cleanup_errors": [],
+  "cleanup_completed": true,
+  "completed_at": "2026-12-06T19:58:04.355072+00:00"
+}

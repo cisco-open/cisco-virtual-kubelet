@@ -1,0 +1,122 @@
+{
+  "applications": [
+    {
+      "app_reference_sha256_prefix": "47612b3175fe",
+      "note": "Text hints only: neither presence nor absence proves effective mounts, privileges or isolation",
+      "reported_docker_socket_path": false,
+      "reported_host_pid_option": false,
+      "reported_privileged_option": false,
+      "reported_shared_host_data_path": true,
+      "selected_facts": [
+        "Type                 : docker",
+        "Memory               : 768 MB",
+        "CPU                  : 400 units"
+      ],
+      "status": "completed"
+    },
+    {
+      "app_reference_sha256_prefix": "7d28e5da7cf5",
+      "note": "Text hints only: neither presence nor absence proves effective mounts, privileges or isolation",
+      "reported_docker_socket_path": false,
+      "reported_host_pid_option": false,
+      "reported_privileged_option": false,
+      "reported_shared_host_data_path": false,
+      "selected_facts": [
+        "Type                 : docker",
+        "Memory               : 409 MB",
+        "CPU                  : 1480 units"
+      ],
+      "status": "completed"
+    },
+    {
+      "app_reference_sha256_prefix": "f3a53cfeeb41",
+      "note": "Text hints only: neither presence nor absence proves effective mounts, privileges or isolation",
+      "reported_docker_socket_path": false,
+      "reported_host_pid_option": false,
+      "reported_privileged_option": false,
+      "reported_shared_host_data_path": false,
+      "selected_facts": [
+        "Type                 : docker",
+        "Memory               : 128 MB",
+        "CPU                  : 200 units"
+      ],
+      "status": "completed"
+    },
+    {
+      "app_reference_sha256_prefix": "bf648a62d694",
+      "note": "Text hints only: neither presence nor absence proves effective mounts, privileges or isolation",
+      "reported_docker_socket_path": false,
+      "reported_host_pid_option": false,
+      "reported_privileged_option": false,
+      "reported_shared_host_data_path": false,
+      "selected_facts": [
+        "Type                 : docker",
+        "Memory               : 768 MB",
+        "CPU                  : 400 units"
+      ],
+      "status": "completed"
+    }
+  ],
+  "commands": {
+    "show app-hosting infra": {
+      "selected_facts": [
+        "App signature verification: disabled",
+        "CAF Health: Stable"
+      ],
+      "status": "completed"
+    },
+    "show app-hosting list": {
+      "header_recognized": true,
+      "parsed_application_count": 4,
+      "states": {
+        "DEPLOYED": 1,
+        "RUNNING": 3
+      },
+      "status": "completed",
+      "unknown_state_rows": 0
+    },
+    "show app-hosting resource": {
+      "selected_facts": [
+        "CPU:",
+        "Available: 21(Percentage)",
+        "VCPU:",
+        "Count: 2",
+        "Memory:",
+        "Available: 384(MB)",
+        "Storage space:",
+        "Total: 112487(MB)",
+        "Available: 91687(MB)"
+      ],
+      "status": "completed"
+    },
+    "show inventory": {
+      "selected_facts": [
+        "PID: C9300-24UX",
+        "PID: C9300-24UX",
+        "PID: PWR-C1-1100WAC",
+        "PID: SSD-120G"
+      ],
+      "status": "completed"
+    },
+    "show iox": {
+      "selected_facts": [
+        "IOx service (CAF)              : Running",
+        "IOx service (HA)               : Running",
+        "IOx service (IOxman)           : Running",
+        "IOx service (Sec storage)      : Running",
+        "Libvirtd 5.5.0                 : Running",
+        "Dockerd v19.03.13-ce           : Running"
+      ],
+      "status": "completed"
+    },
+    "show version": {
+      "selected_facts": [
+        "Cisco IOS XE Software, Version 17.18.01"
+      ],
+      "status": "completed"
+    }
+  },
+  "observed_at_utc": "2026-12-06T19:29:10Z",
+  "scope": "read-only IOS XE CLI inventory; no workload attestation or credential isolation test",
+  "ssh_host_key": "SHA256:6a1Ts89cusFB7YnEyKujejZUTb11osqRyI8wBJ1MslA"
+}

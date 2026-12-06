@@ -1,0 +1,53 @@
+{
+  "run_id": "cvk-spiffe-72fd5d3375e9",
+  "method": "docker top -eo pid,rss; independent numeric observations during the immutable-image reference run",
+  "unit": "KiB",
+  "samples": [
+    {
+      "observed_at": "2026-12-06T19:35:22.290557+00:00",
+      "process_rss_kib": {
+        "server": 100820,
+        "agent": 67384,
+        "a": 9024,
+        "b": 8972
+      }
+    },
+    {
+      "observed_at": "2026-12-06T19:35:27.400459+00:00",
+      "process_rss_kib": {
+        "server": 101048,
+        "agent": 67472,
+        "a": 9024,
+        "b": 8972
+      }
+    },
+    {
+      "observed_at": "2026-12-06T19:35:32.498293+00:00",
+      "process_rss_kib": {
+        "server": 101160,
+        "agent": 67508,
+        "a": 9024,
+        "b": 8972
+      }
+    }
+  ],
+  "limitations": "Observed maxima from three snapshots, not process high-water marks. Idle probe containers exclude transient fetch-process peaks and real application load. Not a physical-device budget.",
+  "summary": {
+    "server": {
+      "last_process_rss_kib": 101160,
+      "observed_max_process_rss_kib": 101160
+    },
+    "agent": {
+      "last_process_rss_kib": 67508,
+      "observed_max_process_rss_kib": 67508
+    },
+    "a": {
+      "last_process_rss_kib": 9024,
+      "observed_max_process_rss_kib": 9024
+    },
+    "b": {
+      "last_process_rss_kib": 8972,
+      "observed_max_process_rss_kib": 8972
+    }
+  }
+}

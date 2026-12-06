@@ -1,0 +1,13 @@
+{
+  "commands": [],
+  "credential_environment_names_present": [],
+  "missing_environment_names": [
+    "NXOS_HOST",
+    "NXOS_USERNAME",
+    "NXOS_PASSWORD"
+  ],
+  "observed_at_utc": "2026-12-06T19:24:05.729311+00:00",
+  "scope": "read-only NX-API inventory; no SPIFFE attestation test",
+  "status": "not_configured",
+  "tls_verification": "required"
+}

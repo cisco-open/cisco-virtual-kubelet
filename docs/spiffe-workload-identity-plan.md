@@ -1,6 +1,16 @@
 # Optional SPIFFE workload security plan
 
-Status: proposal for assessment, 6 December 2026.
+Status: feasibility assessment recorded, 6 December 2026.
+
+See [feasibility findings](spiffe-feasibility-findings.md) for the IOS XE pilot,
+NX-OS comparison and reference isolation results. Device identity isolation is
+still unvalidated; product implementation remains gated.
+
+The IOS XE pilot rejected Docker `security-opt` and then `cap-drop=ALL`
+during fixture activation; all owned resources were removed.
+Backend capability checks must verify effective process/runtime restrictions;
+the feasibility probe's internal `no_new_privs` guard does not establish a
+general container security-policy implementation.
 
 Introduce optional cryptographic identities for application containers deployed
 by Cisco Virtual Kubelet onto Cisco devices. The first useful outcome is an
@@ -59,7 +69,7 @@ See [architecture](ARCHITECTURE.md) and [current feature maturity](status.md).
 | Platform | Present behavior | Qualification required |
 | --- | --- | --- |
 | IOS XE IOx | Each ordinary Pod container becomes an independent app. CVK renders labels and environment into run options. | Supported agent location, process/cgroup visibility, runtime inspection, isolated socket delivery and persistence across app/device restart. Documented application data mounts alone do not prove these capabilities. |
-| NX-OS app hosting | CVK uses NX-API app-hosting commands, not a native Docker API deployment backend. | Prove that a local agent can inspect the same runtime and processes as CVK-created applications. Nexus native Docker facilities make this the first feasibility candidate, not an already supported integration. |
+| NX-OS app hosting | CVK uses NX-API app-hosting commands, not a native Docker API deployment backend. | Prove that a local agent can inspect the same runtime and processes as CVK-created applications. Nexus native Docker facilities make this a useful comparison to the IOS XE pilot, not an already supported integration. |
 | Catalyst AP IOx | Restricted single-container package contract; no volumes, host namespaces or runtime security-context translation. | Defer until a separately supported credential-delivery and attestation path is demonstrated. |
 | FAKE, XR and OPENCONFIG | Test implementation or unimplemented platform placeholders. | No device workload-security support claim. |
 
@@ -378,7 +388,7 @@ security of device-hosted application traffic.
 
 | Stage | Focused deliverable | Exit evidence |
 | --- | --- | --- |
-| 0 Platform feasibility | A disposable Linux reference, then an isolated recipe for one physical Nexus 9000 SKU/release, plus an IOS XE capability comparison. No production enablement. | A real CVK-created app obtains an SVID and a sibling app is denied; same-runtime observation, verified instance/artifact mapping, protected delivery, effective privileges, resource budget and reboot behavior are demonstrated. Stop if these cannot be supported. |
+| 0 Platform feasibility | A disposable Linux reference, then an isolated IOS XE pilot and an NX-OS capability comparison. No production enablement. | A real CVK-created app obtains an SVID and a sibling app is denied; same-runtime observation, verified instance/artifact mapping, protected delivery, effective privileges, resource budget and reboot behavior are demonstrated. Stop if these cannot be supported. |
 | 1 Contract and admission | Separate implementation PR for the opt-in profile, protected binding, capability validation and scoped authorization. | Disabled behavior unchanged; unauthorized profile use and unsupported requests rejected before device operations; no arbitrary URI or cross-tenant registration. |
 | 2 Issuance and delivery | A qualified local-agent adapter and scoped registration controller, or a separately reviewed broker implementation. | One CVK-deployed app obtains only its own identity, survives renewal and cannot access another app's credentials. No key material in Kubernetes status, device run options or logs. |
 | 3 Application enforcement | A native mTLS example and peer policy, then a proxy option if independently qualified. | Authorized application traffic succeeds; wrong identity, wrong trust domain and bypass paths fail on the actual device network. |
@@ -420,8 +430,8 @@ or cross-platform support commitment follows from the planning branch.
 
 - Confirm device-hosted application mTLS and peer authorization as the first
   outcome, with native application integration before generic proxy injection.
-- Select an available Nexus SKU/release for the first feasibility test and an
-  IOS XE target for comparison; approve only supported privilege, mount and
+- Use the selected IOS XE pilot and identify an available Nexus SKU/release
+  for comparison; approve only supported privilege, mount and
   signing configurations.
 - Identify the operator responsible for SPIRE, trust domains, enrollment,
   authorization profiles and incident response.
