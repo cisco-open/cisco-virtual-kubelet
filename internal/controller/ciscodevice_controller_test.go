@@ -243,7 +243,7 @@ func assertVKAccessGone(t *testing.T, ctx context.Context, r *CiscoDeviceReconci
 func nonTelemetryEnv(env []corev1.EnvVar) []corev1.EnvVar {
 	out := make([]corev1.EnvVar, 0, len(env))
 	for _, item := range env {
-		if isTelemetryEnvName(item.Name) || isDownwardAPIEnvName(item.Name) {
+		if isTelemetryEnvName(item.Name) || isDownwardAPIEnvName(item.Name) || item.Name == envWorkerTokenAudience || item.Name == envWorkerClientCAFile {
 			continue
 		}
 		out = append(out, item)

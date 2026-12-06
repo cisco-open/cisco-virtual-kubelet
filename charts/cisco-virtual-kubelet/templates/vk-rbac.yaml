@@ -58,6 +58,13 @@ metadata:
   labels:
     {{- include "cisco-virtual-kubelet.labels" . | nindent 4 }}
 rules:
+  # Delegate endpoint authentication/authorization without granting callers access.
+  - apiGroups: ["authentication.k8s.io"]
+    resources: ["tokenreviews"]
+    verbs: ["create"]
+  - apiGroups: ["authorization.k8s.io"]
+    resources: ["subjectaccessreviews"]
+    verbs: ["create"]
   # Pod operations
   - apiGroups: [""]
     resources: ["pods"]

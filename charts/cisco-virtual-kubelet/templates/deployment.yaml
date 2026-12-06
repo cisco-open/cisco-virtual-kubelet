@@ -89,6 +89,15 @@ spec:
             - --topology-policy-namespace={{ include "cisco-virtual-kubelet.topologyPolicyNamespace" . }}
             - --topology-policy-name={{ include "cisco-virtual-kubelet.topologyPolicyName" . }}
           env:
+            # Names/settings only: worker namespaces supply their own trust objects.
+            - name: CISCO_VK_WORKER_TOKEN_AUDIENCE
+              value: {{ .Values.workerEndpoints.tokenAudience | quote }}
+            - name: CISCO_VK_WORKER_CLIENT_CA_SECRET
+              value: {{ .Values.workerEndpoints.clientCASecret.name | quote }}
+            - name: CISCO_VK_WORKER_CLIENT_CA_KEY
+              value: {{ .Values.workerEndpoints.clientCASecret.key | quote }}
+            - name: CISCO_VK_WORKER_SERVING_CERT_SECRET
+              value: {{ .Values.workerEndpoints.servingCertSecretName | quote }}
             # Kubernetes downward-API identity. The OTel SDK promotes these
             # to standard SemConv resource attributes (k8s.pod.*, k8s.node.*,
             # service.instance.id) on every emitted signal so multi-replica
