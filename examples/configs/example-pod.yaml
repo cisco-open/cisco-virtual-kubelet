@@ -40,15 +40,11 @@ spec:
 # -------------------------------------------------------------------
 # Example 2: HTTP image — IfNotPresent (default)
 #
-# The VK first attempts a device-native pull. If that succeeds the
-# image is NOT cached on flash — IfNotPresent and Always are identical
-# on the device-native pull path (IOS-XE App Hosting does not persist
-# the image to flash after a native install).
-#
-# If the device-native pull times out the VK falls back to copying the
-# tar to flash. On subsequent deploys with a timeout fallback, the
-# cached flash copy IS reused (no re-download). Use Always to force
-# re-download even in the fallback path.
+# Every new remote installation confirms a device-side copy before app
+# configuration or installation. IfNotPresent does not reuse an unchecked
+# flash filename. Existing installed apps can still be reconciled.
+# Automatically owned temporary tars are removed after consumption; use
+# a preloaded local path with Never for offline deployment.
 # -------------------------------------------------------------------
 apiVersion: v1
 kind: Pod
@@ -76,9 +72,8 @@ spec:
 # -------------------------------------------------------------------
 # Example 3: HTTP image — Always
 #
-# Always attempts a fresh device-native pull. If that times out the
-# image is re-downloaded via the copy fallback on every deploy (the
-# flash cache is never reused).
+# Every new remote installation confirms a fresh device-side copy, then
+# installs from that local path. Failed or unconfirmed copies stop delivery.
 # -------------------------------------------------------------------
 apiVersion: v1
 kind: Pod
