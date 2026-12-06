@@ -98,6 +98,7 @@ nav:
   - Topology design and authorization: 'topology-reference.md'
   - RBAC and authorization: 'security-authorization.md'
 - Development:
+  - SPIFFE workload security plan: 'spiffe-workload-identity-plan.md'
   - Controller extension contract: 'controller-extension-guide.md'
   - Family parity matrix: 'family-parity.md'
   - NX-OS qualification plan: 'production-readiness.md'
