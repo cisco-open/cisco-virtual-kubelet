@@ -436,7 +436,8 @@ for role in \
   cisco-virtual-kubelet-network-management-lease-read-only \
   cisco-virtual-kubelet-network-management-lease-read-write \
   cisco-virtual-kubelet-network-management-read-only \
-  cisco-virtual-kubelet-network-management-read-write; do
+  cisco-virtual-kubelet-network-management-read-write \
+  cisco-virtual-kubelet-worker-endpoint-auth; do
   printf '%s\n' '---' >>"$live_admission_manifest"
   kubectl get clusterrole "$role" -o yaml >>"$live_admission_manifest"
 done
