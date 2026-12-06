@@ -57,13 +57,16 @@ func buildTelemetryProviders(ctx context.Context, deviceName string, opts config
 	if opts.Spec == nil {
 		return nil, nil, fmt.Errorf("nil DeviceSpec")
 	}
-	base := workerTelemetryResourceAttributes(workerRuntimeIdentity{
+	base, err := workerTelemetryResourceAttributes(workerRuntimeIdentity{
 		DeviceName:      deviceName,
 		DeviceNamespace: opts.DeviceNamespace,
 		DeviceUID:       opts.DeviceUID,
 		NodeName:        opts.NodeName,
 		WorkerMode:      opts.WorkerMode,
 	}, opts.Spec)
+	if err != nil {
+		return nil, nil, err
+	}
 	base["service.name"] = "cisco-vk-telemetry"
 	base["service.instance.id"] = telemetryServiceInstanceID(deviceName)
 	base["cvk.process.role"] = processRoleTelemetryEmitter
@@ -78,7 +81,10 @@ func buildVKProviders(ctx context.Context, identity workerRuntimeIdentity, spec 
 	if spec == nil {
 		return nil, nil, fmt.Errorf("nil DeviceSpec")
 	}
-	base := workerTelemetryResourceAttributes(identity, spec)
+	base, err := workerTelemetryResourceAttributes(identity, spec)
+	if err != nil {
+		return nil, nil, err
+	}
 	base["service.name"] = "cisco-vk-vk"
 	// Retain the existing instance fallback to the represented Node name;
 	// it is separate from the CiscoDevice identity used to correlate signals.
@@ -90,17 +96,21 @@ func buildVKProviders(ctx context.Context, identity workerRuntimeIdentity, spec 
 // workerTelemetryResourceAttributes separates the managed CiscoDevice, the
 // represented virtual Node, and the host executing this worker. These known
 // identities are shared by VK and MDT resources without inventing object UIDs.
-func workerTelemetryResourceAttributes(identity workerRuntimeIdentity, spec *ciskov1.DeviceSpec) map[string]string {
+func workerTelemetryResourceAttributes(identity workerRuntimeIdentity, spec *ciskov1.DeviceSpec) (map[string]string, error) {
+	device, err := resolveTelemetryDeviceIdentity(identity)
+	if err != nil {
+		return nil, err
+	}
 	base := map[string]string{
 		"host.name":            telemetryExecutionHostName(),
 		"net.peer.name":        spec.Address,
-		"cisco.device.name":    identity.DeviceName,
+		"cisco.device.name":    device.Name,
 		"cisco.device.address": spec.Address,
 		"cvk.driver.kind":      string(spec.Driver),
 	}
 	for key, value := range map[string]string{
-		"cisco.device.namespace": identity.DeviceNamespace,
-		"cisco.device.uid":       identity.DeviceUID,
+		"cisco.device.namespace": device.Namespace,
+		"cisco.device.uid":       device.UID,
 	} {
 		if value != "" {
 			base[key] = value
@@ -115,7 +125,7 @@ func workerTelemetryResourceAttributes(identity workerRuntimeIdentity, spec *cis
 	if (identity.WorkerMode == workerModeCombined || identity.WorkerMode == workerModeAppHosting) && identity.NodeName != "" {
 		base["cvk.virtual_node.name"] = identity.NodeName
 	}
-	return base
+	return base, nil
 }
 
 func telemetryExecutionHostName() string {
