@@ -54,7 +54,11 @@ type XEDriver struct {
 	recoveringPods  map[string]bool // keyed by pod UID
 
 	installMu       sync.Mutex
-	installInFlight map[string]bool // keyed by appID; prevents duplicate background recovery installs
+	installInFlight map[string]bool                   // keyed by appID; prevents duplicate background recovery installs
+	statusPending   map[string]pendingStatusOperation // accepted status RPCs survive later status polls
+
+	standardStagingMu sync.Mutex
+	standardStaging   map[string]*standardStageReceipt
 
 	eventRecorder record.EventRecorder
 	// Set before callbacks start. Status-triggered asynchronous recovery owns
@@ -245,8 +249,15 @@ func (d *XEDriver) isPodRecovering(podUID string) bool {
 func (d *XEDriver) tryMarkInstallInFlight(appID string) bool {
 	d.installMu.Lock()
 	defer d.installMu.Unlock()
+	return d.tryMarkInstallInFlightLocked(appID)
+}
+
+func (d *XEDriver) tryMarkInstallInFlightLocked(appID string) bool {
 	if d.installInFlight[appID] {
 		return false
+	}
+	if d.installInFlight == nil {
+		d.installInFlight = make(map[string]bool)
 	}
 	d.installInFlight[appID] = true
 	return true
@@ -257,6 +268,60 @@ func (d *XEDriver) clearInstallInFlight(appID string) {
 	d.installMu.Lock()
 	defer d.installMu.Unlock()
 	delete(d.installInFlight, appID)
+}
+
+// pendingStatusOperation preserves observation-before-replay within this worker.
+// It is not a durable journal or evidence that a replacement worker may reuse.
+type pendingStatusOperation struct {
+	operation string
+	state     string
+	present   bool
+}
+
+func (d *XEDriver) tryMarkStatusRecoveryInFlight(cfg *AppHostingConfig) bool {
+	d.installMu.Lock()
+	defer d.installMu.Unlock()
+	if !d.tryMarkInstallInFlightLocked(cfg.AppName()) {
+		return false
+	}
+	if pending, ok := d.statusPending[cfg.AppName()]; ok {
+		cfg.Status.PendingOperation = pending.operation
+		cfg.Status.PendingState = pending.state
+		cfg.Status.PendingPresent = pending.present
+	}
+	return true
+}
+
+func (d *XEDriver) finishStatusRecovery(cfg *AppHostingConfig) {
+	d.installMu.Lock()
+	defer d.installMu.Unlock()
+	if cfg.Status.PendingOperation == "" {
+		delete(d.statusPending, cfg.AppName())
+	} else {
+		if d.statusPending == nil {
+			d.statusPending = make(map[string]pendingStatusOperation)
+		}
+		d.statusPending[cfg.AppName()] = pendingStatusOperation{
+			operation: cfg.Status.PendingOperation,
+			state:     cfg.Status.PendingState,
+			present:   cfg.Status.PendingPresent,
+		}
+	}
+	// Publish pending evidence before another status cycle can reserve the app.
+	delete(d.installInFlight, cfg.AppName())
+}
+
+func (d *XEDriver) hasPendingStatusOperation(appID string) bool {
+	d.installMu.Lock()
+	defer d.installMu.Unlock()
+	_, pending := d.statusPending[appID]
+	return pending
+}
+
+func (d *XEDriver) clearPendingStatusOperation(appID string) {
+	d.installMu.Lock()
+	defer d.installMu.Unlock()
+	delete(d.statusPending, appID)
 }
 
 // SetEventRecorder wires a Kubernetes event recorder into the driver so it can
