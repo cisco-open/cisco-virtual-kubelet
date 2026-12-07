@@ -54,7 +54,7 @@ func (d *XEDriver) DeployPod(ctx context.Context, pod *v1.Pod, secretLister core
 	}
 
 	// Deploy each app configuration sequentially. CreateAppHostingApp owns the
-	// full lifecycle through to RUNNING (or fallback copy recovery), so no
+	// full lifecycle through to RUNNING, including package staging, so no
 	// separate DEPLOYED wait is needed here.
 	for i := range appConfigs {
 		appConfig := &appConfigs[i]
@@ -311,6 +311,7 @@ func (d *XEDriver) DeletePod(ctx context.Context, pod *v1.Pod) error {
 			continue
 		}
 
+		d.clearPendingStatusOperation(appID)
 		log.G(ctx).Infof("Successfully deleted container %s (app: %s)", containerName, appID)
 	}
 
@@ -409,24 +410,14 @@ func (d *XEDriver) GetPodStatus(ctx context.Context, pod *v1.Pod) (*v1.Pod, erro
 	if pod.DeletionTimestamp == nil {
 		for containerName, appID := range discoveredContainers {
 			if d.maintenanceMutationGuard != nil {
-				if observed := appOperDataMap[appID]; observed != nil && observed.Details != nil && observed.Details.State != nil && *observed.Details.State == "RUNNING" {
+				if observed := appOperDataMap[appID]; observed != nil && observed.Details != nil && observed.Details.State != nil && *observed.Details.State == "RUNNING" && !d.hasStandardStageCleanup(appID) && !d.hasPendingStatusOperation(appID) {
 					continue
 				}
 			}
-			imagePath := containerImagePath(pod, containerName)
-			appCfg := &AppHostingConfig{
-				Metadata: AppHostingMetadata{
-					AppName:       appID,
-					ContainerName: containerName,
-					PodName:       pod.Name,
-					PodNamespace:  pod.Namespace,
-					PodUID:        string(pod.UID),
-				},
-				Spec: AppHostingSpec{
-					ImagePath:    imagePath,
-					DesiredState: AppDesiredStateRunning,
-				},
-				Status: AppHostingStatus{Phase: AppPhaseConverging},
+			appCfg, configErr := statusAppConfig(pod, containerName, appID)
+			if configErr != nil {
+				log.G(ctx).WithError(configErr).Warnf("Skipping lifecycle recovery for container %s of pod %s/%s", containerName, pod.Namespace, pod.Name)
+				continue
 			}
 			d.reconcileStatusApp(ctx, appCfg)
 		}
@@ -452,6 +443,43 @@ func (d *XEDriver) GetPodStatus(ctx context.Context, pod *v1.Pod) (*v1.Pod, erro
 	}
 
 	return statusPod, nil
+}
+
+// statusAppConfig carries the same package policy as initial deployment into
+// status-triggered recovery. ReconcileApp may need to copy a missing package;
+// an image URL alone cannot authorize ignoring Never, credentials or an
+// explicit destination. Reuse the normal annotation parsers without requiring
+// unrelated environment or network configuration to be rebuilt for observation.
+func statusAppConfig(pod *v1.Pod, containerName, appID string) (*AppHostingConfig, error) {
+	packageDest, err := getPackageDest(pod)
+	if err != nil {
+		return nil, err
+	}
+	for _, container := range pod.Spec.Containers {
+		if container.Name != containerName {
+			continue
+		}
+		return &AppHostingConfig{
+			Metadata: AppHostingMetadata{
+				AppName:       appID,
+				ContainerName: containerName,
+				PodName:       pod.Name,
+				PodNamespace:  pod.Namespace,
+				PodUID:        string(pod.UID),
+				Pod:           pod,
+			},
+			Spec: AppHostingSpec{
+				ImagePath:        container.Image,
+				DesiredState:     AppDesiredStateRunning,
+				ImagePullPolicy:  container.ImagePullPolicy,
+				PackageDest:      packageDest,
+				PackageTimeout:   getPackageTimeout(pod),
+				ImagePullSecrets: pod.Spec.ImagePullSecrets,
+			},
+			Status: AppHostingStatus{Phase: AppPhaseConverging},
+		}, nil
+	}
+	return nil, fmt.Errorf("container %s is absent from the Pod spec", containerName)
 }
 
 // recoverMissingContainers kicks off a background install for any container
@@ -510,13 +538,19 @@ func (d *XEDriver) recoverMissingContainers(ctx context.Context, pod *v1.Pod, di
 				name, pod.Namespace, pod.Name)
 			continue
 		}
-		if !d.tryMarkInstallInFlight(cfg.AppName()) {
-			log.G(ctx).Debugf("Recovery: install already in flight for container %s (appID=%s)", name, cfg.AppName())
-			continue
-		}
 		// Copy the config — the slice it points into is local to this
 		// function and the goroutine outlives the call.
 		cfgCopy := *cfg
+		if !d.tryMarkStatusRecoveryInFlight(&cfgCopy) {
+			log.G(ctx).Debugf("Recovery: install already in flight for container %s (appID=%s)", name, cfg.AppName())
+			continue
+		}
+		if cfgCopy.Status.PendingOperation != "" {
+			// Configuration disappearance cannot turn an accepted operation into
+			// permission for another copy/install. Observe its native progress first.
+			d.launchStatusRecovery(ctx, cfgCopy)
+			continue
+		}
 		detachedCtx := correlation.DetachedContext(ctx)
 		podNamespace, podName, podUID := pod.Namespace, pod.Name, string(pod.UID)
 		log.G(ctx).Infof("Recovery: spawning install for missing container %s (appID=%s) of pod %s/%s",
@@ -559,20 +593,27 @@ func (d *XEDriver) recoverMissingContainers(ctx context.Context, pod *v1.Pod, di
 // Status observation may request a lifecycle transition, but the mutation
 // must remain fenced until the asynchronous app operation converges. Keep the
 // status call non-blocking and use the same in-flight deduplication as missing
-// container recovery. Without maintenance enabled, preserve existing behavior.
+// container recovery: even one unguarded pass may copy a package for minutes.
+// Without maintenance enabled, run only one pass and let later status cycles
+// continue reconciliation; guarded recovery retains its full convergence fence.
 func (d *XEDriver) reconcileStatusApp(ctx context.Context, cfg *AppHostingConfig) {
-	if d.maintenanceMutationGuard == nil {
-		d.ReconcileApp(ctx, cfg)
-		return
-	}
-	if !d.tryMarkInstallInFlight(cfg.AppName()) {
-		return
-	}
 	copy := *cfg
+	if !d.tryMarkStatusRecoveryInFlight(&copy) {
+		return
+	}
+	d.launchStatusRecovery(ctx, copy)
+}
+
+// The caller owns the per-app in-flight slot and has restored pending evidence.
+func (d *XEDriver) launchStatusRecovery(ctx context.Context, copy AppHostingConfig) {
 	go func() {
-		defer d.clearInstallInFlight(copy.AppName())
+		defer d.finishStatusRecovery(&copy)
 		bgCtx, cancel := context.WithTimeout(correlation.DetachedContext(ctx), 30*time.Minute)
 		defer cancel()
+		if d.maintenanceMutationGuard == nil {
+			d.ReconcileApp(bgCtx, &copy)
+			return
+		}
 		err := d.withMaintenanceMutation(bgCtx, func(writeCtx context.Context) error {
 			return d.convergeStatusApp(writeCtx, &copy, 4*time.Second)
 		})
