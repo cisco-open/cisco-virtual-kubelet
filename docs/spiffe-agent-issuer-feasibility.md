@@ -1,5 +1,10 @@
 # SPIFFE agent and issuer integration findings
 
+The [focused upstream proposal](spire-bounded-attestation-proposal.md) develops
+the approved-key, reattestation and workload-cap candidate, including fail-closed
+version compatibility and explicit bounded-overlap limits. It is a discussion
+draft, not submitted or implemented.
+
 Assessment: 7 December 2026, on `pr/johalley/spiffe-device-workload-plan`.
 Scope: isolated SPIRE v1.16.0 source experiments, pinned to
 `872c1d55b4d5ac7fc1bf05f0760f2ca740ab37aa`. No CVK production code,

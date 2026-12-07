@@ -11,6 +11,12 @@ The [agent/issuer feasibility assessment](spiffe-agent-issuer-feasibility.md)
 now demonstrates component-level key binding and absolute expiry enforcement.
 Its isolated patches are experiments, not CVK or deployable SPIRE features.
 
+The [upstream SPIRE proposal](spire-bounded-attestation-proposal.md) now defines
+the candidate required contract and compatibility tests. Its bounded-certificate
+approach does not provide immediate policy shortening or atomic generation
+exclusion; adoption requires review against this design's stronger lifecycle
+requirements. CVK implementation remains gated.
+
 ## Recommendation and outstanding gates
 
 Use a security-admin-operated enrollment service, a Cisco SUDI/BIV verifier,
