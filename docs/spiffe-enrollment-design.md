@@ -1,11 +1,15 @@
 # Protected SPIFFE enrollment and instance binding
 
-Status: proposed for review, 6 December 2026. **Design only; implementation is
-not authorized by this document.** This develops the
+Status: proposed for review, 6 December 2026; agent/issuer findings incorporated
+7 December. **Product implementation remains gated for review.** This develops the
 [optional workload-security plan](spiffe-workload-identity-plan.md) using the
 [retained feasibility results](spiffe-feasibility-findings.md). The assessed
 CVK runtime baseline is `e962dd0d`; evidence and harnesses are at `4e8fc6c1`.
 The separate December telemetry changes remain independent.
+
+The [agent/issuer feasibility assessment](spiffe-agent-issuer-feasibility.md)
+now demonstrates component-level key binding and absolute expiry enforcement.
+Its isolated patches are experiments, not CVK or deployable SPIRE features.
 
 ## Recommendation and outstanding gates
 
@@ -22,10 +26,13 @@ There are three blocking design-to-implementation gates:
 
 1. **Agent and issuer key binding.** SPIRE 1.16's server NodeAttestor interface receives
    the attestation payload and challenge responses, not the actual node CSR.
-   A plugin cannot compare its asserted public key with the key that the server
+   That NodeAttestor alone cannot compare its asserted key with the key the server
    signs. Its agent also needs a qualified path to expose the actual node key's
    public data and prove possession. Require reviewed integrations on both sides;
    do not promote the successful bearer join-token experiment into production.
+   A companion CredentialComposer can perform the server-side SPKI comparison;
+   the new findings refine the smallest upstream changes needed for the full
+   protocol and mandatory expiry.
 2. **Approved boot reference.** The captured Cisco KGV signature is valid but
    its publisher revocation status is unqualified. The strict policy below
    cannot authorize the pilot from that bundle today. Complete package coverage
@@ -302,13 +309,21 @@ does not expose that CSR to the attestor. Consequently a custom attestor that
 checks a public key supplied only in its payload would leave a substitution
 gap. Peer IP is also unsuitable with DHCP, NAT or a relaying client.
 
-First assess a small upstreamable issuer/API change that exposes an immutable,
-core-validated CSR/SPKI and request context to the attestor and enforces the
-comparison before node signing. The same issuer boundary must enforce binding
-expiry on node renewal and workload signing; a one-time attestor is insufficient.
-Evaluate exact node-ban, entry deletion and cache behavior with the pinned
-version. A registration controller polling by itself cannot guarantee an
-issuance deadline during controller failure.
+The subsequent [component tests](spiffe-agent-issuer-feasibility.md) demonstrate
+that a companion CredentialComposer can compare the actual signing key against
+an approved SPKI using existing APIs. It does not see CSR bytes, cap X.509
+validity or provide mandatory authorization semantics. This is a smaller
+key-binding control than a new NodeAttestor CSR-context API, but not the complete
+enrollment contract.
+
+Review an attestor-returned approved SPKI and absolute expiry as the minimal
+upstream candidate: core validates the actual CSR, compares the key and caps
+node validity. Assess required reattestation and a workload validity cap based
+on the authenticated node certificate, alongside the more general mandatory
+per-sign authorizer alternative. The prototype proves a local CA cap and
+post-sign check; it does not implement these proposed SDK fields, a durable
+grant protocol or replica fencing. A registration controller polling by itself
+cannot guarantee an issuance deadline during controller failure.
 
 An agent-side integration is also mandatory: stock SPIRE creates its node key
 inside KeyManager and builds the CSR separately from the NodeAttestor payload.

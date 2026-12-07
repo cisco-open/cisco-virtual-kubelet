@@ -1,0 +1,652 @@
+diff --git a/pkg/agent/attestor/node/node.go b/pkg/agent/attestor/node/node.go
+index 6f80cc6..fd91162 100644
+--- a/pkg/agent/attestor/node/node.go
++++ b/pkg/agent/attestor/node/node.go
+@@ -51,6 +51,9 @@ type Config struct {
+ 	// LoadBalancingConfig is an optional, opaque payload used as the
+ 	// loadBalancingConfig field of the gRPC service config.
+ 	LoadBalancingConfig string
++	// CVKBindingContext is an isolated feasibility seam for the selected key.
++	// It is not a supported plugin SDK or complete enrollment protocol.
++	CVKBindingContext bool
+ }
+ 
+ type attestor struct {
+@@ -229,6 +232,14 @@ func (a *attestor) newSVID(ctx context.Context, key keymanager.Key, bundle *spif
+ 	if err != nil {
+ 		return nil, nil, false, fmt.Errorf("failed to generate CSR for attestation: %w", err)
+ 	}
++	if a.c.CVKBindingContext {
++		binding, err := newCVKBinding(key, csr)
++		if err != nil {
++			return nil, nil, false, err
++		}
++		defer binding.close()
++		ctx = context.WithValue(ctx, cvkBindingContextKey{}, binding)
++	}
+ 
+ 	newSVID, reattestable, err := a.getSVID(ctx, conn, csr, a.c.NodeAttestor)
+ 	if err != nil {
+diff --git a/pkg/server/api/agent/v1/service.go b/pkg/server/api/agent/v1/service.go
+index d4bb911..5157a2f 100644
+--- a/pkg/server/api/agent/v1/service.go
++++ b/pkg/server/api/agent/v1/service.go
+@@ -43,6 +43,8 @@ type Config struct {
+ 	TrustDomain                spiffeid.TrustDomain
+ 	AgentSpiffeIdAsSelector    bool
+ 	AllowNonconformingAgentIDs bool
++	// CVKRequireCSRSignature is an isolated feasibility switch, not an upstream API.
++	CVKRequireCSRSignature bool
+ }
+ 
+ // Service implements the v1 agent service
+@@ -56,6 +58,7 @@ type Service struct {
+ 	td                         spiffeid.TrustDomain
+ 	AgentSpiffeIdAsSelector    bool
+ 	allowNonconformingAgentIDs bool
++	cvkRequireCSRSignature     bool
+ }
+ 
+ // New creates a new agent service
+@@ -68,6 +71,7 @@ func New(config Config) *Service {
+ 		td:                         config.TrustDomain,
+ 		AgentSpiffeIdAsSelector:    config.AgentSpiffeIdAsSelector,
+ 		allowNonconformingAgentIDs: config.AllowNonconformingAgentIDs,
++		cvkRequireCSRSignature:     config.CVKRequireCSRSignature,
+ 	}
+ }
+ 
+@@ -629,6 +633,11 @@ func (s *Service) signSvid(ctx context.Context, agentID spiffeid.ID, csr []byte,
+ 	if err != nil {
+ 		return nil, commonapi.MakeErr(log, codes.InvalidArgument, "failed to parse CSR", err)
+ 	}
++	if s.cvkRequireCSRSignature {
++		if err := parsedCsr.CheckSignature(); err != nil {
++			return nil, commonapi.MakeErr(log, codes.InvalidArgument, "invalid CSR signature", err)
++		}
++	}
+ 
+ 	// Sign a new X509 SVID
+ 	x509Svid, err := s.ca.SignAgentX509SVID(ctx, ca.AgentX509SVIDParams{
+diff --git a/pkg/agent/attestor/node/cvk_binding.go b/pkg/agent/attestor/node/cvk_binding.go
+new file mode 100644
+index 0000000..2c372f4
+--- /dev/null
++++ b/pkg/agent/attestor/node/cvk_binding.go
+@@ -0,0 +1,94 @@
++package attestor
++
++// This file is an isolated feasibility prototype. It deliberately does not
++// expose arbitrary signing or implement a complete CAF enrollment protocol.
++import (
++	"context"
++	"crypto"
++	"crypto/rand"
++	"crypto/sha256"
++	"crypto/x509"
++	"errors"
++	"sync"
++
++	"github.com/spiffe/spire/pkg/agent/plugin/keymanager"
++	"github.com/spiffe/spire/pkg/common/cryptoutil"
++)
++
++type cvkBindingContextKey struct{}
++
++// CVKBinding exposes only public request context and one constrained proof.
++// A real plugin integration still needs a reviewed host-service/SDK transport.
++type CVKBinding struct {
++	mu      sync.Mutex
++	key     keymanager.Key
++	spki    []byte
++	csrHash [32]byte
++	used    bool
++}
++
++func newCVKBinding(key keymanager.Key, csr []byte) (*CVKBinding, error) {
++	parsed, err := x509.ParseCertificateRequest(csr)
++	if err != nil {
++		return nil, err
++	}
++	if err := parsed.CheckSignature(); err != nil {
++		return nil, err
++	}
++	match, err := cryptoutil.PublicKeyEqual(parsed.PublicKey, key.Public())
++	if err != nil {
++		return nil, err
++	}
++	if !match {
++		return nil, errors.New("feasibility CSR and selected key differ")
++	}
++	spki, err := x509.MarshalPKIXPublicKey(key.Public())
++	if err != nil {
++		return nil, err
++	}
++	return &CVKBinding{key: key, spki: spki, csrHash: sha256.Sum256(csr)}, nil
++}
++
++func CVKBindingFromContext(ctx context.Context) (*CVKBinding, bool) {
++	b, ok := ctx.Value(cvkBindingContextKey{}).(*CVKBinding)
++	return b, ok
++}
++
++func (b *CVKBinding) PublicContext() ([]byte, [32]byte) {
++	return append([]byte(nil), b.spki...), b.csrHash
++}
++
++// CVKBindingDigest is a versioned test transcript: actual CSR digest plus a
++// fresh 32-byte issuer nonce. It is not the final management binding transcript.
++func CVKBindingDigest(csrHash [32]byte, challenge []byte) [32]byte {
++	h := sha256.New()
++	h.Write([]byte("cvk-spire-key-binding-feasibility-v1\x00"))
++	h.Write(csrHash[:])
++	h.Write(challenge)
++	var digest [32]byte
++	copy(digest[:], h.Sum(nil))
++	return digest
++}
++
++func (b *CVKBinding) SignChallenge(ctx context.Context, challenge []byte) ([]byte, error) {
++	if err := ctx.Err(); err != nil {
++		return nil, err
++	}
++	if len(challenge) != 32 {
++		return nil, errors.New("feasibility challenge must be 32 bytes")
++	}
++	b.mu.Lock()
++	defer b.mu.Unlock()
++	if b.key == nil || b.used {
++		return nil, errors.New("feasibility context closed or already used")
++	}
++	b.used = true
++	digest := CVKBindingDigest(b.csrHash, challenge)
++	return b.key.Sign(rand.Reader, digest[:], crypto.SHA256)
++}
++
++func (b *CVKBinding) close() {
++	b.mu.Lock()
++	defer b.mu.Unlock()
++	b.key = nil
++}
+diff --git a/pkg/agent/attestor/node/cvk_binding_test.go b/pkg/agent/attestor/node/cvk_binding_test.go
+new file mode 100644
+index 0000000..5c61a05
+--- /dev/null
++++ b/pkg/agent/attestor/node/cvk_binding_test.go
+@@ -0,0 +1,228 @@
++package attestor_test
++
++// This initial-attestation feasibility test uses the real memory KeyManager
++// plugin and real node attestor core. Its TLS test issuer is deliberately small;
++// the separate AgentAPI tests exercise the real SPIRE server CA and composers.
++import (
++	"bytes"
++	"context"
++	"crypto/ecdsa"
++	"crypto/rand"
++	"crypto/sha256"
++	"crypto/tls"
++	"crypto/x509"
++	"encoding/json"
++	"errors"
++	"math/big"
++	"net"
++	"net/url"
++	"sync"
++	"testing"
++	"time"
++
++	"github.com/sirupsen/logrus/hooks/test"
++	agentv1 "github.com/spiffe/spire-api-sdk/proto/spire/api/server/agent/v1"
++	bundlev1 "github.com/spiffe/spire-api-sdk/proto/spire/api/server/bundle/v1"
++	"github.com/spiffe/spire-api-sdk/proto/spire/api/types"
++	attestor "github.com/spiffe/spire/pkg/agent/attestor/node"
++	"github.com/spiffe/spire/pkg/agent/plugin/keymanager"
++	"github.com/spiffe/spire/pkg/agent/plugin/keymanager/memory"
++	"github.com/spiffe/spire/pkg/agent/plugin/nodeattestor"
++	"github.com/spiffe/spire/pkg/common/catalog"
++	"github.com/spiffe/spire/pkg/common/telemetry"
++	"github.com/spiffe/spire/test/fakes/fakeagentcatalog"
++	"github.com/spiffe/spire/test/plugintest"
++	"github.com/spiffe/spire/test/spiretest"
++	"github.com/stretchr/testify/require"
++	"google.golang.org/grpc"
++	"google.golang.org/grpc/codes"
++	"google.golang.org/grpc/credentials"
++	"google.golang.org/grpc/status"
++)
++
++type cvkAgentPayload struct {
++	SPKI    []byte
++	CSRHash [32]byte
++}
++type cvkContextAttestor struct {
++	catalog.PluginInfo
++	mu      sync.Mutex
++	saved   *attestor.CVKBinding
++	corrupt bool
++	abort   bool
++	tamper  bool
++}
++
++func (*cvkContextAttestor) Name() string { return "cvk_binding" }
++func (a *cvkContextAttestor) Attest(ctx context.Context, stream nodeattestor.ServerStream) error {
++	binding, ok := attestor.CVKBindingFromContext(ctx)
++	if !ok {
++		return errors.New("feasibility selected-key context unavailable")
++	}
++	a.mu.Lock()
++	a.saved = binding
++	a.mu.Unlock()
++	if a.abort {
++		return errors.New("fixture aborted before proof")
++	}
++	spki, csrHash := binding.PublicContext()
++	if a.tamper {
++		spki[len(spki)-1] ^= 1
++	}
++	payload, err := json.Marshal(cvkAgentPayload{SPKI: spki, CSRHash: csrHash})
++	if err != nil {
++		return err
++	}
++	challenge, err := stream.SendAttestationData(ctx, nodeattestor.AttestationData{Type: "cvk_binding", Payload: payload})
++	if err != nil {
++		return err
++	}
++	proof, err := binding.SignChallenge(ctx, challenge)
++	if err != nil {
++		return err
++	}
++	if a.corrupt {
++		proof[len(proof)-1] ^= 1
++	}
++	_, err = stream.SendChallengeResponse(ctx, proof)
++	return err
++}
++
++type cvkBindingIssuer struct {
++	agentv1.UnimplementedAgentServer
++	ca              *x509.Certificate
++	mu              sync.Mutex
++	observedSPKI    []byte
++	observedCSRHash [32]byte
++	proofVerified   bool
++}
++
++func (s *cvkBindingIssuer) AttestAgent(stream agentv1.Agent_AttestAgentServer) error {
++	request, err := stream.Recv()
++	if err != nil {
++		return err
++	}
++	params := request.GetParams()
++	csr, err := x509.ParseCertificateRequest(params.GetParams().GetCsr())
++	if err != nil || csr.CheckSignature() != nil {
++		return status.Error(codes.InvalidArgument, "bad CSR")
++	}
++	var payload cvkAgentPayload
++	if err := json.Unmarshal(params.GetData().GetPayload(), &payload); err != nil {
++		return status.Error(codes.PermissionDenied, "bad context")
++	}
++	csrHash := sha256.Sum256(params.GetParams().GetCsr())
++	if !bytes.Equal(payload.SPKI, csr.RawSubjectPublicKeyInfo) || payload.CSRHash != csrHash {
++		return status.Error(codes.PermissionDenied, "actual CSR and context differ")
++	}
++	challenge := make([]byte, 32)
++	if _, err := rand.Read(challenge); err != nil {
++		return err
++	}
++	if err := stream.Send(&agentv1.AttestAgentResponse{Step: &agentv1.AttestAgentResponse_Challenge{Challenge: challenge}}); err != nil {
++		return err
++	}
++	response, err := stream.Recv()
++	if err != nil {
++		return err
++	}
++	key, ok := csr.PublicKey.(*ecdsa.PublicKey)
++	if !ok {
++		return status.Error(codes.PermissionDenied, "unsupported key")
++	}
++	// Independently compute the versioned transcript rather than call the
++	// agent implementation under test.
++	hash := sha256.New()
++	hash.Write([]byte("cvk-spire-key-binding-feasibility-v1\x00"))
++	hash.Write(csrHash[:])
++	hash.Write(challenge)
++	if !ecdsa.VerifyASN1(key, hash.Sum(nil), response.GetChallengeResponse()) {
++		return status.Error(codes.PermissionDenied, "invalid key proof")
++	}
++	s.mu.Lock()
++	s.observedSPKI = append([]byte(nil), csr.RawSubjectPublicKeyInfo...)
++	s.observedCSRHash = csrHash
++	s.proofVerified = true
++	s.mu.Unlock()
++	id, _ := url.Parse("spiffe://domain.test/spire/agent/cvk_binding/fixture")
++	now := time.Now()
++	template := &x509.Certificate{SerialNumber: big.NewInt(42), URIs: []*url.URL{id}, NotBefore: now.Add(-time.Minute), NotAfter: now.Add(time.Minute), KeyUsage: x509.KeyUsageDigitalSignature}
++	der, err := x509.CreateCertificate(rand.Reader, template, s.ca, csr.PublicKey, caKey)
++	if err != nil {
++		return err
++	}
++	return stream.Send(&agentv1.AttestAgentResponse{Step: &agentv1.AttestAgentResponse_Result_{Result: &agentv1.AttestAgentResponse_Result{Svid: &types.X509SVID{Id: &types.SPIFFEID{TrustDomain: trustDomain.Name(), Path: "/spire/agent/cvk_binding/fixture"}, CertChain: [][]byte{der}}}}})
++}
++
++func TestCVKBindingSelectedAgentKey(t *testing.T) {
++	for _, tc := range []struct {
++		name                            string
++		enabled, corrupt, abort, tamper bool
++		wantError                       string
++	}{
++		{name: "actual_KeyManager_CSR_context_proof_and_certificate_match", enabled: true},
++		{name: "stock_NodeAttestor_context_does_not_expose_selected_key", wantError: "selected-key context unavailable"},
++		{name: "invalid_context_proof_is_rejected", enabled: true, corrupt: true, wantError: "invalid key proof"},
++		{name: "modified_public_context_is_rejected", enabled: true, tamper: true, wantError: "actual CSR and context differ"},
++		{name: "unused_context_closed_when_attestation_aborts", enabled: true, abort: true, wantError: "fixture aborted before proof"},
++	} {
++		t.Run(tc.name, func(t *testing.T) {
++			km := new(keymanager.V1)
++			plugintest.Load(t, memory.BuiltIn(), km)
++			na := &cvkContextAttestor{corrupt: tc.corrupt, abort: tc.abort, tamper: tc.tamper}
++			cat := fakeagentcatalog.New()
++			cat.SetKeyManager(km)
++			cat.SetNodeAttestor(na)
++			caCert := createCACertificate(t)
++			serverCert := createServerCertificate(t, caCert)
++			issuer := &cvkBindingIssuer{ca: caCert}
++			server := grpc.NewServer(grpc.Creds(credentials.NewTLS(&tls.Config{Certificates: []tls.Certificate{{Certificate: [][]byte{serverCert.Raw}, PrivateKey: serverKey}}, MinVersion: tls.VersionTLS12})))
++			agentv1.RegisterAgentServer(server, issuer)
++			bundlev1.RegisterBundleServer(server, &fakeBundleService{bundle: &types.Bundle{TrustDomain: trustDomain.Name(), X509Authorities: []*types.X509Certificate{{Asn1: caCert.Raw}}}})
++			listener, err := net.Listen("tcp", "127.0.0.1:0")
++			require.NoError(t, err)
++			t.Cleanup(func() { listener.Close() })
++			spiretest.ServeGRPCServerOnListener(t, server, listener)
++			log, _ := test.NewNullLogger()
++			core := attestor.New(&attestor.Config{Catalog: cat, Metrics: telemetry.Blackhole{}, Storage: prepareTestDir(t, nil, nil, false), Log: log, TrustDomain: trustDomain, BootstrapTrustBundle: []*x509.Certificate{caCert}, ServerAddress: listener.Addr().String(), NodeAttestor: na, CVKBindingContext: tc.enabled})
++			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
++			defer cancel()
++			result, err := core.Attest(ctx)
++			if tc.wantError != "" {
++				require.ErrorContains(t, err, tc.wantError)
++				require.Nil(t, result)
++				if tc.abort {
++					na.mu.Lock()
++					saved := na.saved
++					na.mu.Unlock()
++					require.NotNil(t, saved)
++					_, err := saved.SignChallenge(context.Background(), make([]byte, 32))
++					require.ErrorContains(t, err, "closed or already used")
++				}
++				return
++			}
++			require.NoError(t, err)
++			keys, err := km.GetKeys(context.Background())
++			require.NoError(t, err)
++			require.Len(t, keys, 1)
++			selectedSPKI, err := x509.MarshalPKIXPublicKey(keys[0].Public())
++			require.NoError(t, err)
++			returnedSPKI, err := x509.MarshalPKIXPublicKey(result.Key.Public())
++			require.NoError(t, err)
++			issuer.mu.Lock()
++			observed := append([]byte(nil), issuer.observedSPKI...)
++			verified := issuer.proofVerified
++			issuer.mu.Unlock()
++			require.True(t, verified)
++			require.Equal(t, selectedSPKI, observed)
++			require.Equal(t, selectedSPKI, returnedSPKI)
++			require.Equal(t, selectedSPKI, result.SVID[0].RawSubjectPublicKeyInfo)
++			require.NoError(t, result.SVID[0].CheckSignatureFrom(caCert))
++			na.mu.Lock()
++			saved := na.saved
++			na.mu.Unlock()
++			_, err = saved.SignChallenge(context.Background(), make([]byte, 32))
++			require.ErrorContains(t, err, "closed or already used")
++		})
++	}
++}
+diff --git a/pkg/server/api/agent/v1/cvk_binding_test.go b/pkg/server/api/agent/v1/cvk_binding_test.go
+new file mode 100644
+index 0000000..13ccd7e
+--- /dev/null
++++ b/pkg/server/api/agent/v1/cvk_binding_test.go
+@@ -0,0 +1,242 @@
++package agent_test
++
++// Isolated feasibility tests: actual AgentAPI gRPC, real SPIRE CA and SDK
++// NodeAttestor/CredentialComposer plugins. No CAF or hardware attestation claim.
++import (
++	"bytes"
++	"context"
++	"crypto/ecdsa"
++	"crypto/elliptic"
++	"crypto/rand"
++	"crypto/sha256"
++	"crypto/x509"
++	"encoding/json"
++	"sync"
++	"sync/atomic"
++	"testing"
++	"time"
++
++	"github.com/sirupsen/logrus/hooks/test"
++	agentv1 "github.com/spiffe/spire-api-sdk/proto/spire/api/server/agent/v1"
++	"github.com/spiffe/spire-api-sdk/proto/spire/api/types"
++	ccv1 "github.com/spiffe/spire-plugin-sdk/proto/spire/plugin/server/credentialcomposer/v1"
++	nav1 "github.com/spiffe/spire-plugin-sdk/proto/spire/plugin/server/nodeattestor/v1"
++	"github.com/spiffe/spire/pkg/common/catalog"
++	"github.com/spiffe/spire/pkg/common/telemetry"
++	"github.com/spiffe/spire/pkg/common/x509util"
++	agent "github.com/spiffe/spire/pkg/server/api/agent/v1"
++	"github.com/spiffe/spire/pkg/server/ca"
++	"github.com/spiffe/spire/pkg/server/credtemplate"
++	"github.com/spiffe/spire/pkg/server/credvalidator"
++	"github.com/spiffe/spire/pkg/server/plugin/credentialcomposer"
++	"github.com/spiffe/spire/pkg/server/plugin/nodeattestor"
++	"github.com/spiffe/spire/test/clock"
++	"github.com/spiffe/spire/test/fakes/fakehealthchecker"
++	"github.com/spiffe/spire/test/plugintest"
++	"github.com/stretchr/testify/require"
++	"google.golang.org/grpc/codes"
++	"google.golang.org/grpc/status"
++)
++
++const cvkBindingID = "spiffe://example.org/spire/agent/cvk_binding/fixture"
++
++type cvkProofPayload struct {
++	SPKI    []byte
++	CSRHash [32]byte
++}
++type cvkApprovedKey struct {
++	mu       sync.Mutex
++	spki     []byte
++	approved bool
++}
++
++func (g *cvkApprovedKey) approve() { g.mu.Lock(); defer g.mu.Unlock(); g.approved = true }
++func (g *cvkApprovedKey) matches(spki []byte) bool {
++	g.mu.Lock()
++	defer g.mu.Unlock()
++	return g.approved && bytes.Equal(g.spki, spki)
++}
++
++func cvkProofDigest(csrHash [32]byte, challenge []byte) [32]byte {
++	h := sha256.New()
++	h.Write([]byte("cvk-spire-key-binding-feasibility-v1\x00"))
++	h.Write(csrHash[:])
++	h.Write(challenge)
++	var result [32]byte
++	copy(result[:], h.Sum(nil))
++	return result
++}
++
++type cvkProofAttestor struct {
++	nav1.UnimplementedNodeAttestorServer
++	grant  *cvkApprovedKey
++	proofs atomic.Int32
++}
++
++func (p *cvkProofAttestor) Attest(stream nav1.NodeAttestor_AttestServer) error {
++	req, err := stream.Recv()
++	if err != nil {
++		return err
++	}
++	var payload cvkProofPayload
++	if json.Unmarshal(req.GetPayload(), &payload) != nil || !bytes.Equal(payload.SPKI, p.grant.spki) {
++		return status.Error(codes.PermissionDenied, "unapproved proof key")
++	}
++	publicKey, err := x509.ParsePKIXPublicKey(payload.SPKI)
++	if err != nil {
++		return status.Error(codes.PermissionDenied, "invalid proof key")
++	}
++	key, ok := publicKey.(*ecdsa.PublicKey)
++	if !ok {
++		return status.Error(codes.PermissionDenied, "unsupported proof key")
++	}
++	challenge := make([]byte, 32)
++	if _, err := rand.Read(challenge); err != nil {
++		return err
++	}
++	if err := stream.Send(&nav1.AttestResponse{Response: &nav1.AttestResponse_Challenge{Challenge: challenge}}); err != nil {
++		return err
++	}
++	response, err := stream.Recv()
++	if err != nil {
++		return err
++	}
++	digest := cvkProofDigest(payload.CSRHash, challenge)
++	if !ecdsa.VerifyASN1(key, digest[:], response.GetChallengeResponse()) {
++		return status.Error(codes.PermissionDenied, "invalid key proof")
++	}
++	p.proofs.Add(1)
++	p.grant.approve()
++	return stream.Send(&nav1.AttestResponse{Response: &nav1.AttestResponse_AgentAttributes{AgentAttributes: &nav1.AgentAttributes{SpiffeId: cvkBindingID}}})
++}
++
++type cvkKeyComposer struct {
++	ccv1.UnimplementedCredentialComposerServer
++	grant *cvkApprovedKey
++	calls atomic.Int32
++}
++
++func (p *cvkKeyComposer) ComposeAgentX509SVID(_ context.Context, req *ccv1.ComposeAgentX509SVIDRequest) (*ccv1.ComposeAgentX509SVIDResponse, error) {
++	p.calls.Add(1)
++	if req.SpiffeId != cvkBindingID || !p.grant.matches(req.PublicKey) {
++		return nil, status.Error(codes.PermissionDenied, "approved proof key and issuance key differ")
++	}
++	return &ccv1.ComposeAgentX509SVIDResponse{Attributes: req.Attributes}, nil
++}
++
++func cvkRealCA(t *testing.T, composer credentialcomposer.CredentialComposer) (*ca.CA, *x509.Certificate) {
++	t.Helper()
++	clk := clock.NewMock(t)
++	config := credtemplate.Config{TrustDomain: td, Clock: clk, X509CATTL: time.Hour, AgentSVIDTTL: time.Minute, X509SVIDTTL: time.Minute}
++	if composer != nil {
++		config.CredentialComposers = []credentialcomposer.CredentialComposer{composer}
++	}
++	builder, err := credtemplate.NewBuilder(config)
++	require.NoError(t, err)
++	validator, err := credvalidator.New(credvalidator.Config{TrustDomain: td, Clock: clk})
++	require.NoError(t, err)
++	signer, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
++	require.NoError(t, err)
++	template, err := builder.BuildSelfSignedX509CATemplate(context.Background(), credtemplate.SelfSignedX509CAParams{PublicKey: signer.Public()})
++	require.NoError(t, err)
++	cert, err := x509util.CreateCertificate(template, template, signer.Public(), signer)
++	require.NoError(t, err)
++	log, _ := test.NewNullLogger()
++	result := ca.NewCA(ca.Config{Log: log, Metrics: telemetry.Blackhole{}, CredBuilder: builder, CredValidator: validator, TrustDomain: td, HealthChecker: fakehealthchecker.New()})
++	result.SetX509CA(&ca.X509CA{Signer: signer, Certificate: cert, NotAfter: cert.NotAfter})
++	return result, cert
++}
++
++func TestCVKBindingAgentAPI(t *testing.T) {
++	for _, tc := range []struct {
++		name                                             string
++		substitute, composer, checkCSR, badCSR, badProof bool
++		wantCode                                         codes.Code
++		wantProofs, wantComposer                         int32
++	}{
++		{name: "stock_accepts_proof_A_with_CSR_B", substitute: true, wantProofs: 1},
++		{name: "supported_composer_rejects_proof_A_with_CSR_B", substitute: true, composer: true, wantCode: codes.Internal, wantProofs: 1, wantComposer: 1},
++		{name: "supported_composer_accepts_matching_A", composer: true, wantProofs: 1, wantComposer: 1},
++		{name: "stock_accepts_invalid_CSR_signature", badCSR: true, wantProofs: 1},
++		{name: "composer_alone_cannot_validate_CSR_signature", badCSR: true, composer: true, wantProofs: 1, wantComposer: 1},
++		{name: "core_signature_guard_rejects_invalid_CSR_signature", badCSR: true, composer: true, checkCSR: true, wantCode: codes.InvalidArgument, wantProofs: 1},
++		{name: "core_signature_and_composer_accept_matching_A", composer: true, checkCSR: true, wantProofs: 1, wantComposer: 1},
++		{name: "fresh_challenge_rejects_invalid_proof", badProof: true, composer: true, checkCSR: true, wantCode: codes.PermissionDenied},
++	} {
++		t.Run(tc.name, func(t *testing.T) {
++			keyA, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
++			require.NoError(t, err)
++			keyB, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
++			require.NoError(t, err)
++			spkiA, err := x509.MarshalPKIXPublicKey(keyA.Public())
++			require.NoError(t, err)
++			csrA, err := x509.CreateCertificateRequest(rand.Reader, &x509.CertificateRequest{}, keyA)
++			require.NoError(t, err)
++			csr := append([]byte(nil), csrA...)
++			expectedKey := keyA.Public()
++			if tc.substitute {
++				csr, err = x509.CreateCertificateRequest(rand.Reader, &x509.CertificateRequest{}, keyB)
++				require.NoError(t, err)
++				expectedKey = keyB.Public()
++			}
++			if tc.badCSR {
++				csr[len(csr)-1] ^= 1
++				parsed, err := x509.ParseCertificateRequest(csr)
++				require.NoError(t, err)
++				require.Error(t, parsed.CheckSignature())
++			}
++			grant := &cvkApprovedKey{spki: spkiA}
++			plugin := &cvkProofAttestor{grant: grant}
++			facade := new(nodeattestor.V1)
++			plugintest.Load(t, catalog.MakeBuiltIn("cvk_binding", nav1.NodeAttestorPluginServer(plugin)), facade)
++			composerPlugin := &cvkKeyComposer{grant: grant}
++			var composer credentialcomposer.CredentialComposer
++			if tc.composer {
++				cc := new(credentialcomposer.V1)
++				plugintest.Load(t, catalog.MakeBuiltIn("cvk_binding", ccv1.CredentialComposerPluginServer(composerPlugin)), cc)
++				composer = cc
++			}
++			realCA, caCert := cvkRealCA(t, composer)
++			service := setupServiceTest(t, time.Minute, false, func(c *agent.Config) { c.ServerCA = realCA; c.CVKRequireCSRSignature = tc.checkCSR })
++			defer service.Cleanup()
++			service.rateLimiter.count = 1
++			service.cat.SetNodeAttestor(facade)
++			callCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
++			defer cancel()
++			stream, err := service.client.AttestAgent(callCtx)
++			require.NoError(t, err)
++			payload, err := json.Marshal(cvkProofPayload{SPKI: spkiA, CSRHash: sha256.Sum256(csrA)})
++			require.NoError(t, err)
++			require.NoError(t, stream.Send(&agentv1.AttestAgentRequest{Step: &agentv1.AttestAgentRequest_Params_{Params: &agentv1.AttestAgentRequest_Params{Data: &types.AttestationData{Type: "cvk_binding", Payload: payload}, Params: &agentv1.AgentX509SVIDParams{Csr: csr}}}}))
++			challenge, err := stream.Recv()
++			require.NoError(t, err)
++			require.Len(t, challenge.GetChallenge(), 32)
++			digest := cvkProofDigest(sha256.Sum256(csrA), challenge.GetChallenge())
++			if tc.badProof {
++				digest[0] ^= 1
++			}
++			proof, err := ecdsa.SignASN1(rand.Reader, keyA, digest[:])
++			require.NoError(t, err)
++			require.NoError(t, stream.Send(&agentv1.AttestAgentRequest{Step: &agentv1.AttestAgentRequest_ChallengeResponse{ChallengeResponse: proof}}))
++			result, err := stream.Recv()
++			require.Equal(t, tc.wantCode, status.Code(err))
++			require.Equal(t, tc.wantProofs, plugin.proofs.Load())
++			require.Equal(t, tc.wantComposer, composerPlugin.calls.Load())
++			if tc.wantCode != codes.OK {
++				require.Nil(t, result)
++				return
++			}
++			require.NoError(t, err)
++			require.NotNil(t, result.GetResult())
++			certs := result.GetResult().GetSvid().GetCertChain()
++			require.NotEmpty(t, certs)
++			cert, err := x509.ParseCertificate(certs[0])
++			require.NoError(t, err)
++			require.NoError(t, cert.CheckSignatureFrom(caCert))
++			expectedSPKI, err := x509.MarshalPKIXPublicKey(expectedKey)
++			require.NoError(t, err)
++			require.Equal(t, expectedSPKI, cert.RawSubjectPublicKeyInfo)
++			require.Equal(t, cvkBindingID, cert.URIs[0].String())
++		})
++	}
++}

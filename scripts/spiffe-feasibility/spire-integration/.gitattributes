@@ -1,0 +1,2 @@
+# Unified-diff context prefixes must preserve the upstream Go whitespace.
+*.patch -whitespace

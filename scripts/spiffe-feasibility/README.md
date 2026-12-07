@@ -1,5 +1,9 @@
 # Disposable SPIRE reference experiment
 
+For the separate pinned-source CSR binding and issuer expiry experiment, see
+[agent/issuer integration](spire-integration/README.md). It exercises upstream
+signing paths without contacting a device or changing CVK product code.
+
 This reference checks real SPIRE Workload API issuance on a disposable Linux
 ARM64 Docker engine. It does not contact a Cisco device, change CVK production
 code, or qualify IOS XE/NX-OS support. The corresponding physical-device

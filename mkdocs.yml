@@ -100,6 +100,7 @@ nav:
 - Development:
   - SPIFFE workload security plan: 'spiffe-workload-identity-plan.md'
   - SPIFFE protected enrollment design: 'spiffe-enrollment-design.md'
+  - SPIFFE agent and issuer feasibility: 'spiffe-agent-issuer-feasibility.md'
   - SPIFFE feasibility findings: 'spiffe-feasibility-findings.md'
   - Controller extension contract: 'controller-extension-guide.md'
   - Family parity matrix: 'family-parity.md'

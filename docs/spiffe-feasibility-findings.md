@@ -8,6 +8,10 @@ Next assessment: [protected enrollment and instance binding](spiffe-enrollment-d
 including TAM/PCR and KGV policy. This is a proposed design; it does not change
 the qualified scope or results recorded here.
 
+The [7 December agent/issuer assessment](spiffe-agent-issuer-feasibility.md)
+adds isolated upstream key-binding and expiry tests. It does not extend the
+physical device or KGV qualification recorded below.
+
 **Product implementation remains gated.** Trusted CAF access now qualifies a
 named IOS XE capability profile. Two physical applications pass the private
 file/socket controls and all ten native SVID issuance/rotation/withdrawal checks.

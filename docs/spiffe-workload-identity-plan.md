@@ -1,7 +1,12 @@
 # Optional SPIFFE workload security plan
 
-Status: feasibility assessment recorded; protected enrollment design proposed
-for review, 6 December 2026.
+Status: device feasibility and protected enrollment design recorded;
+agent/issuer integration assessed 7 December 2026. Product implementation
+remains gated for review.
+
+See the [agent/issuer findings](spiffe-agent-issuer-feasibility.md) for passing
+CSR-binding and issuer-expiry component tests, the smallest upstream candidates
+and remaining platform/protocol gaps.
 
 The [protected enrollment and instance-binding design](spiffe-enrollment-design.md)
 now specifies the proposed protocol, TAM/PCR checks, KGV revocation policy,

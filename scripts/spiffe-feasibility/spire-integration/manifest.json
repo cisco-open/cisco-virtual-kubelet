@@ -1,0 +1,60 @@
+{
+  "schema_version": 1,
+  "upstream_commit": "872c1d55b4d5ac7fc1bf05f0760f2ca740ab37aa",
+  "patches": ["binding.patch", "expiry.patch"],
+  "packages": {
+    "./pkg/server/api/agent/v1": [
+      "TestCVKBindingAgentAPI",
+      "TestCVKBindingAgentAPI/stock_accepts_proof_A_with_CSR_B",
+      "TestCVKBindingAgentAPI/supported_composer_rejects_proof_A_with_CSR_B",
+      "TestCVKBindingAgentAPI/supported_composer_accepts_matching_A",
+      "TestCVKBindingAgentAPI/stock_accepts_invalid_CSR_signature",
+      "TestCVKBindingAgentAPI/composer_alone_cannot_validate_CSR_signature",
+      "TestCVKBindingAgentAPI/core_signature_guard_rejects_invalid_CSR_signature",
+      "TestCVKBindingAgentAPI/core_signature_and_composer_accept_matching_A",
+      "TestCVKBindingAgentAPI/fresh_challenge_rejects_invalid_proof"
+    ],
+    "./pkg/agent/attestor/node": [
+      "TestCVKBindingSelectedAgentKey",
+      "TestCVKBindingSelectedAgentKey/actual_KeyManager_CSR_context_proof_and_certificate_match",
+      "TestCVKBindingSelectedAgentKey/stock_NodeAttestor_context_does_not_expose_selected_key",
+      "TestCVKBindingSelectedAgentKey/invalid_context_proof_is_rejected",
+      "TestCVKBindingSelectedAgentKey/modified_public_context_is_rejected",
+      "TestCVKBindingSelectedAgentKey/unused_context_closed_when_attestation_aborts"
+    ],
+    "./pkg/server/api/svid/v1": [
+      "TestCVKExpiryStockRegistrationExpiryIsCleanupNotAuthorization",
+      "TestCVKExpiryPrototypeInitialRenewalWorkloadAndExactBoundary",
+      "TestCVKExpiryPrototypeUnknownUnavailableAndRevokedFailClosed",
+      "TestCVKExpiryPrototypeUnknownUnavailableAndRevokedFailClosed/unknown",
+      "TestCVKExpiryPrototypeUnknownUnavailableAndRevokedFailClosed/unavailable",
+      "TestCVKExpiryPrototypeUnknownUnavailableAndRevokedFailClosed/revoked",
+      "TestCVKExpiryPrototypeMinimumOfLeaseTTLAndCA",
+      "TestCVKExpiryPrototypeMinimumOfLeaseTTLAndCA/lease",
+      "TestCVKExpiryPrototypeMinimumOfLeaseTTLAndCA/entry_ttl",
+      "TestCVKExpiryPrototypeMinimumOfLeaseTTLAndCA/issuer_ca",
+      "TestCVKExpiryPrototypeSignerRaceDiscarded",
+      "TestCVKExpiryPrototypeSignerRaceDiscarded/expiry",
+      "TestCVKExpiryPrototypeSignerRaceDiscarded/shrink",
+      "TestCVKExpiryPrototypeSignerRaceDiscarded/revocation",
+      "TestCVKExpiryPrototypeBatchCrossesDeadline",
+      "TestCVKExpiryStockComposerDenialAndUnimplemented",
+      "TestCVKExpiryStockComposerDenialAndUnimplemented/OK",
+      "TestCVKExpiryStockComposerDenialAndUnimplemented/PermissionDenied",
+      "TestCVKExpiryStockComposerDenialAndUnimplemented/Unavailable",
+      "TestCVKExpiryStockComposerDenialAndUnimplemented/Unimplemented",
+      "TestCVKExpiryStockComposerCheckDoesNotCapOrRecheckAfterSigner",
+      "TestCVKExpiryStockComposerCheckDoesNotCapOrRecheckAfterSigner/agent",
+      "TestCVKExpiryStockComposerCheckDoesNotCapOrRecheckAfterSigner/workload",
+      "TestCVKExpiryPrototypeCertificateValidationStopsAtAbsoluteDeadline"
+    ],
+    "./pkg/agent/manager/cache": [
+      "TestCVKExpiryStockAgentCacheRetainsKeyOnExpiryOrTTLChange"
+    ]
+  },
+  "regression_packages": [
+    "./pkg/server/ca",
+    "./pkg/server/api/agent/v1",
+    "./pkg/agent/attestor/node"
+  ]
+}

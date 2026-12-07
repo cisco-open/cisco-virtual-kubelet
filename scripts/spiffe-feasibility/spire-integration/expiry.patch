@@ -1,0 +1,639 @@
+diff --git a/pkg/agent/manager/cache/cvk_expiry_test.go b/pkg/agent/manager/cache/cvk_expiry_test.go
+new file mode 100644
+index 0000000..fcb4e3b
+--- /dev/null
++++ b/pkg/agent/manager/cache/cvk_expiry_test.go
+@@ -0,0 +1,44 @@
++package cache
++
++import (
++	"crypto/x509"
++	"testing"
++	"time"
++
++	"github.com/spiffe/spire/proto/spire/common"
++	"github.com/spiffe/spire/test/clock"
++	"github.com/spiffe/spire/test/testkey"
++	"github.com/stretchr/testify/require"
++	"google.golang.org/protobuf/proto"
++)
++
++func TestCVKExpiryStockAgentCacheRetainsKeyOnExpiryOrTTLChange(t *testing.T) {
++	clk := clock.NewMockAt(t, time.Date(2030, 1, 1, 0, 0, 0, 0, time.UTC))
++	cache := newTestLRUCacheWithConfig(10, clk)
++	entry := makeRegistrationEntry("CVK", "unix:uid:0")
++	entry.EntryExpiry = clk.Now().Add(5 * time.Second).Unix()
++	cache.UpdateEntries(&UpdateEntries{Bundles: makeBundles(bundleV1), RegistrationEntries: makeRegistrationEntries(entry)}, nil)
++	key := testkey.MustEC256()
++	cert := &x509.Certificate{NotAfter: clk.Now().Add(time.Minute), Raw: []byte("already issued test certificate")}
++	cache.UpdateX509SVIDs(map[string]*X509SVID{entry.EntryId: {Chain: []*x509.Certificate{cert}, PrivateKey: key}})
++	clk.Add(10 * time.Second)
++	// The actual cache returns the existing key/certificate, without contacting
++	// an issuer, even though the registration cleanup timestamp has elapsed.
++	identities := cache.FetchWorkloadUpdate(entry.Selectors).Identities
++	require.Len(t, identities, 1)
++	require.Same(t, key, identities[0].PrivateKey)
++	require.Same(t, cert, identities[0].SVID[0])
++	updated := proto.Clone(entry).(*common.RegistrationEntry)
++	updated.X509SvidTtl = 1
++	updated.EntryExpiry = clk.Now().Unix()
++	cache.UpdateEntries(&UpdateEntries{Bundles: makeBundles(bundleV1), RegistrationEntries: makeRegistrationEntries(updated)}, nil)
++	identities = cache.FetchWorkloadUpdate(entry.Selectors).Identities
++	require.Len(t, identities, 1)
++	require.Same(t, key, identities[0].PrivateKey)
++	require.Same(t, cert, identities[0].SVID[0])
++	// Actual removal invalidates delivery, but cannot recall copies already held
++	// by a workload or terminate its existing TLS sessions.
++	cache.UpdateEntries(&UpdateEntries{Bundles: makeBundles(bundleV1), RegistrationEntries: map[string]*common.RegistrationEntry{}}, nil)
++	require.Empty(t, cache.FetchWorkloadUpdate(entry.Selectors).Identities)
++	require.True(t, clk.Now().Before(cert.NotAfter))
++}
+diff --git a/pkg/server/api/svid/v1/cvk_expiry_integration_test.go b/pkg/server/api/svid/v1/cvk_expiry_integration_test.go
+new file mode 100644
+index 0000000..d30e43c
+--- /dev/null
++++ b/pkg/server/api/svid/v1/cvk_expiry_integration_test.go
+@@ -0,0 +1,436 @@
++package svid_test
++
++// CVK feasibility tests exercise upstream handlers, the actual authorization
++// cache, template builder, signer and validator. Only the proposed deadline
++// source is in memory; no controller runs or renews that authorization.
++import (
++	"context"
++	"crypto"
++	"crypto/rand"
++	"crypto/x509"
++	"errors"
++	"io"
++	"testing"
++	"time"
++
++	"github.com/sirupsen/logrus/hooks/test"
++	"github.com/spiffe/go-spiffe/v2/spiffeid"
++	agentv1 "github.com/spiffe/spire-api-sdk/proto/spire/api/server/agent/v1"
++	svidv1 "github.com/spiffe/spire-api-sdk/proto/spire/api/server/svid/v1"
++	"github.com/spiffe/spire-api-sdk/proto/spire/api/types"
++	composerv1 "github.com/spiffe/spire-plugin-sdk/proto/spire/plugin/server/credentialcomposer/v1"
++	"github.com/spiffe/spire/pkg/common/plugin"
++	"github.com/spiffe/spire/pkg/common/telemetry"
++	"github.com/spiffe/spire/pkg/common/x509util"
++	"github.com/spiffe/spire/pkg/server/api"
++	agentservice "github.com/spiffe/spire/pkg/server/api/agent/v1"
++	"github.com/spiffe/spire/pkg/server/api/rpccontext"
++	svidservice "github.com/spiffe/spire/pkg/server/api/svid/v1"
++	"github.com/spiffe/spire/pkg/server/authorizedentries"
++	"github.com/spiffe/spire/pkg/server/ca"
++	"github.com/spiffe/spire/pkg/server/credtemplate"
++	"github.com/spiffe/spire/pkg/server/credvalidator"
++	"github.com/spiffe/spire/pkg/server/datastore"
++	"github.com/spiffe/spire/pkg/server/plugin/credentialcomposer"
++	"github.com/spiffe/spire/proto/spire/common"
++	"github.com/spiffe/spire/test/clock"
++	"github.com/spiffe/spire/test/fakes/fakedatastore"
++	"github.com/spiffe/spire/test/fakes/fakehealthchecker"
++	"github.com/spiffe/spire/test/testkey"
++	"github.com/stretchr/testify/require"
++	"google.golang.org/grpc"
++	"google.golang.org/grpc/codes"
++	"google.golang.org/grpc/status"
++)
++
++var cvkTD = spiffeid.RequireTrustDomainFromString("cvk-expiry.test")
++var cvkAgentID = spiffeid.RequireFromString("spiffe://cvk-expiry.test/spire/agent/join_token/cvk-test-token")
++var cvkWorkloadID = spiffeid.RequireFromString("spiffe://cvk-expiry.test/instance/cluster/device/pod/runtime")
++
++type cvkFixture struct {
++	t        *testing.T
++	clk      *clock.Mock
++	ctx      context.Context
++	ca       *ca.CA
++	ds       *fakedatastore.DataStore
++	entries  *authorizedentries.Cache
++	agent    *agentservice.Service
++	workload *svidservice.Service
++	csr      []byte
++	pub      crypto.PublicKey
++}
++
++type cvkCacheFetcher struct{ *authorizedentries.Cache }
++
++func (f cvkCacheFetcher) LookupAuthorizedEntries(_ context.Context, id spiffeid.ID, entries map[string]struct{}) (map[string]api.ReadOnlyEntry, error) {
++	return f.Cache.LookupAuthorizedEntries(id, entries), nil
++}
++func (f cvkCacheFetcher) FetchAuthorizedEntries(_ context.Context, id spiffeid.ID) ([]api.ReadOnlyEntry, error) {
++	return f.Cache.GetAuthorizedEntries(id), nil
++}
++
++type cvkRateLimiter struct{}
++
++func (cvkRateLimiter) RateLimit(context.Context, int) error { return nil }
++
++func cvkNewFixture(t *testing.T, auth ca.CVKExpiryAuthorizer, composers ...credentialcomposer.CredentialComposer) *cvkFixture {
++	t.Helper()
++	clk := clock.NewMockAt(t, time.Date(2030, 1, 1, 0, 0, 0, 0, time.UTC))
++	log, _ := test.NewNullLogger()
++	cfg := credtemplate.Config{TrustDomain: cvkTD, Clock: clk, X509CATTL: time.Hour, AgentSVIDTTL: time.Minute, X509SVIDTTL: time.Minute}
++	builder, err := credtemplate.NewBuilder(cfg)
++	require.NoError(t, err)
++	signer := testkey.MustEC256()
++	template, err := builder.BuildSelfSignedX509CATemplate(context.Background(), credtemplate.SelfSignedX509CAParams{PublicKey: signer.Public()})
++	require.NoError(t, err)
++	root, err := x509util.CreateCertificate(template, template, signer.Public(), signer)
++	require.NoError(t, err)
++	cfg.CredentialComposers = composers
++	builder, err = credtemplate.NewBuilder(cfg)
++	require.NoError(t, err)
++	validator, err := credvalidator.New(credvalidator.Config{TrustDomain: cvkTD, Clock: clk})
++	require.NoError(t, err)
++	issuer := ca.NewCA(ca.Config{Log: log, Clock: clk, Metrics: telemetry.Blackhole{}, TrustDomain: cvkTD, CredBuilder: builder, CredValidator: validator, HealthChecker: fakehealthchecker.New(), CVKExpiryAuthorizer: auth})
++	issuer.SetX509CA(&ca.X509CA{Signer: signer, Certificate: root, NotAfter: root.NotAfter})
++	ds := fakedatastore.New(t)
++	entries := authorizedentries.NewCache(clk, cvkTD.String())
++	entries.UpdateEntry(&types.Entry{Id: "cvk-entry", SpiffeId: api.ProtoFromID(cvkWorkloadID), ParentId: api.ProtoFromID(cvkAgentID), X509SvidTtl: 60, ExpiresAt: clk.Now().Add(5 * time.Second).Unix()})
++	key := testkey.MustEC256()
++	csr, err := x509.CreateCertificateRequest(rand.Reader, &x509.CertificateRequest{}, key)
++	require.NoError(t, err)
++	ctx := rpccontext.WithLogger(context.Background(), log)
++	ctx = rpccontext.WithRateLimiter(ctx, cvkRateLimiter{})
++	ctx = rpccontext.WithCallerID(ctx, cvkAgentID)
++	return &cvkFixture{t: t, clk: clk, ctx: ctx, ca: issuer, ds: ds, entries: entries, csr: csr, pub: key.Public(),
++		agent:    agentservice.New(agentservice.Config{ServerCA: issuer, DataStore: ds, TrustDomain: cvkTD, Clock: clk}),
++		workload: svidservice.New(svidservice.Config{ServerCA: issuer, DataStore: ds, TrustDomain: cvkTD, EntryFetcher: cvkCacheFetcher{entries}})}
++}
++
++type cvkAttestStream struct {
++	grpc.ServerStream
++	ctx      context.Context
++	request  *agentv1.AttestAgentRequest
++	response *agentv1.AttestAgentResponse
++}
++
++func (s *cvkAttestStream) Context() context.Context { return s.ctx }
++func (s *cvkAttestStream) Recv() (*agentv1.AttestAgentRequest, error) {
++	if s.request == nil {
++		return nil, io.EOF
++	}
++	r := s.request
++	s.request = nil
++	return r, nil
++}
++func (s *cvkAttestStream) Send(r *agentv1.AttestAgentResponse) error { s.response = r; return nil }
++func (f *cvkFixture) attest() (*agentv1.AttestAgentResponse, error) {
++	err := f.ds.CreateJoinToken(f.ctx, &datastore.JoinToken{Token: "cvk-test-token", Expiry: f.clk.Now().Add(2 * time.Minute)})
++	require.NoError(f.t, err)
++	stream := &cvkAttestStream{ctx: f.ctx, request: &agentv1.AttestAgentRequest{Step: &agentv1.AttestAgentRequest_Params_{Params: &agentv1.AttestAgentRequest_Params{Data: &types.AttestationData{Type: "join_token", Payload: []byte("cvk-test-token")}, Params: &agentv1.AgentX509SVIDParams{Csr: f.csr}}}}}
++	err = f.agent.AttestAgent(stream)
++	return stream.response, err
++}
++func (f *cvkFixture) renew() (*agentv1.RenewAgentResponse, error) {
++	return f.agent.RenewAgent(f.ctx, &agentv1.RenewAgentRequest{Params: &agentv1.AgentX509SVIDParams{Csr: f.csr}})
++}
++func (f *cvkFixture) batch(n int) []*svidv1.BatchNewX509SVIDResponse_Result {
++	req := new(svidv1.BatchNewX509SVIDRequest)
++	for range n {
++		req.Params = append(req.Params, &svidv1.NewX509SVIDParams{EntryId: "cvk-entry", Csr: f.csr})
++	}
++	response, err := f.workload.BatchNewX509SVID(f.ctx, req)
++	require.NoError(f.t, err)
++	require.Len(f.t, response.Results, n)
++	return response.Results
++}
++func cvkCertificate(t *testing.T, raw []byte) *x509.Certificate {
++	t.Helper()
++	cert, err := x509.ParseCertificate(raw)
++	require.NoError(t, err)
++	return cert
++}
++func cvkLeaf(t *testing.T, result *svidv1.BatchNewX509SVIDResponse_Result) *x509.Certificate {
++	t.Helper()
++	require.Equal(t, int32(codes.OK), result.Status.GetCode())
++	require.NotNil(t, result.Svid)
++	return cvkCertificate(t, result.Svid.CertChain[0])
++}
++
++func TestCVKExpiryStockRegistrationExpiryIsCleanupNotAuthorization(t *testing.T) {
++	f := cvkNewFixture(t, nil)
++	initial, err := f.attest()
++	require.NoError(t, err)
++	require.NotNil(t, initial)
++	nodeCert := cvkCertificate(t, initial.GetResult().Svid.CertChain[0])
++	f.ctx = rpccontext.WithCallerX509SVID(f.ctx, nodeCert)
++	// Controller/registration pruner is absent. The real authorized-entry cache
++	// still contains its entry after ExpiresAt; SPIRE documents cleanup semantics.
++	f.clk.Add(10 * time.Second)
++	require.Contains(t, f.entries.LookupAuthorizedEntries(cvkAgentID, map[string]struct{}{"cvk-entry": {}}), "cvk-entry")
++	leaf := cvkLeaf(t, f.batch(1)[0])
++	require.Equal(t, f.clk.Now().Add(time.Minute), leaf.NotAfter)
++	require.True(t, leaf.NotAfter.After(nodeCert.NotAfter), "stock workload lifetime is not capped to authenticated node certificate")
++	renewed, err := f.renew()
++	require.NoError(t, err)
++	require.Equal(t, f.clk.Now().Add(time.Minute).Unix(), renewed.Svid.ExpiresAt)
++	f.entries.RemoveEntry("cvk-entry")
++	denied := f.batch(1)[0]
++	require.Nil(t, denied.Svid)
++	require.Equal(t, int32(codes.NotFound), denied.Status.Code)
++	// Workload withdrawal does not revoke the already-attested node.
++	_, err = f.renew()
++	require.NoError(t, err)
++}
++
++func TestCVKExpiryPrototypeInitialRenewalWorkloadAndExactBoundary(t *testing.T) {
++	var deadline time.Time
++	seen := map[string]int{}
++	f := cvkNewFixture(t, func(_ context.Context, r ca.CVKExpiryRequest) (time.Time, error) {
++		seen[r.Kind]++
++		require.NotNil(t, r.PublicKey)
++		return deadline, nil
++	})
++	deadline = f.clk.Now().Add(12*time.Second + 900*time.Millisecond)
++	initial, err := f.attest()
++	require.NoError(t, err)
++	require.NotNil(t, initial)
++	node, err := f.ds.FetchAttestedNode(f.ctx, cvkAgentID.String())
++	require.NoError(t, err)
++	require.Equal(t, deadline.Truncate(time.Second).Unix(), node.CertNotAfter)
++	f.clk.Add(11 * time.Second)
++	renewal, err := f.renew()
++	require.NoError(t, err)
++	require.Equal(t, deadline.Truncate(time.Second).Unix(), renewal.Svid.ExpiresAt)
++	leaf := cvkLeaf(t, f.batch(1)[0])
++	require.Equal(t, deadline.Truncate(time.Second), leaf.NotAfter)
++	require.Positive(t, seen["agent"])
++	require.Positive(t, seen["workload"])
++	// No lease refresher exists. Absolute equality fails, including initial
++	// attestation with a new valid token, despite stale registrations remaining.
++	f.clk.Add(time.Second)
++	_, err = f.renew()
++	require.Error(t, err)
++	r := f.batch(1)[0]
++	require.Nil(t, r.Svid)
++	require.NotEqual(t, int32(codes.OK), r.Status.Code)
++	response, err := f.attest()
++	require.Error(t, err)
++	require.Nil(t, response)
++}
++
++func TestCVKExpiryPrototypeUnknownUnavailableAndRevokedFailClosed(t *testing.T) {
++	for _, tc := range []struct {
++		name     string
++		deadline time.Time
++		err      error
++	}{
++		{name: "unknown", deadline: time.Time{}}, {name: "unavailable", err: errors.New("authorization source unavailable")}, {name: "revoked", err: errors.New("authorization revoked")},
++	} {
++		t.Run(tc.name, func(t *testing.T) {
++			f := cvkNewFixture(t, func(context.Context, ca.CVKExpiryRequest) (time.Time, error) { return tc.deadline, tc.err })
++			response, err := f.attest()
++			require.Error(t, err)
++			require.Nil(t, response)
++			_, err = f.ds.CreateAttestedNode(f.ctx, &common.AttestedNode{SpiffeId: cvkAgentID.String(), CertSerialNumber: "previous", CertNotAfter: f.clk.Now().Add(time.Minute).Unix()})
++			require.NoError(t, err)
++			_, err = f.renew()
++			require.Error(t, err)
++			r := f.batch(1)[0]
++			require.Nil(t, r.Svid)
++		})
++	}
++}
++
++func TestCVKExpiryPrototypeMinimumOfLeaseTTLAndCA(t *testing.T) {
++	for _, tc := range []struct {
++		name                   string
++		lease, ttl, root, want time.Duration
++	}{
++		{"lease", 12 * time.Second, time.Minute, time.Hour, 12 * time.Second},
++		{"entry_ttl", time.Minute, 3 * time.Second, time.Hour, 3 * time.Second},
++		{"issuer_ca", time.Minute, time.Minute, 4 * time.Second, 4 * time.Second},
++	} {
++		t.Run(tc.name, func(t *testing.T) {
++			var deadline time.Time
++			f := cvkNewFixture(t, func(context.Context, ca.CVKExpiryRequest) (time.Time, error) { return deadline, nil })
++			deadline = f.clk.Now().Add(tc.lease)
++			root := *f.ca.X509CA()
++			root.NotAfter = f.clk.Now().Add(tc.root)
++			f.ca.SetX509CA(&root)
++			f.entries.UpdateEntry(&types.Entry{Id: "cvk-entry", SpiffeId: api.ProtoFromID(cvkWorkloadID), ParentId: api.ProtoFromID(cvkAgentID), X509SvidTtl: int32(tc.ttl / time.Second)})
++			require.Equal(t, f.clk.Now().Add(tc.want), cvkLeaf(t, f.batch(1)[0]).NotAfter)
++		})
++	}
++}
++
++type cvkInterceptSigner struct {
++	crypto.Signer
++	before func()
++}
++
++func (s cvkInterceptSigner) Sign(r io.Reader, digest []byte, opts crypto.SignerOpts) ([]byte, error) {
++	s.before()
++	return s.Signer.Sign(r, digest, opts)
++}
++func (f *cvkFixture) interceptSigner(before func()) {
++	root := *f.ca.X509CA()
++	root.Signer = cvkInterceptSigner{Signer: root.Signer, before: before}
++	f.ca.SetX509CA(&root)
++}
++
++func TestCVKExpiryPrototypeSignerRaceDiscarded(t *testing.T) {
++	for _, race := range []string{"expiry", "shrink", "revocation"} {
++		t.Run(race, func(t *testing.T) {
++			var deadline time.Time
++			var revoked bool
++			f := cvkNewFixture(t, func(context.Context, ca.CVKExpiryRequest) (time.Time, error) {
++				if revoked {
++					return time.Time{}, errors.New("revoked")
++				}
++				return deadline, nil
++			})
++			deadline = f.clk.Now().Add(20 * time.Second)
++			entered := make(chan struct{})
++			release := make(chan struct{})
++			f.interceptSigner(func() { close(entered); <-release })
++			done := make(chan []*svidv1.BatchNewX509SVIDResponse_Result, 1)
++			go func() { done <- f.batch(1) }()
++			select {
++			case <-entered:
++			case <-time.After(5 * time.Second):
++				t.Fatal("signer did not start")
++			}
++			switch race {
++			case "expiry":
++				f.clk.Add(20 * time.Second)
++			case "shrink":
++				deadline = f.clk.Now().Add(10 * time.Second)
++			case "revocation":
++				revoked = true
++			}
++			close(release)
++			select {
++			case result := <-done:
++				require.Nil(t, result[0].Svid)
++				require.NotEqual(t, int32(codes.OK), result[0].Status.Code)
++			case <-time.After(5 * time.Second):
++				t.Fatal("signer did not finish")
++			}
++		})
++	}
++}
++
++func TestCVKExpiryPrototypeBatchCrossesDeadline(t *testing.T) {
++	var deadline time.Time
++	f := cvkNewFixture(t, func(context.Context, ca.CVKExpiryRequest) (time.Time, error) { return deadline, nil })
++	deadline = f.clk.Now().Add(3 * time.Second)
++	f.interceptSigner(func() { f.clk.Add(2 * time.Second) })
++	results := f.batch(2)
++	first := cvkLeaf(t, results[0])
++	require.Equal(t, deadline, first.NotAfter)
++	require.Nil(t, results[1].Svid)
++	// An earlier batch result can arrive after it expired. The absolute cap
++	// prevents it conferring validity past the lease; no response-time atomicity
++	// or synchronous cache invalidation is claimed by this CA-only experiment.
++	require.False(t, f.clk.Now().Before(first.NotAfter))
++}
++
++// Exercise the real supported v1 facade (including Unimplemented handling),
++// not a hypothetical composer interface. Stub only the external plugin client.
++type cvkComposerClient struct {
++	composerv1.CredentialComposerClient
++	code   codes.Code
++	calls  int
++	policy func() error
++}
++
++func (c *cvkComposerClient) ComposeAgentX509SVID(_ context.Context, r *composerv1.ComposeAgentX509SVIDRequest, _ ...grpc.CallOption) (*composerv1.ComposeAgentX509SVIDResponse, error) {
++	c.calls++
++	if c.policy != nil {
++		if err := c.policy(); err != nil {
++			return nil, err
++		}
++	}
++	if c.code != codes.OK {
++		return nil, status.Error(c.code, "test policy")
++	}
++	return &composerv1.ComposeAgentX509SVIDResponse{Attributes: r.Attributes}, nil
++}
++func (c *cvkComposerClient) ComposeWorkloadX509SVID(_ context.Context, r *composerv1.ComposeWorkloadX509SVIDRequest, _ ...grpc.CallOption) (*composerv1.ComposeWorkloadX509SVIDResponse, error) {
++	c.calls++
++	if c.policy != nil {
++		if err := c.policy(); err != nil {
++			return nil, err
++		}
++	}
++	if c.code != codes.OK {
++		return nil, status.Error(c.code, "test policy")
++	}
++	return &composerv1.ComposeWorkloadX509SVIDResponse{Attributes: r.Attributes}, nil
++}
++func TestCVKExpiryStockComposerDenialAndUnimplemented(t *testing.T) {
++	for _, code := range []codes.Code{codes.OK, codes.PermissionDenied, codes.Unavailable, codes.Unimplemented} {
++		t.Run(code.String(), func(t *testing.T) {
++			log, _ := test.NewNullLogger()
++			client := &cvkComposerClient{code: code}
++			facade := &credentialcomposer.V1{Facade: plugin.FixedFacade("cvk-expiry", "CredentialComposer", log), CredentialComposerPluginClient: composerv1.CredentialComposerPluginClient{CredentialComposerClient: client}}
++			f := cvkNewFixture(t, nil, facade)
++			_, err := f.attest()
++			workload := f.batch(1)[0]
++			if code == codes.PermissionDenied || code == codes.Unavailable {
++				require.Error(t, err)
++				require.Nil(t, workload.Svid)
++			} else {
++				require.NoError(t, err)
++				require.Equal(t, f.clk.Now().Add(time.Minute), cvkLeaf(t, workload).NotAfter)
++			}
++			require.GreaterOrEqual(t, client.calls, 2)
++		})
++	}
++}
++
++func TestCVKExpiryStockComposerCheckDoesNotCapOrRecheckAfterSigner(t *testing.T) {
++	for _, kind := range []string{"agent", "workload"} {
++		t.Run(kind, func(t *testing.T) {
++			log, _ := test.NewNullLogger()
++			client := &cvkComposerClient{}
++			facade := &credentialcomposer.V1{Facade: plugin.FixedFacade("cvk-expiry", "CredentialComposer", log), CredentialComposerPluginClient: composerv1.CredentialComposerPluginClient{CredentialComposerClient: client}}
++			f := cvkNewFixture(t, nil, facade)
++			deadline := f.clk.Now().Add(3 * time.Second)
++			client.policy = func() error {
++				if !f.clk.Now().Before(deadline) {
++					return status.Error(codes.PermissionDenied, "expired policy")
++				}
++				return nil
++			}
++			f.interceptSigner(func() { f.clk.Add(3 * time.Second) })
++			var leaf *x509.Certificate
++			if kind == "agent" {
++				response, err := f.attest()
++				require.NoError(t, err)
++				leaf = cvkCertificate(t, response.GetResult().Svid.CertChain[0])
++			} else {
++				leaf = cvkLeaf(t, f.batch(1)[0])
++			}
++			require.Equal(t, deadline, f.clk.Now())
++			require.True(t, leaf.NotAfter.After(deadline), "supported composer can deny before signing but cannot set NotAfter")
++		})
++	}
++}
++
++func TestCVKExpiryPrototypeCertificateValidationStopsAtAbsoluteDeadline(t *testing.T) {
++	var deadline time.Time
++	f := cvkNewFixture(t, func(context.Context, ca.CVKExpiryRequest) (time.Time, error) { return deadline, nil })
++	deadline = f.clk.Now().Add(12 * time.Second)
++	leaf := cvkLeaf(t, f.batch(1)[0])
++	roots := x509.NewCertPool()
++	roots.AddCert(f.ca.X509CA().Certificate)
++	options := x509.VerifyOptions{Roots: roots, CurrentTime: deadline.Add(-time.Second), KeyUsages: []x509.ExtKeyUsage{x509.ExtKeyUsageAny}}
++	_, err := leaf.Verify(options)
++	require.NoError(t, err)
++	// Go's verifier accepts exact NotAfter equality; the issuer's explicit
++	// boundary check is stricter. Past the deadline, held copies cannot validate.
++	options.CurrentTime = deadline.Add(time.Second)
++	_, err = leaf.Verify(options)
++	require.Error(t, err)
++}
+diff --git a/pkg/server/ca/ca.go b/pkg/server/ca/ca.go
+index 2566726..b7e5b60 100644
+--- a/pkg/server/ca/ca.go
++++ b/pkg/server/ca/ca.go
+@@ -156,6 +156,10 @@ type WITKey struct {
+ }
+ 
+ type Config struct {
++	// CVKExpiryAuthorizer is an experimental, in-process feasibility hook.
++	// It is not a supported plugin or server configuration interface.
++	CVKExpiryAuthorizer CVKExpiryAuthorizer
++
+ 	Log             logrus.FieldLogger
+ 	Clock           clock.Clock
+ 	Metrics         telemetry.Metrics
+@@ -315,11 +319,17 @@ func (ca *CA) SignAgentX509SVID(ctx context.Context, params AgentX509SVIDParams)
+ 		return nil, err
+ 	}
+ 
++	request := CVKExpiryRequest{Kind: "agent", SPIFFEID: params.SPIFFEID, PublicKey: params.PublicKey}
++	deadline, err := ca.cvkExpiryDeadline(ctx, request, x509CA.NotAfter)
++	if err != nil {
++		return nil, err
++	}
++
+ 	template, err := ca.c.CredBuilder.BuildAgentX509SVIDTemplate(ctx, credtemplate.AgentX509SVIDParams{
+ 		ParentChain:   caChain,
+ 		PublicKey:     params.PublicKey,
+ 		SPIFFEID:      params.SPIFFEID,
+-		ExpirationCap: x509CA.NotAfter,
++		ExpirationCap: deadline,
+ 	})
+ 	if err != nil {
+ 		return nil, err
+@@ -334,6 +344,10 @@ func (ca *CA) SignAgentX509SVID(ctx context.Context, params AgentX509SVIDParams)
+ 		return nil, fmt.Errorf("invalid agent X509-SVID: %w", err)
+ 	}
+ 
++	if err := ca.cvkCheckSignedExpiry(ctx, request, svidChain[0]); err != nil {
++		return nil, err
++	}
++
+ 	return svidChain, nil
+ }
+ 
+@@ -343,6 +357,12 @@ func (ca *CA) SignWorkloadX509SVID(ctx context.Context, params WorkloadX509SVIDP
+ 		return nil, err
+ 	}
+ 
++	request := CVKExpiryRequest{Kind: "workload", SPIFFEID: params.SPIFFEID, PublicKey: params.PublicKey}
++	deadline, err := ca.cvkExpiryDeadline(ctx, request, x509CA.NotAfter)
++	if err != nil {
++		return nil, err
++	}
++
+ 	template, err := ca.c.CredBuilder.BuildWorkloadX509SVIDTemplate(ctx, credtemplate.WorkloadX509SVIDParams{
+ 		ParentChain:   caChain,
+ 		PublicKey:     params.PublicKey,
+@@ -350,7 +370,7 @@ func (ca *CA) SignWorkloadX509SVID(ctx context.Context, params WorkloadX509SVIDP
+ 		DNSNames:      params.DNSNames,
+ 		TTL:           params.TTL,
+ 		Subject:       params.Subject,
+-		ExpirationCap: x509CA.NotAfter,
++		ExpirationCap: deadline,
+ 	})
+ 	if err != nil {
+ 		return nil, err
+@@ -365,6 +385,10 @@ func (ca *CA) SignWorkloadX509SVID(ctx context.Context, params WorkloadX509SVIDP
+ 		return nil, fmt.Errorf("invalid workload X509-SVID: %w", err)
+ 	}
+ 
++	if err := ca.cvkCheckSignedExpiry(ctx, request, svidChain[0]); err != nil {
++		return nil, err
++	}
++
+ 	return svidChain, nil
+ }
+ 
+diff --git a/pkg/server/ca/cvk_expiry.go b/pkg/server/ca/cvk_expiry.go
+new file mode 100644
+index 0000000..c616f5a
+--- /dev/null
++++ b/pkg/server/ca/cvk_expiry.go
+@@ -0,0 +1,63 @@
++package ca
++
++// Experimental issuer feasibility only: this file deliberately does not define
++// a datastore, plugin RPC, configuration knob, or distributed authorization
++// protocol. Production authorization needs authenticated caller/entry context,
++// strongly consistent immutable binding records and clock/availability policy.
++
++import (
++	"context"
++	"crypto"
++	"crypto/x509"
++	"errors"
++	"time"
++
++	"github.com/spiffe/go-spiffe/v2/spiffeid"
++)
++
++type CVKExpiryRequest struct {
++	Kind      string
++	SPIFFEID  spiffeid.ID
++	PublicKey crypto.PublicKey
++}
++
++// CVKExpiryAuthorizer returns an absolute authorization deadline for this exact
++// signing request. Unknown, unavailable, revoked, or expired records must fail.
++// This experiment uses instance-qualified IDs; service IDs alone cannot select
++// a unique device/Pod/runtime binding. Nil preserves unmodified stock behavior.
++type CVKExpiryAuthorizer func(context.Context, CVKExpiryRequest) (time.Time, error)
++
++func (ca *CA) cvkExpiryDeadline(ctx context.Context, req CVKExpiryRequest, cap time.Time) (time.Time, error) {
++	if ca.c.CVKExpiryAuthorizer == nil {
++		return cap, nil
++	}
++	deadline, err := ca.c.CVKExpiryAuthorizer(ctx, req)
++	if err != nil {
++		return time.Time{}, err
++	}
++	// X.509 encodes seconds, so round down, never beyond the authorization bound.
++	deadline = deadline.Truncate(time.Second)
++	if deadline.IsZero() || !ca.c.Clock.Now().Before(deadline) {
++		return time.Time{}, errors.New("CVK authorization absent or expired")
++	}
++	if cap.IsZero() || deadline.Before(cap) {
++		return deadline, nil
++	}
++	return cap, nil
++}
++
++func (ca *CA) cvkCheckSignedExpiry(ctx context.Context, req CVKExpiryRequest, cert *x509.Certificate) error {
++	if ca.c.CVKExpiryAuthorizer == nil {
++		return nil
++	}
++	// Re-read after the potentially blocking composer/signer. Never release a
++	// certificate if its grant expired, vanished or was shortened during signing.
++	deadline, err := ca.cvkExpiryDeadline(ctx, req, cert.NotAfter)
++	if err != nil {
++		return err
++	}
++	if cert.NotAfter.After(deadline) || !ca.c.Clock.Now().Before(cert.NotAfter) {
++		return errors.New("CVK authorization changed during signing")
++	}
++	return nil
++}

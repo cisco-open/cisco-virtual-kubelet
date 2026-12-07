@@ -1,0 +1,143 @@
+{
+  "schema_version": 1,
+  "scope": "isolated_pinned_upstream_package_tests_not_product_or_device_qualification",
+  "started_at_utc": "2026-12-07T06:21:48Z",
+  "upstream": {
+    "repository": "https://github.com/spiffe/spire.git",
+    "commit": "872c1d55b4d5ac7fc1bf05f0760f2ca740ab37aa",
+    "tag": "v1.16.0",
+    "go_mod_sha256": "43ac5783b6629804f3918035f42453166185ef1522ba0fa79b93f7b8114d7938",
+    "go_sum_sha256": "b4841558ac71758a49868e7be521aacd66bc3ae9398eaa996263fe6251a43343"
+  },
+  "host": {
+    "system": "Darwin",
+    "machine": "arm64"
+  },
+  "inputs_sha256": {
+    "run.py": "efd17bfaa668985a0684e8c9ef2cac914b5628bcd3075569406e4f9595296d34",
+    "manifest.json": "caad718681f29d1a3980cfafdd4bd06ae679f80053f94a26cb451b0e358fc290",
+    "binding.patch": "4e119da11b60dcd866ea768673c274e2707ff38fb0af1425ea9eb48b1fd4b64f",
+    "expiry.patch": "6cbf3c5bddaca6f2a0e1cda63550194466d9313a9842c79186dec5d8330cfd96"
+  },
+  "race_enabled": true,
+  "result": "passed",
+  "checks": {
+    "./pkg/server/api/agent/v1": {
+      "passed": true,
+      "tests": {
+        "TestCVKBindingAgentAPI": "pass",
+        "TestCVKBindingAgentAPI/composer_alone_cannot_validate_CSR_signature": "pass",
+        "TestCVKBindingAgentAPI/core_signature_and_composer_accept_matching_A": "pass",
+        "TestCVKBindingAgentAPI/core_signature_guard_rejects_invalid_CSR_signature": "pass",
+        "TestCVKBindingAgentAPI/fresh_challenge_rejects_invalid_proof": "pass",
+        "TestCVKBindingAgentAPI/stock_accepts_invalid_CSR_signature": "pass",
+        "TestCVKBindingAgentAPI/stock_accepts_proof_A_with_CSR_B": "pass",
+        "TestCVKBindingAgentAPI/supported_composer_accepts_matching_A": "pass",
+        "TestCVKBindingAgentAPI/supported_composer_rejects_proof_A_with_CSR_B": "pass"
+      },
+      "missing_expected_tests": [],
+      "package_pass": true,
+      "unexpected_test_count": 0,
+      "package_fail": false,
+      "raw_output_sha256": "f5f9a39b8f0129e138de80059f3c1be26da7abb58d3d575ade557b8ce2525fc9",
+      "exit_code": 0
+    },
+    "./pkg/agent/attestor/node": {
+      "passed": true,
+      "tests": {
+        "TestCVKBindingSelectedAgentKey": "pass",
+        "TestCVKBindingSelectedAgentKey/actual_KeyManager_CSR_context_proof_and_certificate_match": "pass",
+        "TestCVKBindingSelectedAgentKey/invalid_context_proof_is_rejected": "pass",
+        "TestCVKBindingSelectedAgentKey/modified_public_context_is_rejected": "pass",
+        "TestCVKBindingSelectedAgentKey/stock_NodeAttestor_context_does_not_expose_selected_key": "pass",
+        "TestCVKBindingSelectedAgentKey/unused_context_closed_when_attestation_aborts": "pass"
+      },
+      "missing_expected_tests": [],
+      "package_pass": true,
+      "unexpected_test_count": 0,
+      "package_fail": false,
+      "raw_output_sha256": "fd73b9eec25282699a62fc85281a4393cc53cab18d7fd9bf4a70112b515dfb0c",
+      "exit_code": 0
+    },
+    "./pkg/server/api/svid/v1": {
+      "passed": true,
+      "tests": {
+        "TestCVKExpiryPrototypeBatchCrossesDeadline": "pass",
+        "TestCVKExpiryPrototypeCertificateValidationStopsAtAbsoluteDeadline": "pass",
+        "TestCVKExpiryPrototypeInitialRenewalWorkloadAndExactBoundary": "pass",
+        "TestCVKExpiryPrototypeMinimumOfLeaseTTLAndCA": "pass",
+        "TestCVKExpiryPrototypeMinimumOfLeaseTTLAndCA/entry_ttl": "pass",
+        "TestCVKExpiryPrototypeMinimumOfLeaseTTLAndCA/issuer_ca": "pass",
+        "TestCVKExpiryPrototypeMinimumOfLeaseTTLAndCA/lease": "pass",
+        "TestCVKExpiryPrototypeSignerRaceDiscarded": "pass",
+        "TestCVKExpiryPrototypeSignerRaceDiscarded/expiry": "pass",
+        "TestCVKExpiryPrototypeSignerRaceDiscarded/revocation": "pass",
+        "TestCVKExpiryPrototypeSignerRaceDiscarded/shrink": "pass",
+        "TestCVKExpiryPrototypeUnknownUnavailableAndRevokedFailClosed": "pass",
+        "TestCVKExpiryPrototypeUnknownUnavailableAndRevokedFailClosed/revoked": "pass",
+        "TestCVKExpiryPrototypeUnknownUnavailableAndRevokedFailClosed/unavailable": "pass",
+        "TestCVKExpiryPrototypeUnknownUnavailableAndRevokedFailClosed/unknown": "pass",
+        "TestCVKExpiryStockComposerCheckDoesNotCapOrRecheckAfterSigner": "pass",
+        "TestCVKExpiryStockComposerCheckDoesNotCapOrRecheckAfterSigner/agent": "pass",
+        "TestCVKExpiryStockComposerCheckDoesNotCapOrRecheckAfterSigner/workload": "pass",
+        "TestCVKExpiryStockComposerDenialAndUnimplemented": "pass",
+        "TestCVKExpiryStockComposerDenialAndUnimplemented/OK": "pass",
+        "TestCVKExpiryStockComposerDenialAndUnimplemented/PermissionDenied": "pass",
+        "TestCVKExpiryStockComposerDenialAndUnimplemented/Unavailable": "pass",
+        "TestCVKExpiryStockComposerDenialAndUnimplemented/Unimplemented": "pass",
+        "TestCVKExpiryStockRegistrationExpiryIsCleanupNotAuthorization": "pass"
+      },
+      "missing_expected_tests": [],
+      "package_pass": true,
+      "unexpected_test_count": 0,
+      "package_fail": false,
+      "raw_output_sha256": "730b393c198834edb9e21d4118cbbe388b26bc44ee437467b606abf36c1680e8",
+      "exit_code": 0
+    },
+    "./pkg/agent/manager/cache": {
+      "passed": true,
+      "tests": {
+        "TestCVKExpiryStockAgentCacheRetainsKeyOnExpiryOrTTLChange": "pass"
+      },
+      "missing_expected_tests": [],
+      "package_pass": true,
+      "unexpected_test_count": 0,
+      "package_fail": false,
+      "raw_output_sha256": "348696eff534c7ea020dbd30fdb36d4d686958083d43d4d9072fda365fe7ad16",
+      "exit_code": 0
+    }
+  },
+  "cleanup_completed": true,
+  "go_version": "go version go1.27.3 darwin/arm64",
+  "regressions": {
+    "passed": true,
+    "packages": {
+      "./pkg/server/ca": {
+        "status": "pass",
+        "passed_test_events": 66,
+        "skipped_test_events": 0,
+        "failed_test_events": 0
+      },
+      "./pkg/server/api/agent/v1": {
+        "status": "pass",
+        "passed_test_events": 149,
+        "skipped_test_events": 0,
+        "failed_test_events": 0
+      },
+      "./pkg/agent/attestor/node": {
+        "status": "pass",
+        "passed_test_events": 22,
+        "skipped_test_events": 0,
+        "failed_test_events": 0
+      }
+    },
+    "raw_output_sha256": "00696111d745df05bfbac0317273097300630dbe629a9443942bef8783ebe31c",
+    "exit_code": 0
+  },
+  "vet": {
+    "passed": true,
+    "exit_code": 0,
+    "raw_output_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  "completed_at_utc": "2026-12-07T06:23:12Z"
+}
