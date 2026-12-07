@@ -73,7 +73,7 @@ func (d *XEDriver) DeployPod(ctx context.Context, pod *v1.Pod, secretLister core
 }
 
 // UpdatePod handles pod update requests.
-// Apps that are already RUNNING are left untouched (benign metadata-only change).
+// Apps that are already RUNNING are left untouched unless their image changed.
 // Apps in any other state (or missing) are deleted and redeployed.
 func (d *XEDriver) UpdatePod(ctx context.Context, pod *v1.Pod) error {
 	if pod.DeletionTimestamp != nil {
@@ -97,7 +97,23 @@ func (d *XEDriver) UpdatePod(ctx context.Context, pod *v1.Pod) error {
 	}
 
 	var appsNeedingRedeploy []string
-	for _, appID := range discoveredContainers {
+	imageChangedApps := make(map[string]bool)
+	expectedContainerNames := make(map[string]string)
+	for containerName, appID := range common.GenerateContainerAppIDs(pod) {
+		expectedContainerNames[appID] = containerName
+	}
+	for containerName, appID := range discoveredContainers {
+		imageContainerName := containerName
+		if expectedName, exists := expectedContainerNames[appID]; exists {
+			imageContainerName = expectedName
+		}
+		if podContainerImageChanged(pod, imageContainerName) {
+			log.G(ctx).Infof("UpdatePod: app %s image changed; scheduling redeploy", appID)
+			appsNeedingRedeploy = append(appsNeedingRedeploy, appID)
+			imageChangedApps[appID] = true
+			continue
+		}
+
 		operData, exists := allOperData[appID]
 		if !exists {
 			// App is in config but not yet in oper data — normal during
@@ -129,6 +145,9 @@ func (d *XEDriver) UpdatePod(ctx context.Context, pod *v1.Pod) error {
 
 	for _, appID := range appsNeedingRedeploy {
 		if err := d.DeleteApp(ctx, appID); err != nil {
+			if imageChangedApps[appID] {
+				return fmt.Errorf("UpdatePod: failed to remove app %s before applying its new image: %w", appID, err)
+			}
 			log.G(ctx).Warnf("UpdatePod: failed to delete app %s (will attempt redeploy anyway): %v", appID, err)
 		}
 	}
@@ -156,6 +175,22 @@ func (d *XEDriver) UpdatePod(ctx context.Context, pod *v1.Pod) error {
 	}
 
 	return nil
+}
+
+func podContainerImageChanged(pod *v1.Pod, containerName string) bool {
+	if pod == nil {
+		return false
+	}
+	desiredImage := containerImagePath(pod, containerName)
+	if desiredImage == "" {
+		return false
+	}
+	for _, status := range pod.Status.ContainerStatuses {
+		if status.Name == containerName {
+			return status.Image != "" && status.Image != desiredImage
+		}
+	}
+	return false
 }
 
 // GetPodContainers retrieves all containers belonging to a specific pod from the device.
