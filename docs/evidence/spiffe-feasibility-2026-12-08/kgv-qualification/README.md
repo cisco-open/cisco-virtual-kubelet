@@ -6,6 +6,13 @@ to LNI, but an approved measurement-exclusion policy is not established.**
 No attestation-based software authorization or CVK product implementation is
 enabled by these checks.
 
+The subsequent [design and certificate review](design-review.md) clarifies the
+interpretation: the publisher certificate is still valid, and Cisco's published
+KGV tools demonstrate offline chain/signature and reported-measurement matching.
+A seven-versus-eight catalog count is not itself a KGV matching failure.
+Current publisher status and complete enrollment coverage remain additional
+CVK assurance-policy questions; the review tests alternate issuers/query paths.
+
 This updates the [6 December assessment](../../spiffe-feasibility-2026-12-06/attestation-followup/README.md).
 Fresh public reference/status downloads and read-only device checks were made
 around 18:04–18:08 UTC (19:04–19:08 CET). It does not merely revalidate the old

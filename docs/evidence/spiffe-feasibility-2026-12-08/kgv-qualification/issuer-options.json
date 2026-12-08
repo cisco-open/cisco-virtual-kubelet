@@ -1,0 +1,169 @@
+{
+  "observed_at_utc": "2026-12-08T19:06:56.065261+00:00",
+  "downloads": {
+    "sha512": {
+      "http_status": 200,
+      "final_url": "https://www.cisco.com/security/pki/certs/innerspace.cer",
+      "content_type": null,
+      "bytes": 1600,
+      "sha256": "f31e6b39dae6996fdf2045a61be8bd3688a86dfd06c46ce71af4af239f411c56",
+      "url": "https://www.cisco.com/security/pki/certs/innerspace.cer"
+    },
+    "sha256": {
+      "http_status": 200,
+      "final_url": "https://www.cisco.com/security/pki/certs/innerspace_sha256.cer",
+      "content_type": null,
+      "bytes": 1600,
+      "sha256": "acbc07797fed005b7ec440fd389d3bd2b47318c266a7f3acd396829ed1c5bee9",
+      "url": "https://www.cisco.com/security/pki/certs/innerspace_sha256.cer"
+    }
+  },
+  "certificates": {
+    "sha512": {
+      "exit_code": 0,
+      "stdout": "subject=O=Cisco, CN=Innerspace SubCA RSA\nissuer=O=Cisco, CN=Cisco Root CA M2\nnotBefore=Aug 17 20:15:52 2015 GMT\nnotAfter=Nov 12 13:00:17 2037 GMT\nserial=0D306C89F9ED6BEAE7\nX509v3 Subject Key Identifier: \n    59:47:F0:6C:39:5B:90:F7:C8:4B:AE:F3:14:C2:47:22:A3:CB:90:2F\nX509v3 CRL Distribution Points: \n    Full Name:\n      URI:http://www.cisco.com/security/pki/crl/crcam2.crl\n\nAuthority Information Access: \n    CA Issuers - URI:http://www.cisco.com/security/pki/certs/crcam2.cer\n    OCSP - URI:http://pkicvs.cisco.com/pki/ocsp\nX509v3 Authority Key Identifier: \n    C9:00:F9:1F:8A:1F:C2:66:BD:A5:D2:6D:65:0E:22:2E:34:C3:05:A0",
+      "stderr": "",
+      "public_spki_sha256": "0b6c802cc65a4244db692815eeab06deb9441b0c84b54217bcaf5b8fb1709a04",
+      "publisher_chain": {
+        "exit_code": 0,
+        "stdout": "KNOWNGOODVALUESPROD-CCO_RELEASE.pem: OK",
+        "stderr": ""
+      },
+      "publisher_revocation": {
+        "exit_code": 2,
+        "stdout": "",
+        "stderr": "CN=KnownGoodValuesPROD, OU=REL, O=Cisco\nerror 12 at 0 depth lookup: CRL has expired\nerror KNOWNGOODVALUESPROD-CCO_RELEASE.pem: verification failed"
+      },
+      "der_sha256": "605970df1ae3f85cb740c27efe386b5f8fa49b1d91a510eb2056e5f4c16c6fdb",
+      "DER_fingerprint_verified_with_python_and_both_OpenSSL_versions": true,
+      "openssl3_same_chain_and_revocation_result": true
+    },
+    "sha256": {
+      "exit_code": 0,
+      "stdout": "subject=O=Cisco, CN=Innerspace SubCA RSA\nissuer=O=Cisco, CN=Cisco Root CA M2\nnotBefore=Apr 21 19:10:48 2016 GMT\nnotAfter=Nov 12 13:00:17 2037 GMT\nserial=03A2F97A2DC04C99F8\nX509v3 Subject Key Identifier: \n    59:47:F0:6C:39:5B:90:F7:C8:4B:AE:F3:14:C2:47:22:A3:CB:90:2F\nX509v3 CRL Distribution Points: \n    Full Name:\n      URI:http://www.cisco.com/security/pki/crl/crcam2.crl\n\nAuthority Information Access: \n    CA Issuers - URI:http://www.cisco.com/security/pki/certs/crcam2.cer\n    OCSP - URI:http://pkicvs.cisco.com/pki/ocsp\nX509v3 Authority Key Identifier: \n    C9:00:F9:1F:8A:1F:C2:66:BD:A5:D2:6D:65:0E:22:2E:34:C3:05:A0",
+      "stderr": "",
+      "public_spki_sha256": "0b6c802cc65a4244db692815eeab06deb9441b0c84b54217bcaf5b8fb1709a04",
+      "publisher_chain": {
+        "exit_code": 0,
+        "stdout": "KNOWNGOODVALUESPROD-CCO_RELEASE.pem: OK",
+        "stderr": ""
+      },
+      "publisher_revocation": {
+        "exit_code": 2,
+        "stdout": "",
+        "stderr": "CN=KnownGoodValuesPROD, OU=REL, O=Cisco\nerror 12 at 0 depth lookup: CRL has expired\nerror KNOWNGOODVALUESPROD-CCO_RELEASE.pem: verification failed"
+      },
+      "der_sha256": "81c67c6182207ce2f2a5a7d6c6fd7e821746111be01e0b2316f6e918799e8dac",
+      "DER_fingerprint_verified_with_python_and_both_OpenSSL_versions": true,
+      "openssl3_same_chain_and_revocation_result": true
+    }
+  },
+  "queries": [
+    {
+      "body_read_error": null,
+      "http_status": 503,
+      "final_url": "http://tools.cisco.com/pki/services/ocsp",
+      "content_type": "text/html",
+      "server": null,
+      "body_sha256": "839488ebc08446a096a893996ed23eac321ac166724cd8c5d9092057834d2d79",
+      "bytes": 107,
+      "body_is_empty": false,
+      "target": "publisher",
+      "endpoint": "http://tools.cisco.com/pki/services/ocsp",
+      "scope": "certificate_advertised",
+      "cert_id_digest": "sha1",
+      "request_sha256": "c529d2e83581a527faf8f76f4dc299bc77d28743bed77971bad9d85bf3dd8ff0",
+      "method": "POST",
+      "nonce": false
+    },
+    {
+      "http_status": 200,
+      "final_url": "http://pkicvs.cisco.com/pki/ocsp",
+      "content_type": "application/ocsp-response",
+      "bytes": 5,
+      "sha256": "bebe2853a3485d1c2e5c5be4249183e0ddaff9f87de71652371700a89d937128",
+      "target": "publisher",
+      "endpoint": "http://pkicvs.cisco.com/pki/ocsp",
+      "scope": "diagnostic_not_published_leaf_migration",
+      "cert_id_digest": "sha1",
+      "request_sha256": "c529d2e83581a527faf8f76f4dc299bc77d28743bed77971bad9d85bf3dd8ff0",
+      "method": "POST",
+      "nonce": false,
+      "decode": {
+        "exit_code": 1,
+        "stdout": "Responder Error: unauthorized (6)",
+        "stderr": ""
+      }
+    },
+    {
+      "http_status": 200,
+      "final_url": "http://pkicvs.cisco.com/pki/ocsp",
+      "content_type": "application/ocsp-response",
+      "bytes": 5,
+      "sha256": "bebe2853a3485d1c2e5c5be4249183e0ddaff9f87de71652371700a89d937128",
+      "target": "publisher",
+      "endpoint": "http://pkicvs.cisco.com/pki/ocsp",
+      "scope": "diagnostic_not_published_leaf_migration",
+      "cert_id_digest": "sha256",
+      "request_sha256": "ec30b1a3fe77493d7dd74d6c627649d6f3113f004e8c1d7fbc1ef225fcc9cb5f",
+      "method": "POST",
+      "nonce": false,
+      "decode": {
+        "exit_code": 1,
+        "stdout": "Responder Error: unauthorized (6)",
+        "stderr": ""
+      }
+    },
+    {
+      "http_status": 200,
+      "final_url": "http://pkicvs.cisco.com/pki/ocsp",
+      "content_type": "application/ocsp-response",
+      "bytes": 5,
+      "sha256": "bebe2853a3485d1c2e5c5be4249183e0ddaff9f87de71652371700a89d937128",
+      "target": "intermediate",
+      "endpoint": "http://pkicvs.cisco.com/pki/ocsp",
+      "scope": "certificate_advertised",
+      "cert_id_digest": "sha256",
+      "request_sha256": "f40fabfc91773b4c9dcf199b58c860458c82d0ad33b5852511571939fd102a1a",
+      "method": "POST",
+      "nonce": false,
+      "decode": {
+        "exit_code": 1,
+        "stdout": "Responder Error: unauthorized (6)",
+        "stderr": ""
+      }
+    },
+    {
+      "http_status": 200,
+      "final_url": "http://pkicvs.cisco.com/pki/ocsp",
+      "content_type": "application/ocsp-response",
+      "bytes": 5,
+      "sha256": "bebe2853a3485d1c2e5c5be4249183e0ddaff9f87de71652371700a89d937128",
+      "target": "alternate_intermediate",
+      "endpoint": "http://pkicvs.cisco.com/pki/ocsp",
+      "scope": "certificate_advertised",
+      "cert_id_digest": "sha1",
+      "request_sha256": "07ed7735d09200307c6caa6f8ab362b5b17372617ae42c6a0a35be864762309f",
+      "method": "POST",
+      "nonce": false,
+      "decode": {
+        "exit_code": 1,
+        "stdout": "Responder Error: unauthorized (6)",
+        "stderr": ""
+      }
+    }
+  ],
+  "issuer_keys_equal": true,
+  "publisher": {
+    "exit_code": 0,
+    "stdout": "notBefore=Aug 26 17:56:56 2016 GMT\nnotAfter=Nov 11 17:56:56 2037 GMT\nserial=BB336FC62CF290A0",
+    "stderr": "",
+    "der_sha256": "cc84840e9d8a1e31c30cbca9b87e870bfd350bd13a5240165c766e9dae964c59",
+    "DER_fingerprint_verified_with_python_and_both_OpenSSL_versions": true
+  },
+  "tools": {
+    "exit_code": 0,
+    "stdout": "OpenSSL 4.1.1 1 Dec 2026 (Library: OpenSSL 4.1.1 1 Dec 2026)",
+    "stderr": ""
+  }
+}

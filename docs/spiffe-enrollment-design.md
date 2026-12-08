@@ -48,6 +48,11 @@ There are three blocking design-to-implementation gates:
    present but not boot-measured; WLC is boot-measured but not reported running.
    Neither optional-package metadata nor current runtime inventory qualifies
    the missing measurement's exclusion.
+   The [design review](evidence/spiffe-feasibility-2026-12-08/kgv-qualification/design-review.md)
+   distinguishes these proposed CVK assurance requirements from Cisco's
+   published KGV matching workflow; catalog-count inequality alone is not a
+   failed KGV match, and the still-valid publisher leaf need not be renewed
+   merely because its issuer's CRL is expired.
 3. **Runtime lifecycle and enforcement.** Prove the artifact-to-running-app
    mapping, fresh incarnation detection, management fencing, and peer mTLS
    enforcement with a real CVK-created application. The disposable agent tests
@@ -429,9 +434,13 @@ The verifier must:
   release strings or other unsigned descriptive labels.
 - Match the complete measured layout against the approved SKU/release policy,
   including Boot0/bootloader compatibility and the exact expected package set.
-  The reference has eight OS package entries while the capture measures seven;
-  document the supported measurement semantics before authorizing any subset.
-  Nine individual hash hits do not establish completeness.
+  KGV is a measurement catalog, not by itself a complete boot manifest. Its
+  eight OS package entries do not automatically require eight measurements;
+  define required coverage in the separately approved platform profile. The
+  pilot measures seven, with LNI's conditional inclusion still unqualified.
+  Nine individual hash hits do not establish completeness. The
+  [reference-matcher assessment](evidence/spiffe-feasibility-2026-12-08/kgv-qualification/design-review.md#lni-catalog-matching-is-not-a-complete-boot-policy)
+  distinguishes the published matching contract from this stronger requirement.
 
 Report separate `DeviceEvidenceAuthentic`, `DeviceRevocationValid`,
 `BootReferenceQualified` and `BootPolicyApproved` conditions. A valid SUDI

@@ -1,0 +1,40 @@
+{
+  "scope": "isolated_unmodified_v2_KGV_matching_function_only_not_full_validator_or_device_authentication",
+  "source_commit": "efbcab5417852cd73a4ded266ff5ca2a4d2d6eee",
+  "source_path": "BootIntegrityValidator/__init__.py",
+  "source_sha256": "9c524623bdd99b9c2ccdf9a85b609afc05772d7c52f2b411236915bc2fab8fe6",
+  "function_start_line": 1542,
+  "function_end_line": 1578,
+  "reference_data_sha256": "2511c9d6dda1f40f67da65f2bc0aa2bf8b0268a015b12ba659e3c0a5b1f77122",
+  "fixture": "public image-level KGV entry; supplied package names chosen from retained measurements; no signatures/device calls tested",
+  "checks": [
+    {
+      "scenario": "seven_reported_of_eight_catalog_entries",
+      "accepted": true,
+      "expected": true,
+      "check_passed": true
+    },
+    {
+      "scenario": "six_reported_of_eight_catalog_entries",
+      "accepted": true,
+      "expected": true,
+      "check_passed": true
+    },
+    {
+      "scenario": "wrong_digest",
+      "accepted": false,
+      "expected": false,
+      "check_passed": true
+    },
+    {
+      "scenario": "unknown_filename",
+      "accepted": false,
+      "expected": false,
+      "check_passed": true
+    }
+  ],
+  "conclusion": "matching_function_does_not_require_catalog_package_set_completeness",
+  "overall_authorization": "not_granted",
+  "source_tree_sha": "e4b1b08c181399128bda69923c72bcbe246f24ab",
+  "source_commit_verified_via": "GitHub REST /repos/CiscoDevNet/BootIntegrityValidator/commits/master"
+}

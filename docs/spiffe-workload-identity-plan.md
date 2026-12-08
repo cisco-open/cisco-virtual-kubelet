@@ -8,6 +8,9 @@ The [KGV qualification follow-up](evidence/spiffe-feasibility-2026-12-08/kgv-qua
 records fresh publisher/status and physical package checks. Publisher revocation
 and a complete approved measurement policy remain outstanding; the unmatched
 reference package is LNI. Runtime inventory does not provide an exclusion rule.
+The [design and certificate assessment](evidence/spiffe-feasibility-2026-12-08/kgv-qualification/design-review.md)
+clarifies that the catalog need not equal the measured set, and that unavailable
+publisher revocation status does not mean the signing certificate is expired.
 
 See the [agent/issuer findings](spiffe-agent-issuer-feasibility.md) for passing
 CSR-binding and issuer-expiry component tests, the smallest upstream candidates

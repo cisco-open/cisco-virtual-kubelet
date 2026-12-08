@@ -19,6 +19,11 @@ packages, seven boot measurements and six currently running packages. LNI's
 file checksum matches, but no approved measurement-exclusion policy is established.
 The earlier results below remain a record of the 6 December assessment.
 
+The [KGV design review](evidence/spiffe-feasibility-2026-12-08/kgv-qualification/design-review.md)
+further establishes that catalog-count inequality is not itself a failed Cisco
+KGV match. It tests alternate issuer certificates and status queries, and
+separates published verification behavior from CVK's proposed stronger policy.
+
 **Product implementation remains gated.** Trusted CAF access now qualifies a
 named IOS XE capability profile. Two physical applications pass the private
 file/socket controls and all ten native SVID issuance/rotation/withdrawal checks.
