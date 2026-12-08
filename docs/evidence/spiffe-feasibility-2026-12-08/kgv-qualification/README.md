@@ -1,5 +1,9 @@
 # KGV qualification follow-up
 
+Latest rerun: [fresh official download at 20:17 CET](refresh-191751.md).
+The complete archive, certificate chain and CRLs are unchanged from the saved
+copy. Cryptographic controls pass; publisher status remains unqualified.
+
 Assessment: 8 December 2026, IOS XE pilot C9300-24UX / 17.18.01.
 **Publisher revocation remains unqualified. The package discrepancy is narrowed
 to LNI, but an approved measurement-exclusion policy is not established.**

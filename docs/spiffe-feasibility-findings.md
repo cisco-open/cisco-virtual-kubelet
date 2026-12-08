@@ -24,6 +24,11 @@ further establishes that catalog-count inequality is not itself a failed Cisco
 KGV match. It tests alternate issuer certificates and status queries, and
 separates published verification behavior from CVK's proposed stronger policy.
 
+A [fresh official download at 20:17 CET on 8 December](evidence/spiffe-feasibility-2026-12-08/kgv-qualification/refresh-191751.md)
+is byte-identical to the saved bundle. Repeated publisher-status and recorded-
+capture checks leave the qualification result unchanged; no new device
+attestation or product implementation occurred.
+
 **Product implementation remains gated.** Trusted CAF access now qualifies a
 named IOS XE capability profile. Two physical applications pass the private
 file/socket controls and all ten native SVID issuance/rotation/withdrawal checks.
