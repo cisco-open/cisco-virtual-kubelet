@@ -1,0 +1,30 @@
+# Use with the main chart, release "cvk" in namespace "cisco-vk-system":
+# helm upgrade --install cvk charts/cisco-virtual-kubelet \
+#   --namespace cisco-vk-system -f examples/observability/worker-podmonitor-values.yaml
+# Pair with prometheus-worker-scrapeclass.yaml. Provision the serving TLS
+# Secret in each worker namespace and its public CA in cisco-vk-system first.
+workerEndpoints:
+  tokenAudience: cisco-vk-worker
+  servingCertSecretName: cvk-worker-serving-tls
+
+workerMetrics:
+  podMonitor:
+    enabled: true
+    namespaces: [cvk-devices, cvk-controllers]
+    scrapeClass: cvk-workers
+    tls:
+      serverName: cvk-worker.example.internal
+      caSecret:
+        name: cvk-worker-serving-ca
+        key: ca.crt
+    process:
+      enabled: true
+    kubeletResources:
+      enabled: true
+      nodeNames: [edge-switch-virtual-node]
+      allNodesMetrics: false
+    readerRBAC:
+      create: true
+      serviceAccount:
+        name: cvk-prometheus
+        namespace: monitoring

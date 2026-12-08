@@ -46,6 +46,7 @@ import (
 // desired Deployment must be a true CreateOrUpdate no-op.
 func TestEnvtest_WorkerTemplateDefaultsAreAPIRoundTripStable(t *testing.T) {
 	configureEndpointTestEnv(t)
+	configureDiscoveryTestEnv(t)
 	testEnv := &envtest.Environment{}
 	cfg, err := testEnv.Start()
 	if err != nil {
@@ -88,7 +89,7 @@ func TestEnvtest_WorkerTemplateDefaultsAreAPIRoundTripStable(t *testing.T) {
 			Spec: corev1.PodSpec{
 				ServiceAccountName: "worker",
 				Containers: []corev1.Container{{
-					Name:  "worker",
+					Name:  "cisco-vk",
 					Image: "example.invalid/cisco-vk:test",
 					Resources: corev1.ResourceRequirements{Requests: corev1.ResourceList{
 						corev1.ResourceCPU: resource.MustParse("0.0001"),
@@ -113,6 +114,10 @@ func TestEnvtest_WorkerTemplateDefaultsAreAPIRoundTripStable(t *testing.T) {
 			return err
 		}
 		configureNetworkWorkerHealthProbes(&deployment.Spec.Template)
+		if err := configureDeviceMetricsDiscovery(&deployment.Spec.Template, newDevice("device", namespace),
+			managedprotocol.WorkerModeNetworkManagement, "", false); err != nil {
+			return err
+		}
 		applyVKPodTemplateDefaults(&deployment.Spec.Template)
 		revision, err := managedWorkerPodTemplateRevision(&deployment.Spec.Template)
 		if err != nil {
@@ -132,6 +137,8 @@ func TestEnvtest_WorkerTemplateDefaultsAreAPIRoundTripStable(t *testing.T) {
 		t.Fatal(err)
 	}
 	assertWorkerEndpointProjection(t, stored.Spec.Template.Spec)
+	assertDeviceMetricsDiscovery(t, &stored, newDevice("device", namespace), managedprotocol.WorkerModeNetworkManagement,
+		map[string]int32{"metrics": 8080})
 	desiredRevision := stored.Spec.Template.Annotations[managedprotocol.AnnotationWorkerConfigRevision]
 	storedRevision, err := managedWorkerPodTemplateRevision(&stored.Spec.Template)
 	if err != nil {

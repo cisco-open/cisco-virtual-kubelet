@@ -1,0 +1,107 @@
+{{- include "cvk-worker-collector.validate" . -}}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "cvk-worker-collector.name" . }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "cvk-worker-collector.labels" . | nindent 4 }}
+data:
+  collector.yaml: |
+    extensions:
+      health_check:
+        endpoint: 0.0.0.0:13133
+    receivers:
+      prometheus/cvk_workers:
+        config:
+          global:
+            scrape_interval: 30s
+            scrape_timeout: 10s
+            sample_limit: 20000
+            body_size_limit: 10MB
+            label_limit: 64
+            label_name_length_limit: 128
+            label_value_length_limit: 2048
+          scrape_configs:
+            - job_name: cvk-worker-process
+              metrics_path: /metrics
+              {{- include "cvk-worker-collector.scrapeTLS" . | nindent 14 }}
+              {{- include "cvk-worker-collector.discovery" . | nindent 14 }}
+              relabel_configs:
+                - source_labels: [__meta_kubernetes_pod_label_telemetry_cisco_vk_worker_mode, __meta_kubernetes_pod_container_name, __meta_kubernetes_pod_container_port_name]
+                  regex: (combined|network-management);cisco-vk;metrics|controller-adapter;controller-worker;metrics
+                  action: keep
+                {{- include "cvk-worker-collector.identityRelabels" . | nindent 16 }}
+            {{- if .Values.kubeletResources.enabled }}
+            - job_name: cvk-device-resources
+              metrics_path: /metrics/resource
+              {{- include "cvk-worker-collector.scrapeTLS" . | nindent 14 }}
+              {{- include "cvk-worker-collector.discovery" . | nindent 14 }}
+              relabel_configs:
+                - source_labels: [__meta_kubernetes_pod_container_name, __meta_kubernetes_pod_container_port_name]
+                  regex: cisco-vk;kubelet
+                  action: keep
+                - source_labels: [__meta_kubernetes_pod_label_telemetry_cisco_vk_worker_mode]
+                  regex: combined|app-hosting
+                  action: keep
+                {{- if not .Values.kubeletResources.allNodesMetrics }}
+                - source_labels: [__meta_kubernetes_pod_annotation_telemetry_cisco_vk_virtual_node_name]
+                  regex: {{ include "cvk-worker-collector.nodeRegex" . | quote }}
+                  action: keep
+                {{- end }}
+                {{- include "cvk-worker-collector.identityRelabels" . | nindent 16 }}
+            {{- end }}
+    processors:
+      memory_limiter:
+        check_interval: 1s
+        limit_mib: 384
+        spike_limit_mib: 96
+      transform/cvk_identity:
+        error_mode: propagate
+        metric_statements:
+          - context: datapoint
+            statements:
+              - set(resource.attributes["host.name"], resource.attributes["k8s.node.name"]) where resource.attributes["k8s.node.name"] != nil
+              {{- range $label, $attribute := dict "cvk_device_name" "cisco.device.name" "cvk_device_namespace" "cisco.device.namespace" "cvk_device_uid" "cisco.device.uid" "cvk_virtual_node_name" "cvk.virtual_node.name" "cvk_controller_name" "cisco.controller.name" "cvk_controller_namespace" "cisco.controller.namespace" "cvk_controller_uid" "cisco.controller.uid" "cvk_worker_mode" "cvk.worker.mode" "cvk_manager_namespace" "cvk.manager.namespace" "cvk_manager_name" "cvk.manager.name" }}
+              - set(resource.attributes[{{ $attribute | quote }}], attributes[{{ $label | quote }}]) where attributes[{{ $label | quote }}] != nil
+              - delete_key(attributes, {{ $label | quote }})
+              {{- end }}
+              {{- with .Values.cluster.name }}
+              - set(resource.attributes["k8s.cluster.name"], {{ . | toJson }})
+              {{- end }}
+              {{- with .Values.cluster.uid }}
+              - set(resource.attributes["k8s.cluster.uid"], {{ . | toJson }})
+              {{- end }}
+      batch:
+        timeout: 5s
+        send_batch_size: 512
+        send_batch_max_size: 1024
+    exporters:
+      otlphttp/gateway:
+        endpoint: {{ .Values.export.endpoint | quote }}
+        timeout: 10s
+        tls:
+          min_version: "1.2"
+          {{- if .Values.export.caSecret.name }}
+          ca_file: /etc/otel-gateway-trust/ca.crt
+          {{- end }}
+        {{- if .Values.export.authorizationSecret.name }}
+        headers:
+          Authorization: ${env:CVK_OTLP_AUTHORIZATION}
+        {{- end }}
+        sending_queue:
+          enabled: true
+          num_consumers: 2
+          queue_size: 64
+        retry_on_failure:
+          enabled: true
+          initial_interval: 5s
+          max_interval: 30s
+          max_elapsed_time: 300s
+    service:
+      extensions: [health_check]
+      pipelines:
+        metrics:
+          receivers: [prometheus/cvk_workers]
+          processors: [memory_limiter, transform/cvk_identity, batch]
+          exporters: [otlphttp/gateway]

@@ -594,7 +594,10 @@ func (r *NetworkControllerReconciler) mutateWorkerDeployment(
 		}},
 		Volumes: volumes,
 	}
-	return configureWorkerEndpoints(&deployment.Spec.Template.Spec)
+	if err := configureWorkerEndpoints(&deployment.Spec.Template.Spec); err != nil {
+		return err
+	}
+	return configureControllerMetricsDiscovery(&deployment.Spec.Template, controller)
 }
 
 func (r *NetworkControllerReconciler) controllerIntentSecretProjections(ctx context.Context, controller *ciskov1.NetworkController) ([]corev1.VolumeProjection, int, error) {

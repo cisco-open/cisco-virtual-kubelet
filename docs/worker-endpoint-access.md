@@ -178,10 +178,11 @@ scrape_configs:
       - targets: ["worker-address:8080"]
 ```
 
-Replace addresses, TLS names and mounts with deployment-specific values. This
-change does not install worker discovery or a worker ServiceMonitor. Existing
-manager ServiceMonitor credentials do not configure worker scrapes. Restrict
-network ingress to the intended collectors and API-server clients separately.
+Replace addresses, TLS names and mounts with deployment-specific values. For
+automatic Pod discovery, use the optional PodMonitors or vendor-neutral
+Collector in [Authenticated worker metrics discovery](worker-metrics-discovery.md).
+Existing manager ServiceMonitor credentials do not configure worker scrapes.
+Restrict network ingress to intended collectors and API-server clients separately.
 
 ## Upgrade and verification
 

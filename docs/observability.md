@@ -292,10 +292,11 @@ not automatic certificate renewal or proof of the active listener identity.
 ### Scraping
 
 The metrics are served on the node's kubelet HTTPS listener (port 10250) at
-`/metrics/resource`. Configure the collector to discover the virtual Node,
-use that path and trust the serving certificate. An existing kubelet scrape
-job may select another path or omit virtual Nodes; check its targets and
-relabeling rules before expecting CVK metrics.
+`/metrics/resource`. Use [authenticated worker Pod discovery](worker-metrics-discovery.md)
+to collect these resource metrics and the separate process metrics across
+combined, split, and controller-adapter workers. If an existing kubelet scrape
+job already collects CVK virtual Nodes, disable that overlapping collection
+before enabling the Pod-based resource job.
 
 The handler is always wired, but requires caller authentication and named-Node
 `nodes/metrics` authorization. Configuration and controller-adapter workers

@@ -255,6 +255,327 @@
         "servingCertSecretName": { "type": "string", "maxLength": 253, "pattern": "^$|^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$" }
       }
     },
+    "workerMetrics": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "podMonitor"
+      ],
+      "properties": {
+        "podMonitor": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "enabled",
+            "namespaces",
+            "scrapeClass",
+            "tls",
+            "interval",
+            "scrapeTimeout",
+            "labels",
+            "process",
+            "kubeletResources",
+            "readerRBAC"
+          ],
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            },
+            "namespaces": {
+              "type": "array",
+              "uniqueItems": true,
+              "items": {
+                "type": "string",
+                "maxLength": 63,
+                "pattern": "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$"
+              },
+              "description": "Finite worker namespaces. Empty selects only the Helm release namespace."
+            },
+            "scrapeClass": {
+              "type": "string",
+              "maxLength": 253,
+              "pattern": "^$|^[a-zA-Z0-9][a-zA-Z0-9._-]*$"
+            },
+            "tls": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "serverName",
+                "caSecret"
+              ],
+              "properties": {
+                "serverName": {
+                  "type": "string",
+                  "maxLength": 253,
+                  "pattern": "^$|^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?$"
+                },
+                "caSecret": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "name",
+                    "key"
+                  ],
+                  "properties": {
+                    "name": {
+                      "type": "string",
+                      "maxLength": 253,
+                      "pattern": "^$|^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*$"
+                    },
+                    "key": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 253,
+                      "pattern": "^[A-Za-z0-9._-]+$"
+                    }
+                  }
+                }
+              }
+            },
+            "interval": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]*(ms|s|m|h)$"
+            },
+            "scrapeTimeout": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]*(ms|s|m|h)$"
+            },
+            "labels": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "string"
+              }
+            },
+            "process": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "enabled"
+              ],
+              "properties": {
+                "enabled": {
+                  "type": "boolean"
+                }
+              }
+            },
+            "kubeletResources": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "enabled",
+                "nodeNames",
+                "allNodesMetrics"
+              ],
+              "properties": {
+                "enabled": {
+                  "type": "boolean"
+                },
+                "nodeNames": {
+                  "type": "array",
+                  "uniqueItems": true,
+                  "items": {
+                    "type": "string",
+                    "maxLength": 253,
+                    "pattern": "^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*$"
+                  }
+                },
+                "allNodesMetrics": {
+                  "type": "boolean"
+                }
+              }
+            },
+            "readerRBAC": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "create",
+                "serviceAccount"
+              ],
+              "properties": {
+                "create": {
+                  "type": "boolean"
+                },
+                "serviceAccount": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "name",
+                    "namespace"
+                  ],
+                  "properties": {
+                    "name": {
+                      "type": "string",
+                      "maxLength": 253,
+                      "pattern": "^$|^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*$"
+                    },
+                    "namespace": {
+                      "type": "string",
+                      "maxLength": 63,
+                      "pattern": "^$|^[a-z0-9]([-a-z0-9]*[a-z0-9])?$"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "allOf": [
+            {
+              "if": {
+                "properties": {
+                  "enabled": {
+                    "const": true
+                  }
+                }
+              },
+              "then": {
+                "properties": {
+                  "scrapeClass": {
+                    "minLength": 1
+                  },
+                  "tls": {
+                    "properties": {
+                      "serverName": {
+                        "minLength": 1
+                      },
+                      "caSecret": {
+                        "properties": {
+                          "name": {
+                            "minLength": 1
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                "anyOf": [
+                  {
+                    "properties": {
+                      "process": {
+                        "properties": {
+                          "enabled": {
+                            "const": true
+                          }
+                        }
+                      }
+                    }
+                  },
+                  {
+                    "properties": {
+                      "kubeletResources": {
+                        "properties": {
+                          "enabled": {
+                            "const": true
+                          }
+                        }
+                      }
+                    }
+                  }
+                ]
+              }
+            },
+            {
+              "if": {
+                "properties": {
+                  "kubeletResources": {
+                    "properties": {
+                      "enabled": {
+                        "const": true
+                      }
+                    }
+                  }
+                }
+              },
+              "then": {
+                "properties": {
+                  "kubeletResources": {
+                    "oneOf": [
+                      {
+                        "properties": {
+                          "allNodesMetrics": {
+                            "const": true
+                          },
+                          "nodeNames": {
+                            "maxItems": 0
+                          }
+                        }
+                      },
+                      {
+                        "properties": {
+                          "allNodesMetrics": {
+                            "const": false
+                          },
+                          "nodeNames": {
+                            "minItems": 1
+                          }
+                        }
+                      }
+                    ]
+                  }
+                }
+              }
+            },
+            {
+              "if": {
+                "properties": {
+                  "kubeletResources": {
+                    "properties": {
+                      "allNodesMetrics": {
+                        "const": true
+                      }
+                    }
+                  }
+                }
+              },
+              "then": {
+                "properties": {
+                  "kubeletResources": {
+                    "properties": {
+                      "nodeNames": {
+                        "maxItems": 0
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "if": {
+                "properties": {
+                  "readerRBAC": {
+                    "properties": {
+                      "create": {
+                        "const": true
+                      }
+                    }
+                  }
+                }
+              },
+              "then": {
+                "properties": {
+                  "enabled": {
+                    "const": true
+                  },
+                  "readerRBAC": {
+                    "properties": {
+                      "serviceAccount": {
+                        "properties": {
+                          "name": {
+                            "minLength": 1
+                          },
+                          "namespace": {
+                            "minLength": 1
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          ]
+        }
+      }
+    },
     "rbac": {
       "type": "object",
       "additionalProperties": false,
