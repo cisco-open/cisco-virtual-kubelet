@@ -950,3 +950,17 @@ That test covers Helm rendering, qualification gates, policy shape, retained
 resources, and required CEL contract fragments. It does not replace CEL
 compilation and denial probes through a Kubernetes 1.35 API server, which are
 required before declaring a cluster qualified.
+
+### Worker endpoint access
+
+Worker kubelet and process metrics listeners require HTTPS and Kubernetes
+TokenReview/SubjectAccessReview authorization. `workerEndpoints.tokenAudience`
+defaults to `cisco-vk-worker`. Optional `workerEndpoints.servingCertSecretName`
+and `workerEndpoints.clientCASecret.name` / `.key` project serving TLS and a
+separate client-auth CA into generated workers. Provision these Secrets in each
+worker namespace and restrict client-CA Secret writes to authentication
+administrators. Workers cannot mutate these Secrets with the shipped roles.
+Rotate audience-bound scraper tokens through projected ServiceAccount volumes;
+restart workers after rotating endpoint Secrets. Review the
+[worker endpoint migration guide](../../docs/worker-endpoint-access.md) before
+upgrading collectors and workers together. Manager metrics discovery is separate.

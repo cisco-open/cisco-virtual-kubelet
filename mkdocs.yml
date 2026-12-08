@@ -65,6 +65,7 @@ nav:
     - Security overview: 'security.md'
     - Credentials and rotation: 'security-credentials.md'
     - TLS and transport trust: 'security-tls.md'
+    - Worker endpoint access: 'worker-endpoint-access.md'
 - Operations:
   - Operations overview: 'operator-guide.md'
   - Maintain the CVK installation: 'installation-maintenance.md'

@@ -194,6 +194,7 @@ rules:
   - cisco-virtual-kubelet-controller-worker
   - cisco-virtual-kubelet-nd-worker
   - cisco-virtual-kubelet-sdwan-worker
+  - cisco-virtual-kubelet-worker-endpoint-auth
   resources:
   - clusterroles
   verbs:

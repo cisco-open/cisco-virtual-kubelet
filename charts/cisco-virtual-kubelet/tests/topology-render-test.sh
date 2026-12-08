@@ -724,8 +724,22 @@ for worker_role in \
   fi
 done
 
-# Read-only app hosting is observation-only; read-write adds only the bounded
-# virtual-kubelet status/cleanup contract.
+# Every active worker may authenticate and authorize incoming endpoint requests.
+# Check the exact group/resource/verb tuples, not just a generic create count.
+for worker_role in "$app_ro_role" "$app_rw_role" "$network_global_role"; do
+  role_permissions "$worker_role" >"$scratch_dir/endpoint-review-permissions.txt"
+  for required_review in \
+    'authentication.k8s.io|tokenreviews|create' \
+    'authorization.k8s.io|subjectaccessreviews|create'; do
+    if ! grep -Fxq "$required_review" "$scratch_dir/endpoint-review-permissions.txt"; then
+      echo "worker profile is missing endpoint review permission $required_review: $worker_role" >&2
+      exit 1
+    fi
+  done
+done
+
+# Read-only app hosting is observation-only apart from endpoint reviews;
+# read-write adds only the bounded virtual-kubelet status/cleanup contract.
 grep -A1 -F 'resources: ["pods"]' "$app_ro_role" | grep -Fq 'verbs: ["get", "list", "watch"]'
 if grep -Eq 'nodes/status|pods/status|events|leases|secrets|delete' "$app_ro_role"; then
   echo "app-hosting read-only profile retained execution authority" >&2
@@ -755,15 +769,18 @@ if grep -Eq 'create|delete|secrets|nodes|pods|leases' "$app_device_role"; then
   exit 1
 fi
 
-# Global network support is read-only. All config, result, operation, and
-# Lease mutation stays in the selected namespaced profile.
+# Global network support permits observation and three non-persisted review APIs.
+# All config, result, operation, and Lease mutation stays namespaced.
 if grep -Fq 'resources: ["ciscodevices"]' "$network_global_role"; then
   echo "network global support role retained namespaced CiscoDevice reads" >&2
   exit 1
 fi
 grep -Fq 'resources: ["iosxeconfigdefaults"]' "$network_global_role"
 grep -A1 -F 'resources: ["selfsubjectreviews"]' "$network_global_role" | grep -Fq 'verbs: ["create"]'
-test "$(grep -c 'verbs: \["create"\]' "$network_global_role")" -eq 1
+if [[ "$(grep -c 'verbs: \["create"\]' "$network_global_role")" -ne 3 ]]; then
+  echo "network global support must allow create only for self, token, and subject access reviews" >&2
+  exit 1
+fi
 if grep -Eq 'verbs:.*(update|patch|delete)' "$network_global_role"; then
   echo "network global-read support role contains persisted-object mutation" >&2
   exit 1

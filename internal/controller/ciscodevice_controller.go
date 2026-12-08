@@ -1022,6 +1022,9 @@ func (r *CiscoDeviceReconciler) Reconcile(ctx context.Context, req ctrl.Request)
 			ServiceAccountName: serviceAccount,
 			Affinity:           perDeviceVKNodeAffinity(),
 		}
+		if err := configureWorkerEndpoints(&deploy.Spec.Template.Spec); err != nil {
+			return err
+		}
 		if provisioningTrustEnabled {
 			sources := []corev1.VolumeProjection{{Secret: &corev1.SecretProjection{
 				LocalObjectReference: corev1.LocalObjectReference{Name: provisioning.SecretRef.Name},

@@ -43,6 +43,7 @@ import (
 	configv1alpha1 "github.com/cisco/virtual-kubelet-cisco/api/config/v1alpha1"
 	ciskov1 "github.com/cisco/virtual-kubelet-cisco/api/v1alpha1"
 	controlleradapter "github.com/cisco/virtual-kubelet-cisco/internal/controlleradapter"
+	"github.com/cisco/virtual-kubelet-cisco/internal/managedprotocol"
 )
 
 const testNetworkControllerType = "foundation-test-controller"
@@ -154,8 +155,8 @@ func TestNetworkControllerReconcileCreatesIsolatedWorker(t *testing.T) {
 	if container.ImagePullPolicy != corev1.PullAlways {
 		t.Fatalf("worker imagePullPolicy=%q, want Always", container.ImagePullPolicy)
 	}
-	if len(container.Env) != 0 {
-		t.Fatalf("worker must not receive literal or Secret env vars: %+v", container.Env)
+	if audience, ok := findEnvVar(container.Env, envWorkerTokenAudience); !ok || audience.Value != "cisco-vk-worker" || len(container.Env) != 1 {
+		t.Fatalf("worker must receive only the non-sensitive endpoint audience: %+v", container.Env)
 	}
 	if container.SecurityContext == nil || container.SecurityContext.AllowPrivilegeEscalation == nil || *container.SecurityContext.AllowPrivilegeEscalation || container.SecurityContext.ReadOnlyRootFilesystem == nil || !*container.SecurityContext.ReadOnlyRootFilesystem {
 		t.Fatalf("worker container security context=%+v", container.SecurityContext)
@@ -561,6 +562,16 @@ func TestNetworkControllerEqualTimestampWinnerQuiescesIncumbentBeforeStarting(t 
 	if !result.Requeue {
 		t.Fatalf("winner identity cleanup result=%+v, want immediate staged requeue", result)
 	}
+	if err := kubeClient.Get(context.Background(), client.ObjectKey{Name: networkControllerWorkerAuthBindingName(incumbent)}, &rbacv1.ClusterRoleBinding{}); !apierrors.IsNotFound(err) {
+		t.Fatalf("incumbent endpoint delegation was not revoked: %v", err)
+	}
+	if err := kubeClient.Get(context.Background(), incumbentKey, &corev1.ServiceAccount{}); err != nil {
+		t.Fatalf("incumbent identity removed before confirmed delegation revocation: %v", err)
+	}
+	result, err = reconciler.Reconcile(context.Background(), ctrl.Request{NamespacedName: client.ObjectKeyFromObject(winner)})
+	if err != nil || !result.Requeue {
+		t.Fatalf("winner after delegation revocation result=%+v, error=%v", result, err)
+	}
 	for _, object := range []client.Object{
 		&corev1.ConfigMap{},
 		&corev1.ServiceAccount{},
@@ -762,8 +773,12 @@ func TestDeletingNetworkControllerRetainsWorkerUntilConfigsAreGone(t *testing.T)
 	if !controllerutil.ContainsFinalizer(&deleting, networkControllerFinalizer) {
 		t.Fatal("protection finalizer removed before staged worker cleanup completed")
 	}
-	// One pass removes the now-unused RBAC/identity resources; the next observes
-	// all children gone and releases the endpoint name.
+	// Revoke cluster delegation first, then confirm that revocation before
+	// removing the namespaced identity; the final pass observes all children gone.
+	reconcileNetworkController(t, reconciler, controller)
+	if err := kubeClient.Get(context.Background(), workerKey, &corev1.ServiceAccount{}); err != nil {
+		t.Fatalf("ServiceAccount removed before delegation revocation was confirmed: %v", err)
+	}
 	reconcileNetworkController(t, reconciler, controller)
 	reconcileNetworkController(t, reconciler, controller)
 	if err := kubeClient.Get(context.Background(), client.ObjectKeyFromObject(controller), &deleting); err == nil && controllerutil.ContainsFinalizer(&deleting, networkControllerFinalizer) {
@@ -978,6 +993,15 @@ func validNetworkController(name, typeName string) *ciskov1.NetworkController {
 
 func newNetworkControllerReconciler(t *testing.T, objects ...client.Object) (*NetworkControllerReconciler, client.Client) {
 	t.Helper()
+	hasAuthRole := false
+	for _, object := range objects {
+		if role, ok := object.(*rbacv1.ClusterRole); ok && role.Name == managedprotocol.WorkerEndpointAuthClusterRole {
+			hasAuthRole = true
+		}
+	}
+	if !hasAuthRole {
+		objects = append(objects, &rbacv1.ClusterRole{ObjectMeta: metav1.ObjectMeta{Name: managedprotocol.WorkerEndpointAuthClusterRole}, Rules: managedprotocol.WorkerClusterRoleContracts()[managedprotocol.WorkerEndpointAuthClusterRole]})
+	}
 	scheme := runtime.NewScheme()
 	if err := clientgoscheme.AddToScheme(scheme); err != nil {
 		t.Fatalf("add client-go scheme: %v", err)

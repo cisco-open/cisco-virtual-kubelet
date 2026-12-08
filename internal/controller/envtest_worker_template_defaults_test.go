@@ -45,6 +45,7 @@ import (
 // PodTemplate must reproduce its injected worker revision, and rebuilding the
 // desired Deployment must be a true CreateOrUpdate no-op.
 func TestEnvtest_WorkerTemplateDefaultsAreAPIRoundTripStable(t *testing.T) {
+	configureEndpointTestEnv(t)
 	testEnv := &envtest.Environment{}
 	cfg, err := testEnv.Start()
 	if err != nil {
@@ -108,6 +109,9 @@ func TestEnvtest_WorkerTemplateDefaultsAreAPIRoundTripStable(t *testing.T) {
 			},
 		}
 		deviceTLSCAProjection{name: "device-public-ca", revision: "7", valid: true}.project(&deployment.Spec.Template, "device-config")
+		if err := configureWorkerEndpoints(&deployment.Spec.Template.Spec); err != nil {
+			return err
+		}
 		configureNetworkWorkerHealthProbes(&deployment.Spec.Template)
 		applyVKPodTemplateDefaults(&deployment.Spec.Template)
 		revision, err := managedWorkerPodTemplateRevision(&deployment.Spec.Template)
@@ -127,6 +131,7 @@ func TestEnvtest_WorkerTemplateDefaultsAreAPIRoundTripStable(t *testing.T) {
 	if err := apiClient.Get(ctx, key, &stored); err != nil {
 		t.Fatal(err)
 	}
+	assertWorkerEndpointProjection(t, stored.Spec.Template.Spec)
 	desiredRevision := stored.Spec.Template.Annotations[managedprotocol.AnnotationWorkerConfigRevision]
 	storedRevision, err := managedWorkerPodTemplateRevision(&stored.Spec.Template)
 	if err != nil {

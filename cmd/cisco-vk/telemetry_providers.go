@@ -57,17 +57,16 @@ func buildTelemetryProviders(ctx context.Context, deviceName string, opts config
 	if opts.Spec == nil {
 		return nil, nil, fmt.Errorf("nil DeviceSpec")
 	}
-	deviceAddress := opts.Spec.Address
-	base := map[string]string{
-		"service.name":         "cisco-vk-telemetry",
-		"service.instance.id":  telemetryServiceInstanceID(deviceName),
-		"cvk.process.role":     processRoleTelemetryEmitter,
-		"host.name":            deviceName,
-		"net.peer.name":        deviceAddress,
-		"cisco.device.name":    deviceName,
-		"cisco.device.address": deviceAddress,
-		"cvk.driver.kind":      string(opts.Spec.Driver),
-	}
+	base := workerTelemetryResourceAttributes(workerRuntimeIdentity{
+		DeviceName:      deviceName,
+		DeviceNamespace: opts.DeviceNamespace,
+		DeviceUID:       opts.DeviceUID,
+		NodeName:        opts.NodeName,
+		WorkerMode:      opts.WorkerMode,
+	}, opts.Spec)
+	base["service.name"] = "cisco-vk-telemetry"
+	base["service.instance.id"] = telemetryServiceInstanceID(deviceName)
+	base["cvk.process.role"] = processRoleTelemetryEmitter
 	return buildOTelProviders(ctx, base)
 }
 
@@ -75,36 +74,67 @@ func buildTelemetryProviders(ctx context.Context, deviceName string, opts config
 // provider. It is intentionally separate from buildTelemetryProviders because
 // the same pod emits two logical services: the provider control-plane spans
 // (`cisco-vk-vk`) and the MDT emitter signals (`cisco-vk-telemetry`).
-func buildVKProviders(ctx context.Context, deviceName string, spec *ciskov1.DeviceSpec) (*otelproviders.Providers, func(context.Context) error, error) {
+func buildVKProviders(ctx context.Context, identity workerRuntimeIdentity, spec *ciskov1.DeviceSpec) (*otelproviders.Providers, func(context.Context) error, error) {
 	if spec == nil {
 		return nil, nil, fmt.Errorf("nil DeviceSpec")
 	}
+	base := workerTelemetryResourceAttributes(identity, spec)
+	base["service.name"] = "cisco-vk-vk"
+	// Retain the existing instance fallback to the represented Node name;
+	// it is separate from the CiscoDevice identity used to correlate signals.
+	base["service.instance.id"] = serviceInstanceID(identity.NodeName)
+	base["cvk.process.role"] = processRoleVKProvider
+	return buildOTelProviders(ctx, base)
+}
+
+// workerTelemetryResourceAttributes separates the managed CiscoDevice, the
+// represented virtual Node, and the host executing this worker. These known
+// identities are shared by VK and MDT resources without inventing object UIDs.
+func workerTelemetryResourceAttributes(identity workerRuntimeIdentity, spec *ciskov1.DeviceSpec) map[string]string {
 	base := map[string]string{
-		"service.name":         "cisco-vk-vk",
-		"service.instance.id":  serviceInstanceID(deviceName),
-		"cvk.process.role":     processRoleVKProvider,
-		"host.name":            deviceName,
+		"host.name":            telemetryExecutionHostName(),
 		"net.peer.name":        spec.Address,
-		"cisco.device.name":    deviceName,
+		"cisco.device.name":    identity.DeviceName,
 		"cisco.device.address": spec.Address,
 		"cvk.driver.kind":      string(spec.Driver),
 	}
-	return buildOTelProviders(ctx, base)
+	for key, value := range map[string]string{
+		"cisco.device.namespace": identity.DeviceNamespace,
+		"cisco.device.uid":       identity.DeviceUID,
+	} {
+		if value != "" {
+			base[key] = value
+		}
+	}
+	switch identity.WorkerMode {
+	case workerModeCombined, workerModeAppHosting, workerModeNetworkManagement:
+		base["cvk.worker.mode"] = string(identity.WorkerMode)
+	}
+	// Network-only workers also resolve a NodeName for coordination, but it
+	// may be only a reservation: they do not themselves publish a virtual Node.
+	if (identity.WorkerMode == workerModeCombined || identity.WorkerMode == workerModeAppHosting) && identity.NodeName != "" {
+		base["cvk.virtual_node.name"] = identity.NodeName
+	}
+	return base
+}
+
+func telemetryExecutionHostName() string {
+	if node := strings.TrimSpace(os.Getenv("NODE_NAME")); node != "" {
+		return node
+	}
+	host, _ := os.Hostname()
+	return host
 }
 
 // buildControllerProviders constructs the system-controller OTel provider.
 // Controller-manager spans and metrics carry the cluster pod identity rather
 // than a device peer address.
 func buildControllerProviders(ctx context.Context) (*otelproviders.Providers, func(context.Context) error, error) {
-	hostName := os.Getenv("NODE_NAME")
-	if hostName == "" {
-		hostName, _ = os.Hostname()
-	}
 	base := map[string]string{
 		"service.name":        "cisco-vk-controller",
 		"service.instance.id": serviceInstanceID("controller"),
 		"cvk.process.role":    processRoleController,
-		"host.name":           hostName,
+		"host.name":           telemetryExecutionHostName(),
 	}
 	return buildOTelProviders(ctx, base)
 }
@@ -201,9 +231,27 @@ func telemetryResourceAttributes(base map[string]string) (map[string]string, err
 		return nil, fmt.Errorf("%s: %w", envCVKResourceAttributes, err)
 	}
 	for k, v := range extra {
+		// Extra metadata can enrich a resource, but must not relabel an
+		// identity already established by runtime configuration or downward API.
+		// The SDK also merges OTEL_RESOURCE_ATTRIBUTES before these attributes.
+		if _, known := base[k]; known && isRuntimeResourceIdentity(k) {
+			continue
+		}
 		attrs[k] = v
 	}
 	return attrs, nil
+}
+
+func isRuntimeResourceIdentity(key string) bool {
+	switch key {
+	case "service.name", "service.instance.id", "host.name", "net.peer.name",
+		"cisco.device.name", "cisco.device.namespace", "cisco.device.uid", "cisco.device.address",
+		"cvk.virtual_node.name", "cvk.worker.mode", "cvk.process.role", "cvk.driver.kind",
+		"k8s.node.name", "k8s.namespace.name", "k8s.pod.name", "k8s.pod.uid":
+		return true
+	default:
+		return false
+	}
 }
 
 // normalizeOTLPEndpoint ensures the OTEL_EXPORTER_OTLP_ENDPOINT value carries a

@@ -67,6 +67,7 @@ const (
 // never calls a product API from the central manager.
 type NetworkControllerReconciler struct {
 	client.Client
+	APIReader       client.Reader
 	Image           string
 	ImagePullPolicy corev1.PullPolicy
 	Recorder        record.EventRecorder
@@ -82,7 +83,7 @@ type NetworkControllerReconciler struct {
 // The worker ClusterRoles are installed by Helm and bound into each
 // controller namespace. Any further worker role must be installed and
 // explicitly added to this audited bind allow-list when its adapter lands.
-// +kubebuilder:rbac:groups=rbac.authorization.k8s.io,resources=clusterroles,resourceNames=cisco-virtual-kubelet-controller-worker;cisco-virtual-kubelet-nd-worker;cisco-virtual-kubelet-sdwan-worker,verbs=bind
+// +kubebuilder:rbac:groups=rbac.authorization.k8s.io,resources=clusterroles,resourceNames=cisco-virtual-kubelet-controller-worker;cisco-virtual-kubelet-nd-worker;cisco-virtual-kubelet-sdwan-worker;cisco-virtual-kubelet-worker-endpoint-auth,verbs=bind
 
 // Reconcile creates the non-sensitive bootstrap ConfigMap, dedicated Service
 // Account and RoleBinding, and restricted worker Deployment for a registered
@@ -202,6 +203,11 @@ func (r *NetworkControllerReconciler) Reconcile(ctx context.Context, req ctrl.Re
 
 	workerName := networkControllerWorkerName(controller.Name)
 	labels := networkControllerWorkerLabels(workerName)
+	// A stale direct grant would immediately authorize a recreated ServiceAccount
+	// with the same namespace/name. Audit before recreating that identity.
+	if _, err := r.auditWorkerEndpointAuthBindings(ctx, &controller, true); err != nil {
+		return ctrl.Result{}, err
+	}
 	configMap, ready, err := r.reconcileWorkerConfigMap(ctx, &controller, labels, string(bootstrapData))
 	if err != nil {
 		return ctrl.Result{}, err
@@ -227,6 +233,10 @@ func (r *NetworkControllerReconciler) Reconcile(ctx context.Context, req ctrl.Re
 	}
 	if !ready {
 		return ctrl.Result{Requeue: true}, nil
+	}
+
+	if err := r.reconcileWorkerEndpointAuth(ctx, &controller, serviceAccount); err != nil {
+		return ctrl.Result{}, err
 	}
 
 	deployment, ready, err := r.reconcileWorkerDeployment(
@@ -480,6 +490,7 @@ func (r *NetworkControllerReconciler) mutateWorkerDeployment(
 			ReadOnly:  true,
 		},
 		{Name: "tmp", MountPath: "/tmp"},
+		{Name: "tls-gen", MountPath: varLibMountPath},
 	}
 	defaultMode := int32(0440)
 	volumes := []corev1.Volume{
@@ -497,6 +508,7 @@ func (r *NetworkControllerReconciler) mutateWorkerDeployment(
 			}},
 		},
 		{Name: "tmp", VolumeSource: corev1.VolumeSource{EmptyDir: &corev1.EmptyDirVolumeSource{}}},
+		{Name: "tls-gen", VolumeSource: corev1.VolumeSource{EmptyDir: &corev1.EmptyDirVolumeSource{}}},
 	}
 	if controller.Spec.TLS != nil && controller.Spec.TLS.CAConfigMapRef != nil {
 		ca := controller.Spec.TLS.CAConfigMapRef
@@ -582,7 +594,7 @@ func (r *NetworkControllerReconciler) mutateWorkerDeployment(
 		}},
 		Volumes: volumes,
 	}
-	return nil
+	return configureWorkerEndpoints(&deployment.Spec.Template.Spec)
 }
 
 func (r *NetworkControllerReconciler) controllerIntentSecretProjections(ctx context.Context, controller *ciskov1.NetworkController) ([]corev1.VolumeProjection, int, error) {
@@ -771,6 +783,9 @@ func (r *NetworkControllerReconciler) quiesceWorker(ctx context.Context, control
 		return false, fmt.Errorf("fetch controller worker Deployment: %w", err)
 	}
 
+	if gone, err := r.revokeWorkerEndpointAuth(ctx, controller); err != nil || !gone {
+		return false, err
+	}
 	objects := []client.Object{
 		&rbacv1.RoleBinding{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: controller.Namespace}},
 		&corev1.ServiceAccount{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: controller.Namespace}},
@@ -1077,8 +1092,12 @@ func networkControllerWorkerRequests(_ context.Context, object client.Object) []
 	if name == "" || annotations[networkControllerUIDAnnotation] == "" {
 		return nil
 	}
+	namespace := object.GetNamespace()
+	if namespace == "" {
+		namespace = annotations[networkControllerNamespaceAnnotation]
+	}
 	return []ctrl.Request{{NamespacedName: client.ObjectKey{
-		Namespace: object.GetNamespace(),
+		Namespace: namespace,
 		Name:      name,
 	}}}
 }
@@ -1106,6 +1125,9 @@ func specOrDeletionChangedPredicate() predicate.Predicate {
 // descriptors are visible here, but factories are invoked only by the
 // isolated controller-worker command.
 func (r *NetworkControllerReconciler) SetupWithManager(mgr ctrl.Manager) error {
+	if r.APIReader == nil {
+		r.APIReader = mgr.GetAPIReader()
+	}
 	if err := mgr.GetFieldIndexer().IndexField(
 		context.Background(), // ctxlint:allow manager field-index registration root
 		&ciskov1.NetworkController{},
@@ -1131,6 +1153,7 @@ func (r *NetworkControllerReconciler) SetupWithManager(mgr ctrl.Manager) error {
 		Watches(&corev1.ConfigMap{}, workerHandler).
 		Watches(&corev1.ServiceAccount{}, workerHandler).
 		Watches(&rbacv1.RoleBinding{}, workerHandler).
+		Watches(&rbacv1.ClusterRoleBinding{}, workerHandler).
 		Watches(&configv1alpha1.NetworkControllerConfig{}, handler.EnqueueRequestsFromMapFunc(
 			func(_ context.Context, object client.Object) []ctrl.Request {
 				config, ok := object.(*configv1alpha1.NetworkControllerConfig)

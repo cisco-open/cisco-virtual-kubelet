@@ -237,6 +237,24 @@
         "vkName":         { "type": "string", "minLength": 1 }
       }
     },
+    "workerEndpoints": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["tokenAudience", "clientCASecret", "servingCertSecretName"],
+      "properties": {
+        "tokenAudience": { "type": "string", "minLength": 1, "maxLength": 256, "pattern": "^[^\\s]+$" },
+        "clientCASecret": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["name", "key"],
+          "properties": {
+            "name": { "type": "string", "maxLength": 253, "pattern": "^$|^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$" },
+            "key": { "type": "string", "minLength": 1, "maxLength": 253, "pattern": "^[A-Za-z0-9._-]+$" }
+          }
+        },
+        "servingCertSecretName": { "type": "string", "maxLength": 253, "pattern": "^$|^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$" }
+      }
+    },
     "rbac": {
       "type": "object",
       "additionalProperties": false,

@@ -27,6 +27,23 @@ Common attributes include `service.instance.id`, `host.name`,
 `k8s.pod.uid`, `cisco.device.name`, `cisco.device.address`, and
 `cvk.driver.kind`.
 
+For device workers, `cisco.device.name` is the actual CiscoDevice name, even
+when its virtual Node has a different name. `cisco.device.namespace` and
+`cisco.device.uid` are included when known. `cvk.virtual_node.name` identifies
+the represented Node for combined/app-hosting workers; network-only workers
+omit it because their configured name does not prove a Node exists. `k8s.node.name` identifies the real worker
+host. `host.name` now uses that execution host (or the local hostname outside
+Kubernetes), and `cvk.worker.mode` identifies combined, app-hosting or
+network-management workers. No object UID is fabricated when unavailable.
+
+These runtime identity values take precedence over `CVK_RESOURCE_ATTRIBUTES`
+and standard OTel environment attributes. Deployment/site metadata can still be
+added. Existing service names and instance-ID behavior are preserved. Update
+joins that previously treated `host.name` or a custom Node name in
+`cisco.device.name` as the physical device; prefer cluster + device namespace/UID
+for device identity. These attributes are OTel resources, not new labels copied
+onto every Prometheus series.
+
 ### Trace taxonomy
 
 Span names use one stable shape across surfaces:
@@ -280,7 +297,12 @@ use that path and trust the serving certificate. An existing kubelet scrape
 job may select another path or omit virtual Nodes; check its targets and
 relabeling rules before expecting CVK metrics.
 
-No extra configuration on the VK side is required — the handler is always wired.
+The handler is always wired, but requires caller authentication and named-Node
+`nodes/metrics` authorization. Configuration and controller-adapter workers
+serve their separate `/metrics` registry over authenticated HTTPS on 8080.
+Use an audience-bound ServiceAccount token or an explicitly trusted client
+certificate. See [Worker endpoint identity and access](worker-endpoint-access.md)
+for RBAC, TLS, token rotation, and the upgrade sequence.
 
 ## Stats / summary
 
