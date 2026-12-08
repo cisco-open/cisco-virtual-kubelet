@@ -367,20 +367,17 @@ sequenceDiagram
     User->>API: Create Pod targeting the virtual node
     API->>VK: CreatePod
     VK->>Drv: DeployPod
-    Drv->>Dev: POST app-hosting config with RESTCONF
-
-    alt Flash package already on the device
-        Drv->>Dev: Install from flash path
-        Dev-->>Drv: DEPLOYED or RUNNING
-    else HTTP URL supported by the device
-        Drv->>Dev: Install from HTTP URL
-        Dev-->>Drv: DEPLOYED
-    else HTTP URL requires copy fallback
-        Drv->>Dev: Copy image to flash
-        Note over VK,Drv: Pod status reports PullingImage while the copy runs
-        Drv->>Dev: Install from copied flash path
-        Dev-->>Drv: DEPLOYED
+    alt Remote package URL
+        Drv->>Dev: Copy package to a fresh flash path
+        Dev-->>Drv: Confirmed synchronous copy completion
+        Note over Drv,Dev: Failed or unconfirmed copy stops before app configuration/install
+    else Preloaded device-local package
+        Note over Drv,Dev: Preserve the caller-owned package
     end
+
+    Drv->>Dev: POST app-hosting config with RESTCONF
+    Drv->>Dev: Install from local package path
+    Dev-->>Drv: DEPLOYED or RUNNING
 
     opt App is not already running
         Drv->>Dev: RPC activate
