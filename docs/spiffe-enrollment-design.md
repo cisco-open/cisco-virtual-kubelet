@@ -43,6 +43,11 @@ There are three blocking design-to-implementation gates:
    its publisher revocation status is unqualified. The strict policy below
    cannot authorize the pilot from that bundle today. Complete package coverage
    and acceptable SUDI-chain revocation freshness also need explicit approval.
+   The [8 December recheck](evidence/spiffe-feasibility-2026-12-08/kgv-qualification/README.md)
+   confirms the same expired publisher CRL and unavailable leaf OCSP. LNI is
+   present but not boot-measured; WLC is boot-measured but not reported running.
+   Neither optional-package metadata nor current runtime inventory qualifies
+   the missing measurement's exclusion.
 3. **Runtime lifecycle and enforcement.** Prove the artifact-to-running-app
    mapping, fresh incarnation detection, management fencing, and peer mTLS
    enforcement with a real CVK-created application. The disposable agent tests

@@ -1,0 +1,177 @@
+{
+  "scope": "diagnostic_inventory_and_hash_reconciliation_not_software_authorization",
+  "assessment_date": "2026-12-08",
+  "reference_header": {
+    "copyright": "Copyright (c) 2020 Cisco Systems, Inc. and/or its affiliates. All rights reserved.",
+    "dataClassification": "Cisco Public",
+    "timestamp": "2026.12.08.11.00.36",
+    "version": "KGV_format_2.0"
+  },
+  "reference_data_sha256": "2511c9d6dda1f40f67da65f2bc0aa2bf8b0268a015b12ba659e3c0a5b1f77122",
+  "platform": "C9300-24UX",
+  "software": "17.18.01",
+  "install_mode": true,
+  "image_committed_version": "17.18.01.0.163",
+  "reference_package_count": 8,
+  "reference_packages": [
+    "cat9k-cc_srdriver.17.18.01.SPA.pkg",
+    "cat9k-guestshell.17.18.01.SPA.pkg",
+    "cat9k-lni.17.18.01.SPA.pkg",
+    "cat9k-rpbase.17.18.01.SPA.pkg",
+    "cat9k-rpboot.17.18.01.SPA.pkg",
+    "cat9k-srdriver.17.18.01.SPA.pkg",
+    "cat9k-webui.17.18.01.SPA.pkg",
+    "cat9k-wlc.17.18.01.SPA.pkg"
+  ],
+  "manifest_unique_packages": [
+    "cat9k-cc_srdriver.17.18.01.SPA.pkg",
+    "cat9k-guestshell.17.18.01.SPA.pkg",
+    "cat9k-lni.17.18.01.SPA.pkg",
+    "cat9k-rpbase.17.18.01.SPA.pkg",
+    "cat9k-rpboot.17.18.01.SPA.pkg",
+    "cat9k-srdriver.17.18.01.SPA.pkg",
+    "cat9k-webui.17.18.01.SPA.pkg",
+    "cat9k-wlc.17.18.01.SPA.pkg"
+  ],
+  "running_unique_packages": [
+    "cat9k-cc_srdriver.17.18.01.SPA.pkg",
+    "cat9k-guestshell.17.18.01.SPA.pkg",
+    "cat9k-rpbase.17.18.01.SPA.pkg",
+    "cat9k-rpboot.17.18.01.SPA.pkg",
+    "cat9k-srdriver.17.18.01.SPA.pkg",
+    "cat9k-webui.17.18.01.SPA.pkg"
+  ],
+  "measured_packages_in_order": [
+    "cat9k-rpboot.17.18.01.SPA.pkg",
+    "cat9k-wlc.17.18.01.SPA.pkg",
+    "cat9k-guestshell.17.18.01.SPA.pkg",
+    "cat9k-webui.17.18.01.SPA.pkg",
+    "cat9k-cc_srdriver.17.18.01.SPA.pkg",
+    "cat9k-srdriver.17.18.01.SPA.pkg",
+    "cat9k-rpbase.17.18.01.SPA.pkg"
+  ],
+  "measured_names_agree_with_exact_biv_hash_mapping": true,
+  "running_set_equals_measured_set": false,
+  "running_packages_not_measured": [],
+  "measured_packages_not_reported_running": [
+    "cat9k-wlc.17.18.01.SPA.pkg"
+  ],
+  "unmeasured_reference_packages": [
+    "cat9k-lni.17.18.01.SPA.pkg"
+  ],
+  "unexpected_measured_packages": [],
+  "measurement_matches": [
+    {
+      "measurement": "boot0",
+      "matched_filename": "polaris_cat9k_struttp_fpga_0x20F",
+      "exact_matches": 1
+    },
+    {
+      "measurement": "bootloader",
+      "matched_filename": "20230424_cat9K_x86_RM_17121r_REL",
+      "exact_matches": 1
+    },
+    {
+      "measurement": "os_package_1",
+      "matched_filename": "cat9k-rpboot.17.18.01.SPA.pkg",
+      "exact_matches": 1
+    },
+    {
+      "measurement": "os_package_2",
+      "matched_filename": "cat9k-wlc.17.18.01.SPA.pkg",
+      "exact_matches": 1
+    },
+    {
+      "measurement": "os_package_3",
+      "matched_filename": "cat9k-guestshell.17.18.01.SPA.pkg",
+      "exact_matches": 1
+    },
+    {
+      "measurement": "os_package_4",
+      "matched_filename": "cat9k-webui.17.18.01.SPA.pkg",
+      "exact_matches": 1
+    },
+    {
+      "measurement": "os_package_5",
+      "matched_filename": "cat9k-cc_srdriver.17.18.01.SPA.pkg",
+      "exact_matches": 1
+    },
+    {
+      "measurement": "os_package_6",
+      "matched_filename": "cat9k-srdriver.17.18.01.SPA.pkg",
+      "exact_matches": 1
+    },
+    {
+      "measurement": "os_package_7",
+      "matched_filename": "cat9k-rpbase.17.18.01.SPA.pkg",
+      "exact_matches": 1
+    }
+  ],
+  "lni": {
+    "present_on_flash": true,
+    "bytes": 9216,
+    "referenced_by_packages_conf": true,
+    "metadata_name": "fp_lni_optional",
+    "metadata_boot_architecture": "none",
+    "metadata_reports_bootable": false,
+    "reported_running": false,
+    "file_sha512_matches_reference_sha512": true,
+    "file_checksum_does_not_replace_boot_measurement": true
+  },
+  "negative_checks": [
+    {
+      "check": "one_bit_changed_1",
+      "matches": 0
+    },
+    {
+      "check": "one_bit_changed_2",
+      "matches": 0
+    },
+    {
+      "check": "one_bit_changed_3",
+      "matches": 0
+    },
+    {
+      "check": "one_bit_changed_4",
+      "matches": 0
+    },
+    {
+      "check": "one_bit_changed_5",
+      "matches": 0
+    },
+    {
+      "check": "one_bit_changed_6",
+      "matches": 0
+    },
+    {
+      "check": "one_bit_changed_7",
+      "matches": 0
+    },
+    {
+      "check": "one_bit_changed_8",
+      "matches": 0
+    },
+    {
+      "check": "one_bit_changed_9",
+      "matches": 0
+    },
+    {
+      "check": "inserting_LNI_reference_digest_into_capture",
+      "rejected": true,
+      "reason": "pcr8_measurement_replay_mismatch"
+    }
+  ],
+  "qualification": {
+    "running_set_reconciliation": "six_running_are_measured_but_WLC_is_additionally_boot_measured",
+    "signed_per_SKU_measurement_exclusion_policy": "not_established",
+    "publisher_revocation": "not_established",
+    "software_policy": "not_approved",
+    "overall_authorization": "not_granted"
+  },
+  "limits": [
+    "Runtime CLI inventory and metadata are SSH-authenticated, not TAM-signed.",
+    "BIV filenames are not covered by the signed PCR transcript; digest matching maps their identity diagnostically.",
+    "Non-bootable, optional metadata and absence from the running set are not measurement-exclusion rules; WLC is measured despite not being reported running.",
+    "KGV file checksum comparison is diagnostic while publisher revocation is unqualified."
+  ]
+}

@@ -1,8 +1,13 @@
 # Optional SPIFFE workload security plan
 
 Status: device feasibility and protected enrollment design recorded;
-agent/issuer integration assessed 7 December 2026. Product implementation
-remains gated for review.
+agent/issuer integration assessed 7 December 2026; KGV qualification rechecked
+8 December 2026. Product implementation remains gated for review.
+
+The [KGV qualification follow-up](evidence/spiffe-feasibility-2026-12-08/kgv-qualification/README.md)
+records fresh publisher/status and physical package checks. Publisher revocation
+and a complete approved measurement policy remain outstanding; the unmatched
+reference package is LNI. Runtime inventory does not provide an exclusion rule.
 
 See the [agent/issuer findings](spiffe-agent-issuer-feasibility.md) for passing
 CSR-binding and issuer-expiry component tests, the smallest upstream candidates

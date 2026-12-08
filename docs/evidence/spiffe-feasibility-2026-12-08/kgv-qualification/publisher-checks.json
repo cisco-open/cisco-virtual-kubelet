@@ -1,0 +1,245 @@
+{
+  "observed_at_utc": "2026-12-08T18:05:14.307245+00:00",
+  "source_provenance": {
+    "bundle.tar": {
+      "url": "https://tools.cisco.com/cscrdr/security/center/files/trust/Cisco_KnownGoodValues.tar",
+      "final_url": "https://cscrdr.cloudapps.cisco.com/cscrdr/security/center/files/trust/Cisco_KnownGoodValues.tar",
+      "bytes": 74700691,
+      "sha256": "1b76d5020abf422cf1bb6c57fd030fb847ff6325e5d4df125fa49c323053b274"
+    },
+    "Cisco_KnownGoodValues.json": {
+      "member": "Cisco_KnownGoodValues.json_2026.12.08.16.00.03/Cisco_KnownGoodValues.json",
+      "bytes": 222953489,
+      "sha256": "2511c9d6dda1f40f67da65f2bc0aa2bf8b0268a015b12ba659e3c0a5b1f77122"
+    },
+    "Cisco_KnownGoodValues.json.signature": {
+      "member": "Cisco_KnownGoodValues.json_2026.12.08.16.00.03/Cisco_KnownGoodValues.json.signature",
+      "bytes": 512,
+      "sha256": "f4775636409e58432140eb227e5578550c9e7c5e3a331e5cfe01a9177975d914"
+    },
+    "KNOWNGOODVALUESPROD-CCO_RELEASE.cer": {
+      "member": "Cisco_KnownGoodValues.json_2026.12.08.16.00.03/KNOWNGOODVALUESPROD-CCO_RELEASE.cer",
+      "bytes": 1749,
+      "sha256": "9c40622353cf8a02d69299e9cdd8a054b119422cd354254b0fbb488e8a7bdb28"
+    },
+    "README.md": {
+      "member": "Cisco_KnownGoodValues.json_2026.12.08.16.00.03/README.md",
+      "bytes": 1691,
+      "sha256": "f40b03ff8ec861ed8a40a55f6facf32c8ffb2bf51a744a7a876c6d4fe191b75e"
+    },
+    "cisco_x509_verify_release.py3": {
+      "member": "Cisco_KnownGoodValues.json_2026.12.08.16.00.03/cisco_x509_verify_release.py3",
+      "bytes": 10909,
+      "sha256": "d16e494ecd94cc313e82954209e222158dc4f500bdc48cfcd9131626a3863933"
+    },
+    "crcam2.cer": {
+      "url": "https://www.cisco.com/security/pki/certs/crcam2.cer",
+      "final_url": "https://www.cisco.com/security/pki/certs/crcam2.cer",
+      "bytes": 791,
+      "sha256": "cd85167b3935e27bcc3b0f5fa24c8457882d0bb994f88269a7f72829d957eae9"
+    },
+    "innerspace.cer": {
+      "url": "https://www.cisco.com/security/pki/certs/innerspace.cer",
+      "final_url": "https://www.cisco.com/security/pki/certs/innerspace.cer",
+      "bytes": 1600,
+      "sha256": "f31e6b39dae6996fdf2045a61be8bd3688a86dfd06c46ce71af4af239f411c56"
+    }
+  },
+  "checks": {
+    "publisher_chain": {
+      "exit_code": 0,
+      "stdout": "KNOWNGOODVALUESPROD-CCO_RELEASE.pem: OK",
+      "stderr": ""
+    },
+    "publisher_revocation": {
+      "exit_code": 2,
+      "stdout": "",
+      "stderr": "CN=KnownGoodValuesPROD, OU=REL, O=Cisco\nerror 12 at 0 depth lookup: CRL has expired\nerror KNOWNGOODVALUESPROD-CCO_RELEASE.pem: verification failed"
+    },
+    "intermediate_revocation": {
+      "exit_code": 0,
+      "stdout": "innerspace.pem: OK",
+      "stderr": ""
+    },
+    "detached_signature": {
+      "exit_code": 0,
+      "stdout": "Verified OK",
+      "stderr": ""
+    },
+    "tampered_detached_signature": {
+      "exit_code": 1,
+      "stdout": "Verification failure",
+      "stderr": "cryptographic signature verification failed"
+    }
+  },
+  "crls": {
+    "crcam2": {
+      "http_status": 200,
+      "final_url": "https://www.cisco.com/security/pki/crl/crcam2.crl",
+      "content_type": null,
+      "bytes": 511,
+      "sha256": "c67e880163bd55dfbe8d362f12d9f51d2d111e710bc06e2076f253c0b8aea696",
+      "url": "https://www.cisco.com/security/pki/crl/crcam2.crl",
+      "signature": {
+        "exit_code": 0,
+        "stdout": "",
+        "stderr": "verify OK"
+      },
+      "metadata": {
+        "exit_code": 0,
+        "stdout": "lastUpdate=Jun 23 20:59:57 2026 GMT\nnextUpdate=Jun 23 20:59:57 2027 GMT\ncrlNumber=0x1A\nissuer=O=Cisco, CN=Cisco Root CA M2",
+        "stderr": ""
+      },
+      "tampered_signature": {
+        "exit_code": 1,
+        "stdout": "",
+        "stderr": "cryptographic CRL signature verification failed"
+      }
+    },
+    "innerspace": {
+      "http_status": 200,
+      "final_url": "https://www.cisco.com/security/pki/crl/innerspace.crl",
+      "content_type": null,
+      "bytes": 585,
+      "sha256": "953b0a10430fc0cfb7b24991ec82adf7dec15758446ce081d6210a6890d155d7",
+      "url": "https://www.cisco.com/security/pki/crl/innerspace.crl",
+      "signature": {
+        "exit_code": 0,
+        "stdout": "",
+        "stderr": "verify OK"
+      },
+      "metadata": {
+        "exit_code": 0,
+        "stdout": "lastUpdate=Dec 19 21:49:11 2017 GMT\nnextUpdate=Dec 19 21:49:11 2018 GMT\ncrlNumber=0x01\nissuer=O=Cisco, CN=Innerspace SubCA RSA",
+        "stderr": ""
+      },
+      "tampered_signature": {
+        "exit_code": 1,
+        "stdout": "",
+        "stderr": "cryptographic CRL signature verification failed"
+      }
+    }
+  },
+  "ocsp": [
+    {
+      "http_status": 503,
+      "content_type": "text/html",
+      "target": "publisher",
+      "endpoint": "http://tools.cisco.com/pki/services/ocsp",
+      "method": "POST",
+      "request_sha256": "c529d2e83581a527faf8f76f4dc299bc77d28743bed77971bad9d85bf3dd8ff0",
+      "nonce": false
+    },
+    {
+      "http_status": 503,
+      "content_type": "text/html",
+      "target": "publisher",
+      "endpoint": "http://tools.cisco.com/pki/services/ocsp",
+      "method": "GET",
+      "request_sha256": "c529d2e83581a527faf8f76f4dc299bc77d28743bed77971bad9d85bf3dd8ff0",
+      "nonce": false
+    },
+    {
+      "http_status": 503,
+      "content_type": "text/html",
+      "target": "publisher",
+      "endpoint": "https://tools.cisco.com/pki/services/ocsp",
+      "method": "POST",
+      "request_sha256": "c529d2e83581a527faf8f76f4dc299bc77d28743bed77971bad9d85bf3dd8ff0",
+      "nonce": false
+    },
+    {
+      "http_status": 503,
+      "content_type": "text/html",
+      "target": "publisher",
+      "endpoint": "https://tools.cisco.com/pki/services/ocsp",
+      "method": "GET",
+      "request_sha256": "c529d2e83581a527faf8f76f4dc299bc77d28743bed77971bad9d85bf3dd8ff0",
+      "nonce": false
+    },
+    {
+      "http_status": 200,
+      "content_type": "application/ocsp-response",
+      "bytes": 5,
+      "sha256": "bebe2853a3485d1c2e5c5be4249183e0ddaff9f87de71652371700a89d937128",
+      "target": "intermediate",
+      "endpoint": "http://pkicvs.cisco.com/pki/ocsp",
+      "method": "POST",
+      "request_sha256": "329f97b3600b53d914491d49a9df16b6df4b98eb6c48d507767528324de19b10",
+      "nonce": false,
+      "decode": {
+        "exit_code": 1,
+        "stdout": "Responder Error: unauthorized (6)",
+        "stderr": ""
+      }
+    },
+    {
+      "http_status": 200,
+      "content_type": "application/ocsp-response",
+      "bytes": 5,
+      "sha256": "bebe2853a3485d1c2e5c5be4249183e0ddaff9f87de71652371700a89d937128",
+      "target": "intermediate",
+      "endpoint": "http://pkicvs.cisco.com/pki/ocsp",
+      "method": "GET",
+      "request_sha256": "329f97b3600b53d914491d49a9df16b6df4b98eb6c48d507767528324de19b10",
+      "nonce": false,
+      "decode": {
+        "exit_code": 1,
+        "stdout": "Responder Error: unauthorized (6)",
+        "stderr": ""
+      }
+    },
+    {
+      "transport_error": "URLError",
+      "target": "intermediate",
+      "endpoint": "https://pkicvs.cisco.com/pki/ocsp",
+      "method": "POST",
+      "request_sha256": "329f97b3600b53d914491d49a9df16b6df4b98eb6c48d507767528324de19b10",
+      "nonce": false
+    },
+    {
+      "transport_error": "URLError",
+      "target": "intermediate",
+      "endpoint": "https://pkicvs.cisco.com/pki/ocsp",
+      "method": "GET",
+      "request_sha256": "329f97b3600b53d914491d49a9df16b6df4b98eb6c48d507767528324de19b10",
+      "nonce": false
+    }
+  ],
+  "tools": {
+    "openssl": {
+      "exit_code": 0,
+      "stdout": "OpenSSL 4.1.1 1 Dec 2026 (Library: OpenSSL 4.1.1 1 Dec 2026)",
+      "stderr": ""
+    },
+    "openssl3": {
+      "version": "OpenSSL 3.6.4 25 Aug 2026 (Library: OpenSSL 3.6.4 25 Aug 2026)"
+    }
+  },
+  "reference_qualified_for_software_policy": false,
+  "overall_attestation_authorization": "not_granted",
+  "openssl3_recheck": {
+    "chain": {
+      "exit_code": 0,
+      "expected_exit_code": 0,
+      "result_matches_expected": true
+    },
+    "signature": {
+      "exit_code": 0,
+      "expected_exit_code": 0,
+      "result_matches_expected": true
+    },
+    "revocation": {
+      "exit_code": 2,
+      "expected_exit_code": 2,
+      "result_matches_expected": true
+    },
+    "tampered_signature": {
+      "exit_code": 1,
+      "expected_exit_code": 1,
+      "result_matches_expected": true
+    }
+  },
+  "publisher_revocation_status": "not_established",
+  "issuer_CRL_within_signed_validity_is_not_seven_day_freshness_qualification": true
+}

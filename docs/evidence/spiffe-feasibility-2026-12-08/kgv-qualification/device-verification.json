@@ -1,0 +1,35 @@
+{
+  "schema_version": 1,
+  "scope": "offline_sudi_and_biv_evidence_only",
+  "cryptographic_evidence_valid": true,
+  "independent_cisco_ca_match": true,
+  "certificate_chain_valid": true,
+  "certificate_revocation": "valid_against_supplied_crls",
+  "crl_validity_windows": [
+    [
+      "lastUpdate=Jun 23 20:59:26 2026 GMT",
+      "nextUpdate=Jun 23 20:59:26 2027 GMT"
+    ],
+    [
+      "lastUpdate=Jun 13 22:31:22 2022 GMT",
+      "nextUpdate=May 15 22:31:22 2045 GMT"
+    ]
+  ],
+  "expected_device_identity_matched": true,
+  "nonce_binding_verified": true,
+  "distinct_challenges": true,
+  "fresh_challenge_issuance_and_single_use": "collector_responsibility_not_proven_by_offline_reverification",
+  "evidence_signature_algorithm": "RSA-2048-PKCS1v1.5-SHA256",
+  "pcr0_measurement_replay_valid": true,
+  "pcr8_measurement_replay_valid": true,
+  "os_measurement_count": 7,
+  "known_good_software_policy": "not_assessed",
+  "device_ownership_and_remote_channel_binding": "not_proven_by_sudi_alone",
+  "container_identity_and_isolation": "not_assessed",
+  "overall_attestation_authorization": "not_granted",
+  "openssl": "OpenSSL 3.6.4 25 Aug 2026 (Library: OpenSSL 3.6.4 25 Aug 2026)",
+  "sudi_output_sha256": "6595edce51fd80df03dd1142b0f984276b37d62aed41cd115b125e94bd7902d6",
+  "integrity_output_sha256": "3bd38d1f53da1676b83d60f7656a46bd8fd0acd5eb5dde8fc12bbae0ccada9bd",
+  "trusted_root_der_sha256": "8327bc8c9d69947b3de3c27511537267f59c21b9fa7b613fafbccd53b7024000",
+  "trusted_intermediate_der_sha256": "65fab04aef298be3b942e60e1a9417b9c0c6a18ee045f2d1114d5567426583fb"
+}

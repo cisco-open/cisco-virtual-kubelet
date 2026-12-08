@@ -1,0 +1,103 @@
+{
+  "device-collection.json": {
+    "observed_at_utc": "2026-12-08T18:04:17.776562+00:00",
+    "transport": "SSH with pre-existing known_hosts verification",
+    "read_only": true,
+    "commands": {
+      "version": {
+        "output_sha256": "3ec25c4178e32b6edab38c8c9b7eecb7837b689390d48609a712e389a23c5758",
+        "bytes": 3863,
+        "cli_error": false
+      },
+      "inventory": {
+        "output_sha256": "c5ec3517e8ad93f3ae808553429b0bba2914a822edd87adc334624462a235ce5",
+        "bytes": 444,
+        "cli_error": false
+      },
+      "install-summary": {
+        "output_sha256": "208483826d4f05c80dde9ffecaa2a1d4023a58e63d741ab3a8ffc449691a9957",
+        "bytes": 622,
+        "cli_error": false
+      },
+      "install-active": {
+        "output_sha256": "1777a7e2c8bbe98d92ab727d5ee19035ecea9a4d7a4fab681067f9f647ed25ce",
+        "bytes": 618,
+        "cli_error": false
+      },
+      "boot": {
+        "output_sha256": "ac8a2646f1b335d828ca25b81467f36dd7189c2db569c2c59e5013e35a444ac9",
+        "bytes": 288,
+        "cli_error": false
+      },
+      "packages-conf": {
+        "output_sha256": "e04b3f816247ed71fd560871c743c63a2f74ce7f6ddde2dad7838f34422fe572",
+        "bytes": 7790,
+        "cli_error": false
+      },
+      "package-state": {
+        "output_sha256": "bbd8ef5a9db5b995b5390ea55e70569c314c3ab8a82ca191657c744a2505309d",
+        "bytes": 176,
+        "cli_error": true
+      },
+      "sudi": {
+        "output_sha256": "47f5345bedee8ccf360fc655be9f3b27158829bdc553aab3b9ae371f2fd2c5c6",
+        "bytes": 4677,
+        "cli_error": false
+      },
+      "integrity": {
+        "output_sha256": "c154763889a9b44d6b76e539d0df89ef1aa481c91d5f1a1c9043512a7a1890db",
+        "bytes": 2292,
+        "cli_error": false
+      }
+    }
+  },
+  "device-followup-collection.json": {
+    "observed_at_utc": "2026-12-08T18:05:52.209273+00:00",
+    "transport": "SSH with pre-existing known_hosts verification",
+    "read_only": true,
+    "commands": {
+      "install-committed": {
+        "output_sha256": "f50702fc77d8d09b3114a0fd72b918364422df212e56a547a57e1a6cae2ba06a",
+        "bytes": 624,
+        "cli_error": false
+      },
+      "lni-package": {
+        "output_sha256": "8c8ae5f74768192a886429329072638f43896b40d1fb2ab1344ecdcf145ac0c8",
+        "bytes": 685,
+        "cli_error": false
+      },
+      "version-running": {
+        "output_sha256": "93039d994f8dbe82133529f2a9057de74c86519c17fd865df0c2198ce0956caa",
+        "bytes": 2987,
+        "cli_error": false
+      },
+      "platform": {
+        "output_sha256": "062d4979ff94e8800f094fa2eff37aedbbc334b185056af7e1d87dde3f86a08f",
+        "bytes": 601,
+        "cli_error": false
+      },
+      "lni-directory": {
+        "output_sha256": "f062b53324a8825475f15c4610515056e0ee81c11dba0636edb93db92587c253",
+        "bytes": 235,
+        "cli_error": false
+      }
+    }
+  },
+  "device-hash-collection.json": {
+    "observed_at_utc": "2026-12-08T18:07:47.359741+00:00",
+    "transport": "SSH with pre-existing known_hosts verification",
+    "read_only": true,
+    "commands": {
+      "lni-sha512": {
+        "output_sha256": "dbec56926b229811ea6eec27f06b09fb84dc135e7ad7629c0e5971680264fdb9",
+        "bytes": 251,
+        "cli_error": false
+      }
+    }
+  },
+  "scope": "Read-only SSH session commands; no application, device configuration or CVK product changes.",
+  "additional_observations": [
+    "One checksum-only SSH attempt closed before any command; its retry completed.",
+    "The exploratory show platform software package switch active R0 command was rejected; no conclusion uses it."
+  ]
+}

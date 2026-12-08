@@ -12,6 +12,13 @@ The [7 December agent/issuer assessment](spiffe-agent-issuer-feasibility.md)
 adds isolated upstream key-binding and expiry tests. It does not extend the
 physical device or KGV qualification recorded below.
 
+The [8 December KGV qualification follow-up](evidence/spiffe-feasibility-2026-12-08/kgv-qualification/README.md)
+refreshes the publisher checks and physical boot evidence. Publisher revocation
+remains unqualified. The precise package difference is LNI: eight reference
+packages, seven boot measurements and six currently running packages. LNI's
+file checksum matches, but no approved measurement-exclusion policy is established.
+The earlier results below remain a record of the 6 December assessment.
+
 **Product implementation remains gated.** Trusted CAF access now qualifies a
 named IOS XE capability profile. Two physical applications pass the private
 file/socket controls and all ten native SVID issuance/rotation/withdrawal checks.

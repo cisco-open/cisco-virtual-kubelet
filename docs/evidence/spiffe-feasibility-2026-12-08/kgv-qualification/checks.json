@@ -1,0 +1,35 @@
+{
+  "assessment_date": "2026-12-08",
+  "synthetic_attestation_suite": {
+    "command": "PYTHONDONTWRITEBYTECODE=1 python3 -m unittest -v test_attestation_verify.py",
+    "directory": "scripts/spiffe-feasibility",
+    "tests": 12,
+    "result": "passed",
+    "output_sha256": "dca8f8c83e95cf1dfd3df263f4d2434d01b2c9dadc4a5556f78b6808dfb4ceda"
+  },
+  "fresh_capture_negative_checks": {
+    "one_bit_changed_measurement_lookup_rejections": 9,
+    "inserting_unmeasured_LNI_digest_rejected_by_PCR_reconstruction": true
+  },
+  "publisher_controls": {
+    "valid_chain_and_detached_signature": "passed",
+    "tampered_detached_signature": "rejected",
+    "both_tampered_CRL_signatures": "rejected",
+    "expired_leaf_issuer_CRL": "rejected",
+    "openssl3_and_openssl4_agree": "passed"
+  },
+  "input_hashes": {
+    "scripts/spiffe-feasibility/attestation_verify.py": "3b14e9fbe51754eb448a55c7389402f203482d553946294203a79d71769f55ff",
+    "scripts/spiffe-feasibility/test_attestation_verify.py": "edcf3f0e59bc5d23c3e25a1a4530096f313ef8494ef264c682376de69ec67a8c"
+  },
+  "qualification_result": "not_granted",
+  "documentation": {
+    "strict_mkdocs": "passed",
+    "output_sha256": "3a93afd1676a6afab8970766e5b954904745e54df2faf41ee616961b108b259f"
+  },
+  "retained_evidence_checks": {
+    "json_parse": "passed",
+    "8_7_6_package_set_consistency": "passed",
+    "private_device_serial_and_PEM_absent": "passed"
+  }
+}
