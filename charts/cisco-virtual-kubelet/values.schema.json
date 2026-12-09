@@ -237,6 +237,18 @@
         "vkName":         { "type": "string", "minLength": 1 }
       }
     },
+    "workloadIdentity": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["enabled"],
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "enum": [false],
+          "description": "Reserved optional SPIFFE contract. Issuance is unavailable; only false is supported."
+        }
+      }
+    },
     "workerEndpoints": {
       "type": "object",
       "additionalProperties": false,

@@ -32,10 +32,15 @@ import (
 	v1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/types"
 	corev1listers "k8s.io/client-go/listers/core/v1"
+
+	"github.com/cisco/virtual-kubelet-cisco/internal/workloadidentity"
 )
 
 // DeployPod creates and deploys all containers in a pod to the device
 func (d *XEDriver) DeployPod(ctx context.Context, pod *v1.Pod, secretLister corev1listers.SecretNamespaceLister, configMapLister corev1listers.ConfigMapNamespaceLister) error {
+	if err := workloadidentity.RejectSelection(pod); err != nil {
+		return err
+	}
 	log.G(ctx).WithFields(log.Fields{
 		"pod_namespace": pod.Namespace,
 		"pod_name":      pod.Name,
@@ -79,6 +84,9 @@ func (d *XEDriver) UpdatePod(ctx context.Context, pod *v1.Pod) error {
 	if pod.DeletionTimestamp != nil {
 		log.G(ctx).Infof("UpdatePod: pod %s/%s is deleting; driving cleanup instead of redeploy", pod.Namespace, pod.Name)
 		return d.DeletePod(ctx, pod)
+	}
+	if err := workloadidentity.RejectSelection(pod); err != nil {
+		return err
 	}
 
 	discoveredContainers, err := d.GetPodContainers(ctx, pod)
@@ -326,6 +334,11 @@ func (d *XEDriver) DeletePod(ctx context.Context, pod *v1.Pod) error {
 
 // GetPodStatus retrieves the current status of a pod by querying the device
 func (d *XEDriver) GetPodStatus(ctx context.Context, pod *v1.Pod) (*v1.Pod, error) {
+	if pod == nil || pod.DeletionTimestamp == nil {
+		if err := workloadidentity.RejectSelection(pod); err != nil {
+			return nil, err
+		}
+	}
 	log.G(ctx).Debug("GetPodStatus request received")
 
 	// While copy-recovery is in progress, return a Waiting status so the VK
@@ -451,6 +464,9 @@ func (d *XEDriver) GetPodStatus(ctx context.Context, pod *v1.Pod) (*v1.Pod, erro
 // explicit destination. Reuse the normal annotation parsers without requiring
 // unrelated environment or network configuration to be rebuilt for observation.
 func statusAppConfig(pod *v1.Pod, containerName, appID string) (*AppHostingConfig, error) {
+	if err := workloadidentity.RejectSelection(pod); err != nil {
+		return nil, err
+	}
 	packageDest, err := getPackageDest(pod)
 	if err != nil {
 		return nil, err

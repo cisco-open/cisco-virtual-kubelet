@@ -23,6 +23,7 @@ import (
 
 	"github.com/cisco/virtual-kubelet-cisco/api/v1alpha1"
 	"github.com/cisco/virtual-kubelet-cisco/internal/drivers/common"
+	"github.com/cisco/virtual-kubelet-cisco/internal/workloadidentity"
 	"github.com/openconfig/ygot/ygot"
 	v1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/resource"
@@ -120,6 +121,9 @@ func getPackageTimeout(pod *v1.Pod) time.Duration {
 // Each container in the pod is converted to a separate AppHosting app configuration.
 // Returns a slice of AppHostingConfig structs ready to be created on the device.
 func (d *XEDriver) ConvertPodToAppConfigs(pod *v1.Pod) ([]AppHostingConfig, error) {
+	if err := workloadidentity.RejectSelection(pod); err != nil {
+		return nil, err
+	}
 	containerAppIDs := common.GenerateContainerAppIDs(pod)
 	configs := make([]AppHostingConfig, 0, len(pod.Spec.Containers))
 

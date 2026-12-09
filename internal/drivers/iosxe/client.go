@@ -27,6 +27,7 @@ import (
 	"time"
 
 	"github.com/cisco/virtual-kubelet-cisco/internal/drivers/common"
+	"github.com/cisco/virtual-kubelet-cisco/internal/workloadidentity"
 	"github.com/virtual-kubelet/virtual-kubelet/log"
 	v1 "k8s.io/api/core/v1"
 )
@@ -44,6 +45,9 @@ func (d *XEDriver) emitEvent(appConfig *AppHostingConfig, eventType, reason, mes
 // report a URL install as DEPLOYED after a failed download and reuse stale
 // package data, so operational state alone cannot establish transfer success.
 func (d *XEDriver) CreateAppHostingApp(ctx context.Context, appConfig *AppHostingConfig) (outcome error) {
+	if err := workloadidentity.RejectSelection(appConfig.Metadata.Pod); err != nil {
+		return err
+	}
 	operation := d.beginStandardStageOperation(appConfig.AppName())
 	defer func() {
 		d.finishStandardStageOperation(operation)

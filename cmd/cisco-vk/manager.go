@@ -85,6 +85,7 @@ NetworkController custom resources and manages their isolated deployments.`,
 }
 
 func init() {
+	addWorkloadIdentityFlag(managerCmd)
 	utilruntime.Must(clientgoscheme.AddToScheme(scheme))
 	utilruntime.Must(ciskov1.AddToScheme(scheme))
 	utilruntime.Must(configv1alpha1.AddToScheme(scheme))
@@ -134,6 +135,10 @@ func init() {
 }
 
 func runManager(cmd *cobra.Command, args []string) error {
+	if err := validateWorkloadIdentityGate(cmd); err != nil {
+		return err
+	}
+
 	if vkImagePullPolicy != "" {
 		switch corev1.PullPolicy(vkImagePullPolicy) {
 		case corev1.PullAlways, corev1.PullIfNotPresent, corev1.PullNever:

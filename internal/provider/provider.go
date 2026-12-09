@@ -38,6 +38,7 @@ import (
 	"github.com/cisco/virtual-kubelet-cisco/internal/telemetry/emit"
 	"github.com/cisco/virtual-kubelet-cisco/internal/telemetry/state"
 	"github.com/cisco/virtual-kubelet-cisco/internal/topology"
+	"github.com/cisco/virtual-kubelet-cisco/internal/workloadidentity"
 	io_prometheus_client "github.com/prometheus/client_model/go"
 	"github.com/virtual-kubelet/virtual-kubelet/errdefs"
 	"github.com/virtual-kubelet/virtual-kubelet/log"
@@ -409,8 +410,13 @@ func (p *AppHostingProvider) statusOrReconcilePod(ctx context.Context, pod *v1.P
 	p.rememberUIDPod(pod)
 	ctx, span := p.startPodSpan(ctx, pod, "status-reconcile")
 	defer span.End()
-	statusPod, err := p.driver.GetPodStatus(ctx, pod)
+	statusPod, err := p.guardedPodStatus(ctx, pod)
 	if err == nil {
+		// A selection denial is authoritative NotReady, not a lifecycle state
+		// from which a driver may request ordinary recovery.
+		if statusPod != nil && statusPod.Status.Reason == workloadidentity.ReasonDisabled {
+			return statusPod, nil
+		}
 		// Drivers whose status path is read-only can request recovery through
 		// the same maintenance barrier as explicit Kubernetes updates.
 		reconciler, ok := p.driver.(interface{ PodNeedsReconciliation(*v1.Pod) bool })
@@ -430,7 +436,7 @@ func (p *AppHostingProvider) statusOrReconcilePod(ctx context.Context, pod *v1.P
 			span.SetStatus(codes.Error, "reconcile pod state")
 			return nil, updateErr
 		}
-		return p.driver.GetPodStatus(ctx, reconciledPod)
+		return p.guardedPodStatus(ctx, reconciledPod)
 	}
 	if pod == nil || pod.DeletionTimestamp != nil ||
 		(!errdefs.IsNotFound(err) && !apierrors.IsNotFound(err)) {
@@ -455,7 +461,7 @@ func (p *AppHostingProvider) statusOrReconcilePod(ctx context.Context, pod *v1.P
 		span.SetStatus(codes.Error, "deploy missing pod")
 		return nil, deployErr
 	}
-	statusPod, err = p.driver.GetPodStatus(ctx, reconciledPod)
+	statusPod, err = p.guardedPodStatus(ctx, reconciledPod)
 	if err != nil {
 		span.RecordError(err)
 		span.SetStatus(codes.Error, "get reconciled pod status")
@@ -474,7 +480,7 @@ func (p *AppHostingProvider) notifyPodForAppEvent(ctx context.Context, ev state.
 	}
 	ctx, span := p.startPodSpan(ctx, pod, "telemetry-status")
 	defer span.End()
-	statusPod, err := p.driver.GetPodStatus(ctx, pod)
+	statusPod, err := p.guardedPodStatus(ctx, pod)
 	if err != nil {
 		span.RecordError(err)
 		span.SetStatus(codes.Error, "get pod status")
@@ -703,6 +709,9 @@ func (p *AppHostingProvider) findPodByAppID(ctx context.Context, appID string) *
 }
 
 func (p *AppHostingProvider) CreatePod(ctx context.Context, pod *v1.Pod) (outcome error) {
+	if err := p.rejectWorkloadIdentitySelection(pod); err != nil {
+		return errdefs.AsInvalidInput(err)
+	}
 	p.rememberUIDPod(pod)
 	ctx, span := p.startPodSpan(ctx, pod, "create")
 	defer span.End()
@@ -758,6 +767,11 @@ func (p *AppHostingProvider) rememberPodTrace(ctx context.Context, pod *v1.Pod) 
 }
 
 func (p *AppHostingProvider) UpdatePod(ctx context.Context, pod *v1.Pod) error {
+	if pod == nil || pod.DeletionTimestamp == nil {
+		if err := p.rejectWorkloadIdentitySelection(pod); err != nil {
+			return errdefs.AsInvalidInput(err)
+		}
+	}
 	p.rememberUIDPod(pod)
 	ctx, span := p.startPodSpan(ctx, pod, "update")
 	defer span.End()
@@ -858,6 +872,9 @@ func (p *AppHostingProvider) withUIDMutation(ctx context.Context, mutate func(co
 }
 
 func (p *AppHostingProvider) currentPodForForwardMutation(pod *v1.Pod) (*v1.Pod, error) {
+	if err := p.rejectWorkloadIdentitySelection(pod); err != nil {
+		return nil, err
+	}
 	if !p.podInventoryUsesUID() {
 		return pod, nil
 	}
@@ -870,6 +887,9 @@ func (p *AppHostingProvider) currentPodForForwardMutation(pod *v1.Pod) (*v1.Pod,
 	}
 	if current.UID == "" || current.UID != pod.UID || current.DeletionTimestamp != nil {
 		return nil, errdefs.NotFound("Pod is no longer eligible for forward reconciliation")
+	}
+	if err := workloadidentity.RejectSelection(current); err != nil {
+		return nil, err
 	}
 	p.rememberUIDPod(current)
 	return current.DeepCopy(), nil
@@ -952,6 +972,11 @@ func (p *AppHostingProvider) GetPod(ctx context.Context, namespace, name string)
 	pod, err := p.podsLister.Pods(namespace).Get(name)
 	if err == nil {
 		p.rememberUIDPod(pod)
+		if pod.DeletionTimestamp == nil {
+			if err := workloadidentity.RejectSelection(pod); err != nil {
+				return nil, err
+			}
+		}
 		ctx, span := p.startPodSpan(ctx, pod, "get")
 		defer span.End()
 		devicePods, listErr := p.driver.ListPods(ctx)
@@ -969,7 +994,7 @@ func (p *AppHostingProvider) GetPod(ctx context.Context, namespace, name string)
 		}
 		for _, devicePod := range devicePods {
 			if p.podInventoryUsesUID() && devicePod != nil && pod.UID != "" && devicePod.UID == pod.UID {
-				statusPod, statusErr := p.driver.GetPodStatus(ctx, pod)
+				statusPod, statusErr := p.guardedPodStatus(ctx, pod)
 				if apierrors.IsNotFound(statusErr) {
 					return nil, errdefs.AsNotFound(statusErr)
 				}
@@ -1060,11 +1085,11 @@ func (p *AppHostingProvider) GetPodStatus(ctx context.Context, namespace, name s
 	defer span.End()
 
 	// Get actual status from Cisco device
-	statusPod, err := p.driver.GetPodStatus(ctx, pod)
+	statusPod, err := p.guardedPodStatus(ctx, pod)
 	if err != nil {
 		span.RecordError(err)
 		span.SetStatus(codes.Error, "get pod status")
-		if p.podInventoryUsesUID() && !apierrors.IsNotFound(err) && !errdefs.IsNotFound(err) {
+		if errors.Is(err, workloadidentity.ErrDisabled) || p.podInventoryUsesUID() && !apierrors.IsNotFound(err) && !errdefs.IsNotFound(err) {
 			return nil, err
 		}
 		return nil, errdefs.AsNotFound(err)
@@ -1132,7 +1157,11 @@ func (p *AppHostingProvider) GetPods(ctx context.Context) ([]*v1.Pod, error) {
 			}
 			if pod := byUID[observed.UID]; pod != nil {
 				p.rememberUIDPod(pod)
-				statusPod, err := p.driver.GetPodStatus(ctx, pod)
+				if rejected := rejectedWorkloadIdentityPod(pod); rejected != nil {
+					resolved = append(resolved, rejected)
+					continue
+				}
+				statusPod, err := p.guardedPodStatus(ctx, pod)
 				if apierrors.IsNotFound(err) || errdefs.IsNotFound(err) {
 					continue // disappeared between inventory and detail reads
 				}
@@ -1147,7 +1176,28 @@ func (p *AppHostingProvider) GetPods(ctx context.Context) ([]*v1.Pod, error) {
 		}
 		return resolved, nil
 	}
-	return pods, nil
+	filtered := pods
+	copied := false
+	for i, observed := range pods {
+		if observed == nil {
+			continue
+		}
+		candidate := observed
+		if p.podsLister != nil {
+			if current, err := p.podsLister.Pods(observed.Namespace).Get(observed.Name); err == nil &&
+				(observed.UID == "" || current.UID == observed.UID) {
+				candidate = current
+			}
+		}
+		if rejected := rejectedWorkloadIdentityPod(candidate); rejected != nil {
+			if !copied {
+				filtered = append([]*v1.Pod(nil), pods...)
+				copied = true
+			}
+			filtered[i] = rejected
+		}
+	}
+	return filtered, nil
 }
 
 func (p *AppHostingProvider) podInventoryUsesUID() bool {

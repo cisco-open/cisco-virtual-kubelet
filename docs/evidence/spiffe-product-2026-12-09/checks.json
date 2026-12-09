@@ -1,0 +1,279 @@
+{
+  "base_commit": "44497a7fb227d63b663a0c4d6aff3bf3e4a4c953",
+  "branch": "pr/johalley/spiffe-product-contract",
+  "chart": {
+    "base": "44497a7fb227d63b663a0c4d6aff3bf3e4a4c953",
+    "bytes": 28779,
+    "default_render_byte_identical_to_base": true,
+    "helm": "v4.3.2+g8346aaa",
+    "sha256": "a5f6a6f77528e44d359298568809605cb1b5102323844fd890bcc2471a8e9c44"
+  },
+  "chart_checks": {
+    "checks": "default equals explicitfalse; unsupportedtrue/unknown keys rejected; schema-bypass true rejected",
+    "regression_tests_passed": 3,
+    "strict_lint_passed": true
+  },
+  "cleanup": {
+    "device_or_existing_cluster_resources_created": false,
+    "owned_test_process_groups_absent": true,
+    "private_device_profile_removed": true
+  },
+  "cli_gate": {
+    "binary_sha256": "affa8bec8a4736cae6080b33d02aa841ad8b4072a0fd218f9305c3bceb0e7192",
+    "checked_at_utc": "2026-12-09T17:18:15.819669+00:00",
+    "note": "controller-worker supplies required Cobra identity flags so validation reaches the gate; missing required flags also fail before startup.",
+    "results": [
+      {
+        "command": "run",
+        "exit_code": 1,
+        "selection": "flag",
+        "unavailable_before_startup": true
+      },
+      {
+        "command": "run",
+        "exit_code": 1,
+        "selection": "environment",
+        "unavailable_before_startup": true
+      },
+      {
+        "command": "manager",
+        "exit_code": 1,
+        "selection": "flag",
+        "unavailable_before_startup": true
+      },
+      {
+        "command": "manager",
+        "exit_code": 1,
+        "selection": "environment",
+        "unavailable_before_startup": true
+      },
+      {
+        "command": "controller-worker",
+        "exit_code": 1,
+        "selection": "flag",
+        "unavailable_before_startup": true
+      },
+      {
+        "command": "controller-worker",
+        "exit_code": 1,
+        "selection": "environment",
+        "unavailable_before_startup": true
+      }
+    ]
+  },
+  "existing_cluster_used": false,
+  "go_version": "go1.26.11 darwin/arm64",
+  "initial_test_findings": "The first race run found unsynchronized counters in the new ordinary-lifecycle test fixture; corrected with atomic counters and waiting for both observations, final full selected-package run passed. Initial live assertions were corrected for existing VK Cause-based error wrapping; intermediate live source checkpoints were superseded after the queued-deletion fix. Final live receipt binds the tested source hashes.",
+  "isolated_kubernetes_1_35": {
+    "command": [
+      "go",
+      "test",
+      "-json",
+      "-p",
+      "1",
+      "-race",
+      "-tags",
+      "envtest",
+      "-count=1",
+      "-timeout",
+      "5m",
+      "./internal/provider",
+      "-run",
+      "^TestEnvtest_(WorkloadIdentity|StagedLifecycleRejectsLegacyManagerGrant|CiscoDeviceWorkerResourcesAdmission)"
+    ],
+    "elapsed_seconds": 36.164,
+    "exit_code": 0,
+    "failed_tests": [],
+    "log_sha256": "d60628ee0e06ea61f7a9eb03e9a536909803ec28f99598d854d8051e4ddee176",
+    "packages": [
+      {
+        "Action": "pass",
+        "Elapsed": 18.6,
+        "Package": "github.com/cisco/virtual-kubelet-cisco/internal/provider"
+      }
+    ],
+    "started_at_utc": "2026-12-09T17:17:30.598694+00:00",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "tests_and_subtests": {
+      "fail": 0,
+      "pass": 17,
+      "skip": 0
+    },
+    "timeout": false,
+    "top_level_tests": {
+      "fail": 0,
+      "pass": 3,
+      "skip": 0
+    }
+  },
+  "live_device_receipt": "device-selection.json",
+  "race": {
+    "command": [
+      "go",
+      "test",
+      "-json",
+      "-p",
+      "1",
+      "-race",
+      "-count=1",
+      "-timeout",
+      "15m",
+      "./internal/workloadidentity",
+      "./internal/drivers",
+      "./internal/drivers/iosxe",
+      "./internal/provider",
+      "./cmd/cisco-vk"
+    ],
+    "elapsed_seconds": 48.116,
+    "exit_code": 0,
+    "failed_tests": [],
+    "log_sha256": "16dc9002e54fa950399126564bad8a919494b54268680f322445c19539456941",
+    "packages": [
+      {
+        "Action": "pass",
+        "Elapsed": 1.2570000000000001,
+        "Package": "github.com/cisco/virtual-kubelet-cisco/internal/workloadidentity"
+      },
+      {
+        "Action": "pass",
+        "Elapsed": 1.52,
+        "Package": "github.com/cisco/virtual-kubelet-cisco/internal/drivers"
+      },
+      {
+        "Action": "pass",
+        "Elapsed": 1.982,
+        "Package": "github.com/cisco/virtual-kubelet-cisco/internal/drivers/iosxe"
+      },
+      {
+        "Action": "pass",
+        "Elapsed": 5.328,
+        "Package": "github.com/cisco/virtual-kubelet-cisco/internal/provider"
+      },
+      {
+        "Action": "pass",
+        "Elapsed": 9.163,
+        "Package": "github.com/cisco/virtual-kubelet-cisco/cmd/cisco-vk"
+      }
+    ],
+    "started_at_utc": "2026-12-09T17:16:02.428651+00:00",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "tests_and_subtests": {
+      "fail": 0,
+      "pass": 1110,
+      "skip": 4
+    },
+    "timeout": false,
+    "top_level_tests": {
+      "fail": 0,
+      "pass": 487,
+      "skip": 4
+    }
+  },
+  "recorded_at_utc": "2026-12-09T17:18:45.982843+00:00",
+  "remaining_limits": [
+    "Two IOS XE environment-variable integration tests are existing disabled placeholders.",
+    "Two manifest-backed cmd tests are opt-in and were skipped; chart defaults were independently rendered and compared byte-for-byte to the landing base.",
+    "Live checks used synthetic informer fixtures and no real CiscoDevice/Node/Pod objects; no enrollment, renewal, TAM/KGV verification or application mTLS was exercised.",
+    "Protected authority/admission, lifecycle/helper, trusted verifier/issuer and renewal qualification remain future PRs."
+  ],
+  "schema_version": 1,
+  "scope": "First optional product slice: identity contracts, disabled configuration and selection guards. No product issuance/enrollment or application lifecycle security enabled.",
+  "skipped_tests": [
+    {
+      "package": "github.com/cisco/virtual-kubelet-cisco/internal/drivers/iosxe",
+      "test": "TestConvertPodToAppConfigs_WithEnvironmentVariables"
+    },
+    {
+      "package": "github.com/cisco/virtual-kubelet-cisco/internal/drivers/iosxe",
+      "test": "TestConvertPodToAppConfigs_MultipleContainers_WithEnvironmentVariables"
+    },
+    {
+      "package": "github.com/cisco/virtual-kubelet-cisco/cmd/cisco-vk",
+      "test": "TestRenderedManagedAdmissionContract"
+    },
+    {
+      "package": "github.com/cisco/virtual-kubelet-cisco/cmd/cisco-vk",
+      "test": "TestRenderedManagedWorkerClusterRoleContracts"
+    }
+  ],
+  "source_sha256": {
+    ".github/workflows/smoke.yml": "d8cd33b42364e0de6fa2edb69138c043923b4bddcddf544fdde85ecb3b1fb58d",
+    "charts/cisco-virtual-kubelet/README.md": "4334b04278063a8b84d9cad3dd564238da23cb0ccd1dcabef7d4fa6a84301248",
+    "charts/cisco-virtual-kubelet/templates/_helpers.tpl": "22cc1d648aecd98219bf560695e18fb705ec9d340242eb3e5a73009019d05e83",
+    "charts/cisco-virtual-kubelet/templates/deployment.yaml": "2546b7ca3391c5ab3138f4e1d7c17723e746f069310af283a3fd738f178285e8",
+    "charts/cisco-virtual-kubelet/tests/workload-identity-render-test.py": "b77e26694faa6160db573bc6031614f3aa0f109a93703430db7be5ffe5730238",
+    "charts/cisco-virtual-kubelet/values.schema.json": "75ea64fefdde7e8ff73004fdb0dd28cf21d8614879a93b079636a3fcffdcb64a",
+    "charts/cisco-virtual-kubelet/values.yaml": "25ddff191f1c21089c03c4a2cbad4ee4b8f63e9087ed3c0b3d75294058e8b0d3",
+    "cmd/cisco-vk/controller_worker.go": "abd1134bc37e5374345df5a3cb88bfa159a5d33cbc97bf0a4fd60c5a8ae66bef",
+    "cmd/cisco-vk/manager.go": "29917dd73a26f079d861b6078bddbfdb8a8d5c15591189c7f3e18f551211bfe2",
+    "cmd/cisco-vk/run.go": "674ba6b9fcd8fd6c76e5dc43d808144936343077796276ec73bd7b71ca1bb258",
+    "cmd/cisco-vk/workload_identity.go": "7e0c4da3af0f803272622d4ddf88a9f71f752141b2520df7151c6598003687b6",
+    "cmd/cisco-vk/workload_identity_test.go": "662703c19e8f08fb85f29174ad5e7086956454c0178f442a43515816ce649e72",
+    "internal/drivers/iosxe/client.go": "4ee69927dba3d404c4d5752cf2dfc705cd6fba307232ba22e939e0a11d12da4e",
+    "internal/drivers/iosxe/pod_lifecycle.go": "7d4bdcab2920721439a3b2438f409844f15842cc569589a806098b9df1c70fbc",
+    "internal/drivers/iosxe/pod_transforms.go": "0bf35fde93c1ac84d8882b59314916ac495ad14c9c735b8d0dd9fdb4dbe83916",
+    "internal/drivers/iosxe/reconciler.go": "a68bc90f46217540372a4d0e1a79b68bd2e3176d1352f8244993710dc77518e5",
+    "internal/drivers/iosxe/workload_identity_device_test.go": "ed0833caf0e72bf3001ac860be42c2bc7e5b6452bec2ca84cfe84224b41850ae",
+    "internal/drivers/iosxe/workload_identity_test.go": "ca168768bafddda807945d32625d7d1f2e3ca4a7a6e1e576c2f686ef4f15e3a4",
+    "internal/drivers/registry.go": "9fb78917540de526b4b5b0b523bf2169d9b5b84f129d6c5300875ba2cec94e0f",
+    "internal/provider/envtest_workload_identity_test.go": "b69f44c066ea50ad79f4b540445c432c0c9342575baf8fc6d08f4840c42c157e",
+    "internal/provider/provider.go": "2853ca86b1f5d380b6e5471172be7aeab2429fe2f823c9f5a182bfeb6d7ba980",
+    "internal/provider/workload_identity.go": "8fe851f4b8afd8786644137b4333803ea3a8fe41f41c0c3427de5822828b0fd8",
+    "internal/provider/workload_identity_test.go": "698a02969d322a98872aaa011e9a7fde19509ef96e3addd42cf90510a33bc3e6",
+    "internal/workloadidentity/contract.go": "b2e78c68ef5f0bdc2eeae3ed67eb08df1fd8a5300fe9e19892effbd6c2c6bfc3",
+    "internal/workloadidentity/contract_test.go": "48bcf048c50599631c64f76f163c2e21553a7d60dd9277311fd7a121bd8f59f7",
+    "internal/workloadidentity/encoding.go": "2aaf8a7466854481176d3e2871cb24b035a0d067ca1f19a9723589a682cd46b9",
+    "internal/workloadidentity/selection.go": "b36b21b1374d3c3f940faa56e951ec70328e48ff34bfc0779d7648d2595d5459"
+  },
+  "static_checks": [
+    {
+      "command": [
+        "go",
+        "vet",
+        "-p",
+        "1",
+        "./internal/workloadidentity",
+        "./internal/drivers",
+        "./internal/drivers/iosxe",
+        "./internal/provider",
+        "./cmd/cisco-vk"
+      ],
+      "elapsed_seconds": 18.211,
+      "exit_code": 0,
+      "log_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "started_at_utc": "2026-12-09T17:17:04.534045+00:00",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "timeout": false
+    },
+    {
+      "command": [
+        "go",
+        "build",
+        "-p",
+        "1",
+        "-o",
+        "./cisco-vk",
+        "./cmd/cisco-vk"
+      ],
+      "elapsed_seconds": 21.319,
+      "exit_code": 0,
+      "log_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "started_at_utc": "2026-12-09T17:17:22.745391+00:00",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "timeout": false
+    },
+    {
+      "command": [
+        "./cisco-vk",
+        "run",
+        "--help"
+      ],
+      "elapsed_seconds": 1.203,
+      "exit_code": 0,
+      "log_sha256": "f041252a564b9eea8cc67cfbc94c9413c635aa55c19b7ea0de7a0d7893ed5390",
+      "started_at_utc": "2026-12-09T17:17:44.065485+00:00",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "timeout": false
+    }
+  ]
+}

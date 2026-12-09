@@ -347,6 +347,9 @@ jobs:
         # the kind cluster — the lint is a static check.
         run: helm lint charts/cisco-virtual-kubelet
 
+      - name: Optional workload identity chart contract
+        run: python3 charts/cisco-virtual-kubelet/tests/workload-identity-render-test.py
+
       - name: Worker endpoint chart and native authorization regression
         # Run after the pinned Helm install so these checks cannot skip because
         # Helm was absent during the earlier unit/envtest suite.
@@ -817,6 +820,9 @@ jobs:
           helm lint charts/cisco-virtual-kubelet
           helm lint examples/observability/worker-collector \
             -f examples/observability/worker-collector/values.example.yaml
+
+      - name: Optional workload identity chart contract (Helm 4)
+        run: python3 charts/cisco-virtual-kubelet/tests/workload-identity-render-test.py
 
       - name: helm template (Helm 4)
         run: |

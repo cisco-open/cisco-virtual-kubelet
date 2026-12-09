@@ -50,6 +50,7 @@ import (
 
 	"github.com/cisco/virtual-kubelet-cisco/api/v1alpha1"
 	"github.com/cisco/virtual-kubelet-cisco/internal/drivers/common"
+	"github.com/cisco/virtual-kubelet-cisco/internal/workloadidentity"
 )
 
 // CiscoKubernetesDeviceDriver is the apphosting-side contract every
@@ -94,6 +95,14 @@ type DrainPodInventoryProvider interface {
 // implementations must still scope every lookup to the pod namespace.
 type PodResourceListerSetter interface {
 	SetPodResourceListers(corev1listers.SecretLister, corev1listers.ConfigMapLister)
+}
+
+// WorkloadIdentityProfileChecker is an optional compatibility capability for
+// protected workload profiles. It does not authorize profile use, enable
+// issuance, or grant permission to start an application. No production driver
+// implements it until its protected lifecycle has been qualified.
+type WorkloadIdentityProfileChecker interface {
+	CheckWorkloadIdentityProfile(context.Context, workloadidentity.Profile) error
 }
 
 // TopologyProvider is an optional interface that drivers may implement to
