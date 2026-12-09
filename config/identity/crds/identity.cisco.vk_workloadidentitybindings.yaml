@@ -1,0 +1,132 @@
+---
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  annotations:
+    controller-gen.kubebuilder.io/version: v0.19.0
+  name: workloadidentitybindings.identity.cisco.vk
+spec:
+  group: identity.cisco.vk
+  names:
+    kind: WorkloadIdentityBinding
+    listKind: WorkloadIdentityBindingList
+    plural: workloadidentitybindings
+    singular: workloadidentitybinding
+  scope: Cluster
+  versions:
+  - name: v1alpha1
+    schema:
+      openAPIV3Schema:
+        properties:
+          apiVersion:
+            description: |-
+              APIVersion defines the versioned schema of this representation of an object.
+              Servers should convert recognized schemas to the latest internal value, and
+              may reject unrecognized values.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources
+            type: string
+          kind:
+            description: |-
+              Kind is a string value representing the REST resource this object represents.
+              Servers may infer this from the endpoint the client submits requests to.
+              Cannot be updated.
+              In CamelCase.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds
+            type: string
+          metadata:
+            type: object
+          spec:
+            description: |-
+              WorkloadIdentityBindingSpec freezes a strictly decoded contract and the actual
+              API UIDs of its protected inputs. CRD string limits do NOT validate the JSON
+              payload; every consumer must call Contract() and reauthorize current intent.
+            properties:
+              contractJSON:
+                maxLength: 65536
+                minLength: 2
+                type: string
+              enrollmentRef:
+                description: |-
+                  ObjectReference always binds an API object incarnation; name alone is never
+                  authority. These references are not Kubernetes garbage-collection owners.
+                properties:
+                  name:
+                    maxLength: 253
+                    minLength: 1
+                    pattern: ^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*$
+                    type: string
+                  uid:
+                    description: |-
+                      UID is a type that holds unique ID values, including UUIDs.  Because we
+                      don't ONLY use UUIDs, this is an alias to string.  Being a type captures
+                      intent and helps make sure that UIDs and names do not get conflated.
+                    maxLength: 36
+                    pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$
+                    type: string
+                    x-kubernetes-validations:
+                    - message: zero UID is not an identity
+                      rule: self != '00000000-0000-0000-0000-000000000000'
+                required:
+                - name
+                - uid
+                type: object
+              profileRef:
+                description: |-
+                  ObjectReference always binds an API object incarnation; name alone is never
+                  authority. These references are not Kubernetes garbage-collection owners.
+                properties:
+                  name:
+                    maxLength: 253
+                    minLength: 1
+                    pattern: ^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*$
+                    type: string
+                  uid:
+                    description: |-
+                      UID is a type that holds unique ID values, including UUIDs.  Because we
+                      don't ONLY use UUIDs, this is an alias to string.  Being a type captures
+                      intent and helps make sure that UIDs and names do not get conflated.
+                    maxLength: 36
+                    pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$
+                    type: string
+                    x-kubernetes-validations:
+                    - message: zero UID is not an identity
+                      rule: self != '00000000-0000-0000-0000-000000000000'
+                required:
+                - name
+                - uid
+                type: object
+              sha256:
+                maxLength: 64
+                pattern: ^[0-9a-f]{64}$
+                type: string
+            required:
+            - contractJSON
+            - enrollmentRef
+            - profileRef
+            - sha256
+            type: object
+            x-kubernetes-validations:
+            - message: identity binding is immutable
+              rule: self == oldSelf
+          status:
+            description: RevocationStatus is an irreversible observation, not an issuance
+              grant.
+            properties:
+              revoked:
+                type: boolean
+            required:
+            - revoked
+            type: object
+            x-kubernetes-validations:
+            - message: revocation cannot be cleared
+              rule: '!oldSelf.revoked || self.revoked'
+        required:
+        - spec
+        type: object
+        x-kubernetes-validations:
+        - message: identity status cannot be removed
+          rule: '!has(oldSelf.status) || has(self.status)'
+    served: true
+    storage: true
+    subresources:
+      status: {}

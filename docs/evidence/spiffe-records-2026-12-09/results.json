@@ -1,0 +1,115 @@
+{
+  "date": "2026-12-09",
+  "branch": "pr/johalley/spiffe-protected-records",
+  "base": "70c7d1cf24c5b0397bffe83d5df940011d98629e",
+  "basePR": 230,
+  "go": "1.26.11 darwin/arm64",
+  "kubernetesEnvtest": "1.35.0",
+  "unitRace": {
+    "passedTestsAndSubtests": 1227,
+    "skippedTestsAndSubtests": 4,
+    "failed": 0,
+    "packages": [
+      {
+        "package": "github.com/cisco/virtual-kubelet-cisco/api/identity/v1alpha1",
+        "seconds": 1.329
+      },
+      {
+        "package": "github.com/cisco/virtual-kubelet-cisco/internal/workloadidentity",
+        "seconds": 1.451
+      },
+      {
+        "package": "github.com/cisco/virtual-kubelet-cisco/internal/workloadidentity/authority",
+        "seconds": 1.658
+      },
+      {
+        "package": "github.com/cisco/virtual-kubelet-cisco/internal/drivers",
+        "seconds": 1.577
+      },
+      {
+        "package": "github.com/cisco/virtual-kubelet-cisco/internal/drivers/iosxe",
+        "seconds": 2.111
+      },
+      {
+        "package": "github.com/cisco/virtual-kubelet-cisco/internal/provider",
+        "seconds": 4.977
+      },
+      {
+        "package": "github.com/cisco/virtual-kubelet-cisco/cmd/cisco-vk",
+        "seconds": 8.502
+      }
+    ],
+    "skips": [
+      "TestConvertPodToAppConfigs_WithEnvironmentVariables",
+      "TestConvertPodToAppConfigs_MultipleContainers_WithEnvironmentVariables",
+      "TestRenderedManagedAdmissionContract",
+      "TestRenderedManagedWorkerClusterRoleContracts"
+    ],
+    "logSHA256": "898fc67afeafde106af62ad3050a121c37cbffceb9b66ea4f54d744d4894d06a"
+  },
+  "envtestHelm3": {
+    "helm": "3.21.4",
+    "passedTestsAndSubtests": 16,
+    "skippedTestsAndSubtests": 0,
+    "failed": 0,
+    "packages": [
+      {
+        "package": "github.com/cisco/virtual-kubelet-cisco/internal/workloadidentity/qualification",
+        "seconds": 8.408
+      }
+    ],
+    "skips": [],
+    "logSHA256": "bcb3916665c3363ab9a7a5c573f6871901afd08f62696549816e2faeab1b0241"
+  },
+  "envtestHelm4": {
+    "helm": "4.3.2",
+    "passedTestsAndSubtests": 16,
+    "skippedTestsAndSubtests": 0,
+    "failed": 0,
+    "packages": [
+      {
+        "package": "github.com/cisco/virtual-kubelet-cisco/internal/workloadidentity/qualification",
+        "seconds": 8.794
+      }
+    ],
+    "skips": [],
+    "logSHA256": "935abb0350159f7abfc6fa5bfbad4ef56897effea40387fb91acd22a931b466f"
+  },
+  "defaultRender": {
+    "base": "70c7d1cf24c5b0397bffe83d5df940011d98629e",
+    "identical": true,
+    "includeCRDs": true,
+    "bytes": 624752,
+    "sha256": "cb7c878ee0ebc19bb2f984499f4c3f1c7ef83355acaf6b4a1e016a7ae0f4b685",
+    "helm": "v4.3.2+g8346aaa"
+  },
+  "vet": "pass",
+  "actionlint": "1.7.12: pass",
+  "gofmt": "clean",
+  "gitDiffCheck": "pass",
+  "chartContracts": {
+    "helm3": "3 passed",
+    "helm4": "3 passed"
+  },
+  "strictHelmLint": {
+    "helm3": "pass",
+    "helm4": "pass"
+  },
+  "generation": "crd-gen identity-crd-gen deepcopy-gen rbac-gen helm-sync-crds: pass; default CRDs/chart role unchanged",
+  "scope": {
+    "runtimeEnabled": false,
+    "realIssuance": false,
+    "liveDeviceContact": false,
+    "existingClusterUsed": false,
+    "durableAuthorityStorage": false
+  },
+  "logHashes": {
+    "generation.log": "b1873de42220dfe92e5b571b682c95d34fe3589b66991fede7615b7ce700c284",
+    "vet.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "actionlint.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "chart-contract.log": "6719078844d02bc39fefc2a3ecc239bc59291398fa5713307ecd235920eec186",
+    "chart-contract-helm3.log": "d87ea1c6c0f315f74a83b44e5f23faa3f32e673b62498d07b676559d88b0f5c6",
+    "helm-lint.log": "cfd7307deaee12f775e285780d11b96a4b52f68af2229d67507000ba1baf061f",
+    "helm3-lint.log": "cfd7307deaee12f775e285780d11b96a4b52f68af2229d67507000ba1baf061f"
+  }
+}

@@ -1,0 +1,148 @@
+---
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  annotations:
+    controller-gen.kubebuilder.io/version: v0.19.0
+  name: workloadidentityprofiles.identity.cisco.vk
+spec:
+  group: identity.cisco.vk
+  names:
+    kind: WorkloadIdentityProfile
+    listKind: WorkloadIdentityProfileList
+    plural: workloadidentityprofiles
+    singular: workloadidentityprofile
+  scope: Cluster
+  versions:
+  - name: v1alpha1
+    schema:
+      openAPIV3Schema:
+        properties:
+          apiVersion:
+            description: |-
+              APIVersion defines the versioned schema of this representation of an object.
+              Servers should convert recognized schemas to the latest internal value, and
+              may reject unrecognized values.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources
+            type: string
+          kind:
+            description: |-
+              Kind is a string value representing the REST resource this object represents.
+              Servers may infer this from the endpoint the client submits requests to.
+              Cannot be updated.
+              In CamelCase.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds
+            type: string
+          metadata:
+            type: object
+          spec:
+            description: |-
+              WorkloadIdentityProfileSpec is immutable policy. Contract() derives the logical
+              profile UID from the API-assigned metadata.UID after creation, so a recreated
+              object cannot inherit the prior identity. No caller-supplied profile UID exists.
+            properties:
+              artifacts:
+                description: ArtifactDigests bind exact approved bytes, independently
+                  of image tags.
+                properties:
+                  archiveSHA256:
+                    maxLength: 64
+                    pattern: ^[0-9a-f]{64}$
+                    type: string
+                  effectiveConfigSHA256:
+                    maxLength: 64
+                    pattern: ^[0-9a-f]{64}$
+                    type: string
+                  helperManifestSHA256:
+                    maxLength: 64
+                    pattern: ^[0-9a-f]{64}$
+                    type: string
+                  sourceImageSHA256:
+                    maxLength: 64
+                    pattern: ^[0-9a-f]{64}$
+                    type: string
+                required:
+                - archiveSHA256
+                - effectiveConfigSHA256
+                - helperManifestSHA256
+                - sourceImageSHA256
+                type: object
+              maxTTLSeconds:
+                format: int64
+                minimum: 1
+                type: integer
+              namespaceUID:
+                maxLength: 36
+                pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$
+                type: string
+                x-kubernetes-validations:
+                - message: zero UID is not an identity
+                  rule: self != '00000000-0000-0000-0000-000000000000'
+              peerSPIFFEIDs:
+                description: |-
+                  Contract() also enforces exact ID syntax and sorted unique order. An empty
+                  list intentionally authorizes no peer; absence is invalid.
+                items:
+                  maxLength: 2048
+                  type: string
+                maxItems: 64
+                type: array
+              platformProfile:
+                maxLength: 256
+                minLength: 1
+                type: string
+              referencePolicySHA256:
+                maxLength: 64
+                pattern: ^[0-9a-f]{64}$
+                type: string
+              revision:
+                format: int64
+                minimum: 1
+                type: integer
+              serviceAccountUID:
+                maxLength: 36
+                pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$
+                type: string
+                x-kubernetes-validations:
+                - message: zero UID is not an identity
+                  rule: self != '00000000-0000-0000-0000-000000000000'
+              spiffeID:
+                maxLength: 2048
+                minLength: 10
+                type: string
+            required:
+            - artifacts
+            - maxTTLSeconds
+            - namespaceUID
+            - peerSPIFFEIDs
+            - platformProfile
+            - referencePolicySHA256
+            - revision
+            - serviceAccountUID
+            - spiffeID
+            type: object
+            x-kubernetes-validations:
+            - message: identity profile is immutable; create a new policy record
+              rule: self == oldSelf
+          status:
+            description: RevocationStatus is an irreversible observation, not an issuance
+              grant.
+            properties:
+              revoked:
+                type: boolean
+            required:
+            - revoked
+            type: object
+            x-kubernetes-validations:
+            - message: revocation cannot be cleared
+              rule: '!oldSelf.revoked || self.revoked'
+        required:
+        - spec
+        type: object
+        x-kubernetes-validations:
+        - message: identity status cannot be removed
+          rule: '!has(oldSelf.status) || has(self.status)'
+    served: true
+    storage: true
+    subresources:
+      status: {}

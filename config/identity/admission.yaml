@@ -1,0 +1,202 @@
+# Copyright 2026 Cisco Systems Inc.
+# SPDX-License-Identifier: Apache-2.0
+# Optional Kubernetes 1.35 qualification policy, never installed by the chart.
+# Install the identity CRDs first and verify policy type checking/enforcement.
+# No production authority or issuer is deployed by these manifests.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: cvk-identity-record-writers
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    matchPolicy: Equivalent
+    resourceRules:
+      - apiGroups: [identity.cisco.vk]
+        apiVersions: [v1alpha1]
+        operations: [CREATE, UPDATE, DELETE]
+        resources:
+          - deviceidentityenrollments
+          - deviceidentityenrollments/status
+          - workloadidentityprofiles
+          - workloadidentityprofiles/status
+          - workloadidentitybindings
+          - workloadidentitybindings/status
+          - workloadidentitygenerations
+          - workloadidentitygenerations/status
+        scope: Cluster
+  variables:
+    - name: subResource
+      expression: "has(request.subResource) ? request.subResource : ''"
+    - name: policyRecord
+      expression: >-
+        request.resource.resource in ['deviceidentityenrollments', 'workloadidentityprofiles']
+    - name: allowedWriter
+      expression: >-
+        has(request.userInfo.username) && (variables.policyRecord ?
+          request.userInfo.username == 'system:serviceaccount:cvk-identity-system:cvk-identity-admin' :
+          request.userInfo.username == 'system:serviceaccount:cvk-identity-system:cvk-identity-fake-authority')
+  validations:
+    - expression: >-
+        variables.allowedWriter &&
+        ((request.operation == 'CREATE' && variables.subResource == '') ||
+         (request.operation == 'UPDATE' && variables.subResource == 'status'))
+      message: identity records require their reserved writer; only create and status updates are available
+      reason: Forbidden
+    - expression: >-
+        request.operation != 'DELETE' && object != null &&
+        (!has(object.metadata.ownerReferences) || size(object.metadata.ownerReferences) == 0) &&
+        has(object.metadata.finalizers) &&
+        object.metadata.finalizers == ['workload-identity.cisco.vk/retain']
+      message: identity records are retained without owner references until a reviewed retirement protocol exists
+      reason: Forbidden
+    - expression: >-
+        request.operation != 'CREATE' || !has(object.status)
+      message: identity record status must be initialized separately through its protected status subresource
+      reason: Forbidden
+    - expression: >-
+        request.operation != 'UPDATE' ||
+        (oldObject != null && object.metadata.uid == oldObject.metadata.uid &&
+         object.metadata.name == oldObject.metadata.name && object.spec == oldObject.spec &&
+         object.metadata.finalizers == oldObject.metadata.finalizers &&
+         (has(object.metadata.labels) ? object.metadata.labels : {}) ==
+           (has(oldObject.metadata.labels) ? oldObject.metadata.labels : {}) &&
+         (has(object.metadata.annotations) ? object.metadata.annotations : {}) ==
+           (has(oldObject.metadata.annotations) ? oldObject.metadata.annotations : {}))
+      message: status updates cannot replace an identity record or change its spec or protected metadata
+      reason: Forbidden
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: cvk-identity-record-writers
+spec:
+  policyName: cvk-identity-record-writers
+  validationActions: [Deny]
+---
+# Namespace writes, exec/attach/portforward/proxy and token minting are all
+# admission operations. Reads are not: existing workers with cluster-wide Secret
+# reads are why issuer credentials MUST remain outside this authorization domain.
+# This sealed qualification namespace does not support production controllers,
+# scheduled authority Pods or token bootstrap. Cluster/impersonation administrators
+# are trusted; admission cannot distinguish a legitimately impersonated identity.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: cvk-identity-protected-namespace
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    matchPolicy: Equivalent
+    resourceRules:
+      - apiGroups: ['*']
+        apiVersions: ['*']
+        operations: [CREATE, UPDATE, DELETE, CONNECT]
+        resources: ['*/*']
+  matchConditions:
+    - name: protected-identity-fixtures
+      expression: >-
+        (has(request.namespace) && request.namespace == 'cvk-identity-system') ||
+        (request.resource.group == '' && request.resource.resource == 'namespaces' &&
+         has(request.name) && request.name == 'cvk-identity-system') ||
+        (request.resource.group == 'rbac.authorization.k8s.io' &&
+         request.resource.resource in ['clusterroles', 'clusterrolebindings'] &&
+         has(request.name) && request.name in ['cvk-identity-record-admin', 'cvk-identity-fake-authority'])
+  validations:
+    - expression: >-
+        (has(request.userInfo.username) &&
+         request.userInfo.username == 'system:serviceaccount:cvk-identity-system:cvk-identity-admin') ||
+        (has(request.userInfo.groups) && request.userInfo.groups.exists(g, g == 'system:masters'))
+      message: the identity qualification namespace and its RBAC are reserved to security administrators
+      reason: Forbidden
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: cvk-identity-protected-namespace
+spec:
+  policyName: cvk-identity-protected-namespace
+  validationActions: [Deny]
+---
+# Selection stays closed even for administrators and older workers. Deletion
+# remains possible. Status may clear Ready, but cannot add/remove/rewrite identity
+# selection metadata. An operation admitted before this policy is not cancelled.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: cvk-identity-closed-selection
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    matchPolicy: Equivalent
+    resourceRules:
+      - apiGroups: ['']
+        apiVersions: [v1]
+        operations: [CREATE, UPDATE]
+        resources: [pods, pods/status, pods/ephemeralcontainers, pods/resize]
+        scope: Namespaced
+  variables:
+    - name: subResource
+      expression: "has(request.subResource) ? request.subResource : ''"
+    - name: newClaims
+      expression: >-
+        object != null && has(object.metadata.annotations) ?
+          object.metadata.annotations.filter(k, k.startsWith('workload-identity.cisco.vk/')) : []
+    - name: oldClaims
+      expression: >-
+        oldObject != null && has(oldObject.metadata.annotations) ?
+          oldObject.metadata.annotations.filter(k, k.startsWith('workload-identity.cisco.vk/')) : []
+  validations:
+    - expression: >-
+        variables.subResource == 'status' ?
+          (variables.newClaims.size() == variables.oldClaims.size() &&
+           variables.newClaims.all(k, k in oldObject.metadata.annotations &&
+             object.metadata.annotations[k] == oldObject.metadata.annotations[k])) :
+          (variables.newClaims.size() == 0 && variables.oldClaims.size() == 0)
+      message: SPIFFE workload selection is unavailable; status may observe but cannot change reserved identity annotations
+      reason: Forbidden
+    - expression: >-
+        variables.subResource == 'status' ||
+        (!has(object.spec.volumes) || object.spec.volumes.all(v,
+          !has(v.projected) || !has(v.projected.sources) || v.projected.sources.all(s,
+            !has(s.serviceAccountToken) || !has(s.serviceAccountToken.audience) ||
+            s.serviceAccountToken.audience != 'cvk-workload-identity')))
+      message: enrollment-audience token projection is unavailable while SPIFFE is disabled
+      reason: Forbidden
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: cvk-identity-closed-selection
+spec:
+  policyName: cvk-identity-closed-selection
+  validationActions: [Deny]
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: cvk-identity-closed-audience
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    matchPolicy: Equivalent
+    resourceRules:
+      - apiGroups: ['']
+        apiVersions: [v1]
+        operations: [CREATE]
+        resources: [serviceaccounts/token]
+        scope: Namespaced
+  validations:
+    - expression: >-
+        object != null && has(object.spec.audiences) &&
+        object.spec.audiences.all(a, a != 'cvk-workload-identity')
+      message: enrollment-audience token minting is unavailable while SPIFFE is disabled
+      reason: Forbidden
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: cvk-identity-closed-audience
+spec:
+  policyName: cvk-identity-closed-audience
+  validationActions: [Deny]

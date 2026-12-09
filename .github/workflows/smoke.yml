@@ -278,11 +278,11 @@ jobs:
         # drift. The ygot-validate job owns YANG schema regeneration because
         # it first downloads the pinned IOS-XE model releases.
         run: |
-          make crd-gen deepcopy-gen rbac-gen helm-sync-crds
-          if ! git diff --quiet -- api/ config/crd/ charts/cisco-virtual-kubelet/; then
+          make crd-gen identity-crd-gen deepcopy-gen rbac-gen helm-sync-crds
+          if ! git diff --quiet -- api/ config/crd/ config/identity/crds/ charts/cisco-virtual-kubelet/; then
             echo "Generated CRDs / DeepCopy / RBAC drifted from sources:"
-            git diff --stat -- api/ config/crd/ charts/cisco-virtual-kubelet/
-            git diff -- api/ config/crd/ charts/cisco-virtual-kubelet/ | head -200
+            git diff --stat -- api/ config/crd/ config/identity/crds/ charts/cisco-virtual-kubelet/
+            git diff -- api/ config/crd/ config/identity/crds/ charts/cisco-virtual-kubelet/ | head -200
             exit 1
           fi
           echo "Kubernetes generated artefacts are in sync with sources."
@@ -313,6 +313,16 @@ jobs:
           go install sigs.k8s.io/controller-runtime/tools/setup-envtest@v0.25.2
           echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
 
+      - name: Install Helm
+        uses: azure/setup-helm@9bc31f4ebc9c6b171d7bfbaa5d006ae7abdb4310 # v5.0.1
+        with:
+          # Latest Helm 3 minor. Helm 3 minors out of the current line stop
+          # receiving patches immediately, and the 3.x line as a whole is in
+          # wind-down (final feature release 2026-09, security-only after),
+          # so track the newest 3.x here; the helm4-compat job below covers
+          # the Helm 4 side.
+          version: v3.21.4
+
       - name: Real-apiserver smoke (envtest)
         # Closes the recurring fake-client-doesn't-validate gap at
         # the apiserver-admission level (LeaseBlocked enum, DNS-1123
@@ -330,16 +340,6 @@ jobs:
           cluster_name: smoke
           wait: 60s
 
-      - name: Install Helm
-        uses: azure/setup-helm@9bc31f4ebc9c6b171d7bfbaa5d006ae7abdb4310 # v5.0.1
-        with:
-          # Latest Helm 3 minor. Helm 3 minors out of the current line stop
-          # receiving patches immediately, and the 3.x line as a whole is in
-          # wind-down (final feature release 2026-09, security-only after),
-          # so track the newest 3.x here; the helm4-compat job below covers
-          # the Helm 4 side.
-          version: v3.21.4
-
       - name: helm lint
         # Lint the chart with the regenerated CRDs in place. Runs
         # after Helm install (which is what brings the binary onto
@@ -352,7 +352,7 @@ jobs:
 
       - name: Worker endpoint chart and native authorization regression
         # Run after the pinned Helm install so these checks cannot skip because
-        # Helm was absent during the earlier unit/envtest suite.
+        # Helm was absent during the earlier unit suite.
         run: |
           go test ./internal/controller -count=1 -run '^TestChartWorkerEndpoint'
           KUBEBUILDER_ASSETS="$(setup-envtest use 1.35.0 -p path)" \
