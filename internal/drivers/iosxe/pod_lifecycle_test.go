@@ -47,25 +47,6 @@ func lifecycleTestPod() *v1.Pod {
 	}
 }
 
-func TestPodContainerImageChanged(t *testing.T) {
-	pod := lifecycleTestPod()
-	pod.Status.ContainerStatuses = []v1.ContainerStatus{
-		{Name: "alpha", Image: "flash:alpha-v1.tar"},
-	}
-
-	if !podContainerImageChanged(pod, "alpha") {
-		t.Fatal("expected an image change to be detected")
-	}
-	if podContainerImageChanged(pod, "beta") {
-		t.Fatal("did not expect an image change when no prior status image is available")
-	}
-
-	pod.Status.ContainerStatuses[0].Image = pod.Spec.Containers[0].Image
-	if podContainerImageChanged(pod, "alpha") {
-		t.Fatal("did not expect an image change when the reported image matches the Pod spec")
-	}
-}
-
 func TestPodDeletionTargetsIncludesExpectedAppsWhenDiscoveryIsEmpty(t *testing.T) {
 	pod := lifecycleTestPod()
 

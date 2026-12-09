@@ -57,6 +57,9 @@ func (d *XEDriver) CreateAppHostingApp(ctx context.Context, appConfig *AppHostin
 	if err != nil {
 		return err
 	}
+	if err := addStandardImageIdentity(appConfig, packagePath); err != nil {
+		return err
+	}
 	cfgPath := "/restconf/data/Cisco-IOS-XE-app-hosting-cfg:app-hosting-cfg-data/apps"
 	if err := d.client.Post(ctx, cfgPath, appConfig.Spec.DeviceConfig, d.marshaller); err != nil {
 		if !isRESTCONFDataExists(err) {
@@ -64,6 +67,11 @@ func (d *XEDriver) CreateAppHostingApp(ctx context.Context, appConfig *AppHostin
 		}
 		if handled, convergeErr := d.convergeExistingApp(ctx, appConfig, timeout); handled {
 			return convergeErr
+		}
+		// Existing config without an installed app needs the same durable
+		// source/path binding as a fresh deployment before recovery installs.
+		if err := d.recordStandardRecoveryImage(ctx, appConfig, packagePath); err != nil {
+			return err
 		}
 	}
 	d.standardStageInstallPending(packagePath)
@@ -92,30 +100,17 @@ func (d *XEDriver) CreateAppHostingApp(ctx context.Context, appConfig *AppHostin
 // Local paths, including Never, retain their existing offline workflow.
 func (d *XEDriver) stageStandardPackage(ctx context.Context, appConfig *AppHostingConfig, operation *standardStageOperation) (string, error) {
 	source := appConfig.ImagePath()
-	parsed, err := url.Parse(source)
+	remote, err := validateStandardPackageSource(appConfig)
 	if err != nil {
-		return "", fmt.Errorf("invalid package location for app %s", appConfig.AppName())
+		return "", err
 	}
-	remote := isHTTPURL(source)
 	if !remote {
-		switch strings.ToLower(parsed.Scheme) {
-		case "ftp", "tftp", "scp":
-			remote = true // The existing device copy RPC supports these sources.
-		case "", "flash", "bootflash", "harddisk", "nvram", "usb", "usbflash0", "usbflash1":
-			if parsed.Host != "" {
-				return "", fmt.Errorf("invalid device package location for app %s", appConfig.AppName())
-			}
-			if err := d.preserveStandardPath(source); err != nil {
-				return "", err
-			}
-			return source, nil
-		default:
-			return "", fmt.Errorf("unsupported package location for app %s", appConfig.AppName())
+		if err := d.preserveStandardPath(source); err != nil {
+			return "", err
 		}
+		return source, nil
 	}
-	if appConfig.ImagePullPolicy() == v1.PullNever {
-		return "", fmt.Errorf("app %s: imagePullPolicy is Never but image is a remote URL — image must be pre-loaded on flash", appConfig.AppName())
-	}
+
 	authenticated := source
 	if isHTTPURL(source) {
 		authenticated, err = d.maybeAddAuthToURL(ctx, source, appConfig.ImagePullSecrets())
@@ -140,6 +135,21 @@ func (d *XEDriver) stageStandardPackage(ctx context.Context, appConfig *AppHosti
 	}
 	d.emitEvent(appConfig, v1.EventTypeNormal, "Pulled", "Image copied to %s", dest)
 	return dest, nil
+}
+
+// validateStandardPackageSource performs the deterministic source/policy checks
+// before an image update removes a healthy app. Transfer/authentication still
+// run in stageStandardPackage under the normal deployment mutation guard.
+func validateStandardPackageSource(appConfig *AppHostingConfig) (bool, error) {
+	_, remote, valid := standardPackageReference(appConfig.ImagePath())
+	if !valid {
+		return false, fmt.Errorf("unsupported package location for app %s", appConfig.AppName())
+	}
+
+	if remote && appConfig.ImagePullPolicy() == v1.PullNever {
+		return false, fmt.Errorf("app %s: imagePullPolicy is Never but image is a remote URL — image must be pre-loaded on flash", appConfig.AppName())
+	}
+	return remote, nil
 }
 
 // activateAndStart performs the activate → wait ACTIVATED → start → wait RUNNING sequence

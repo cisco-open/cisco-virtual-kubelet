@@ -6,12 +6,14 @@ import (
 	"context"
 	"errors"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/cisco/virtual-kubelet-cisco/api/v1alpha1"
 	"github.com/cisco/virtual-kubelet-cisco/internal/drivers/common"
+	"github.com/openconfig/ygot/ygot"
 	v1 "k8s.io/api/core/v1"
 	corev1listers "k8s.io/client-go/listers/core/v1"
 	"k8s.io/client-go/tools/cache"
@@ -47,6 +49,7 @@ func TestStandardStatusRecoveryPreservesPodTransferSettings(t *testing.T) {
 					}
 				case appHostingRPCPath:
 					installs++
+					assertStandardStatusImageBinding(t, client, pod, tc.destination)
 					if payload.(map[string]any)["install"].(map[string]string)["package"] != tc.destination {
 						t.Errorf("status recovery installed a different destination")
 					}
@@ -99,6 +102,7 @@ func TestStandardStatusReturnsWhileCopyIsBlockedAndDeduplicatesRecovery(t *testi
 			<-release
 		case appHostingRPCPath:
 			installs.Add(1)
+			assertStandardStatusImageBinding(t, client, pod, file)
 			if payload.(map[string]any)["install"].(map[string]string)["package"] != file {
 				t.Error("recovery install did not use the completed local copy")
 			}
@@ -181,6 +185,7 @@ func TestStandardStatusRetainsPendingInstallAcrossCompletedCallbacks(t *testing.
 					file = payload.(map[string]any)["Cisco-IOS-XE-rpc:copy"].(map[string]string)["destination-drop-node-name"]
 				case appHostingRPCPath:
 					installs++
+					assertStandardStatusImageBinding(t, client, pod, file)
 					if payload.(map[string]any)["install"].(map[string]string)["package"] != file {
 						t.Error("status recovery installed a package that was not copied")
 					}
@@ -335,16 +340,27 @@ func standardStatusClient(t *testing.T, pod *v1.Pod, state string) *fakeNetworkC
 		" --label " + common.LabelPodName + "=" + pod.Name +
 		" --label " + common.LabelPodUID + "=" + string(pod.UID) +
 		" --label " + common.LabelContainerName + "=alpha"
+	configured := &Cisco_IOS_XEAppHostingCfg_AppHostingCfgData_Apps_App{
+		ApplicationName: &appID,
+		RunOptss: &Cisco_IOS_XEAppHostingCfg_AppHostingCfgData_Apps_App_RunOptss{
+			RunOpts: map[uint16]*Cisco_IOS_XEAppHostingCfg_AppHostingCfgData_Apps_App_RunOptss_RunOpts{
+				lineIndex: {LineIndex: &lineIndex, LineRunOpts: &runOpts},
+			},
+		},
+	}
+	var configMu sync.Mutex
 	return &fakeNetworkClient{getHook: func(_ string, result any) error {
 		switch root := result.(type) {
 		case *Cisco_IOS_XEAppHostingCfg_AppHostingCfgData:
+			configMu.Lock()
+			copy, err := ygot.DeepCopy(configured)
+			configMu.Unlock()
+			if err != nil {
+				return err
+			}
 			root.Apps = &Cisco_IOS_XEAppHostingCfg_AppHostingCfgData_Apps{
 				App: map[string]*Cisco_IOS_XEAppHostingCfg_AppHostingCfgData_Apps_App{
-					appID: {ApplicationName: &appID, RunOptss: &Cisco_IOS_XEAppHostingCfg_AppHostingCfgData_Apps_App_RunOptss{
-						RunOpts: map[uint16]*Cisco_IOS_XEAppHostingCfg_AppHostingCfgData_Apps_App_RunOptss_RunOpts{
-							lineIndex: {LineIndex: &lineIndex, LineRunOpts: &runOpts},
-						},
-					}},
+					appID: copy.(*Cisco_IOS_XEAppHostingCfg_AppHostingCfgData_Apps_App),
 				},
 			}
 		case *Cisco_IOS_XEAppHostingOper_AppHostingOperData:
@@ -355,5 +371,50 @@ func standardStatusClient(t *testing.T, pod *v1.Pod, state string) *fakeNetworkC
 			t.Errorf("unexpected status GET result %T", result)
 		}
 		return nil
+	}, patchHook: func(path string, payload any) error {
+		if path != "/restconf/data/Cisco-IOS-XE-app-hosting-cfg:app-hosting-cfg-data/apps" {
+			t.Errorf("unexpected status PATCH path %q", path)
+			return errors.New("unexpected patch path")
+		}
+		patch, ok := payload.(*Cisco_IOS_XEAppHostingCfg_AppHostingCfgData_Apps)
+		if !ok || len(patch.App) != 1 || patch.App[appID] == nil || patch.App[appID].RunOptss == nil {
+			t.Errorf("unexpected status image-binding PATCH payload: %#v", payload)
+			return errors.New("unexpected patch payload")
+		}
+		options := patch.App[appID].RunOptss.RunOpts
+		if len(options) != 1 {
+			t.Error("status image-binding PATCH must change exactly one reserved option")
+			return errors.New("unexpected patch options")
+		}
+		configMu.Lock()
+		defer configMu.Unlock()
+		for index, option := range options {
+			if index == lineIndex || option == nil || option.LineRunOpts == nil ||
+				!strings.HasPrefix(*option.LineRunOpts, "--label "+standardImageIdentityLabel+"=") {
+				t.Error("status image-binding PATCH changed existing workload options")
+				return errors.New("unexpected option mutation")
+			}
+			configured.RunOptss.RunOpts[index] = option
+		}
+		return nil
 	}}
+}
+
+func assertStandardStatusImageBinding(t *testing.T, client *fakeNetworkClient, pod *v1.Pod, packagePath string) {
+	t.Helper()
+	root := &Cisco_IOS_XEAppHostingCfg_AppHostingCfgData{}
+	if err := client.getHook("/restconf/data/Cisco-IOS-XE-app-hosting-cfg:app-hosting-cfg-data", root); err != nil {
+		t.Error(err)
+		return
+	}
+	appID := common.GenerateContainerAppIDs(pod)["alpha"]
+	if root.Apps == nil {
+		t.Error("install was issued before reading back its image binding")
+		return
+	}
+	identity, err := readStandardImageIdentity(root.Apps.App[appID])
+	installed, _, ok := standardPackageReference(packagePath)
+	if err != nil || identity == nil || !ok || identity.source != standardImageDigest(pod.Spec.Containers[0].Image) || identity.installed != standardImageDigest(installed) {
+		t.Errorf("install was issued without its persisted source/package binding: identity=%+v error=%v", identity, err)
+	}
 }

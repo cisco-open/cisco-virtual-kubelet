@@ -444,6 +444,34 @@ These package policies are separate from the Kubernetes image pull policy used
 to launch the CVK worker itself. Normal device mutation guards remain in effect
 after errors and worker restarts; do not clear their Leases to accelerate retries.
 
+### Updating Standard app images
+
+Changing a container's image reference replaces only that container's app when
+CVK can establish which image is installed. For newly recorded installations,
+CVK compares the exact source reference with a device-persisted binding to the
+native installed package path. An unchanged reference leaves a healthy app
+running. Changing the bytes served at an unchanged URL is not detected; use
+immutable, versioned references for updates.
+
+The binding reserves one of the device's 30 RunOpts lines and contains SHA-256
+digests of the source reference and installation path. It stores no raw URL or
+credentials and does not verify package contents. CVK checks the binding against
+native package information before using it, including after a worker restart.
+Missing, inconsistent or unsettled observations return an error and preserve
+the existing app instead of guessing its image.
+
+Older remote installations may report only a local staging path or explicit
+package destination, without a binding to the original source. CVK cannot safely
+infer their source from that filename or from Pod status. If an update reports
+that the legacy app has no source image identity, explicitly recreate the Pod
+with the intended image; a worker upgrade alone does not replace the app.
+
+!!! note "Device qualification required"
+    Qualify image updates on the target IOS-XE firmware before deployment.
+    Verify native package identity and binding persistence across unchanged-image
+    updates, changed-image replacement, worker restarts and failed-install retries.
+    Passing unit tests alone does not establish this device behavior.
+
 ### Standard staging cleanup
 
 For a new remote installation without `cisco.io/apphost-package-dest`, CVK uses a
