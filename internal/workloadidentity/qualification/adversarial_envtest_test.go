@@ -46,7 +46,7 @@ func testAdversarialAdmission(t *testing.T, ctx context.Context, bootstrap clien
 		{APIGroups: []string{""}, Resources: []string{"serviceaccounts"}, ResourceNames: []string{"cvk-identity-admin", "cvk-identity-fake-authority"}, Verbs: []string{"get", "update", "patch", "delete"}},
 		{APIGroups: []string{""}, Resources: []string{"serviceaccounts/token"}, Verbs: []string{"create"}},
 		{APIGroups: []string{""}, Resources: []string{"pods", "pods/status", "pods/ephemeralcontainers", "pods/resize", "pods/exec", "pods/attach", "pods/portforward"}, Verbs: []string{"get", "create", "update", "patch", "delete"}},
-		{APIGroups: []string{rbacv1.GroupName}, Resources: []string{"clusterroles", "clusterrolebindings"}, ResourceNames: []string{"cvk-identity-record-admin", "cvk-identity-fake-authority"}, Verbs: []string{"get", "delete"}},
+		{APIGroups: []string{rbacv1.GroupName}, Resources: []string{"clusterroles", "clusterrolebindings"}, ResourceNames: []string{"cvk-identity-record-admin", "cvk-identity-fake-authority", "cvk-identity-worker-authenticator"}, Verbs: []string{"get", "delete"}},
 	}})
 	mustCreate(t, ctx, bootstrap, &rbacv1.ClusterRoleBinding{
 		ObjectMeta: metav1.ObjectMeta{Name: roleName},
@@ -98,6 +98,8 @@ func testAdversarialAdmission(t *testing.T, ctx context.Context, bootstrap clien
 			admissionDenied(t, actor.Update(ctx, sa, client.DryRunAll), "cvk-identity-protected-namespace")
 		}
 		admissionDenied(t, actor.Delete(ctx, &rbacv1.ClusterRoleBinding{ObjectMeta: metav1.ObjectMeta{Name: "cvk-identity-fake-authority"}}, client.DryRunAll), "cvk-identity-protected-namespace")
+		admissionDenied(t, actor.Delete(ctx, &rbacv1.ClusterRoleBinding{ObjectMeta: metav1.ObjectMeta{Name: "cvk-identity-worker-authenticator"}}, client.DryRunAll), "cvk-identity-protected-namespace")
+		admissionDenied(t, actor.Delete(ctx, &rbacv1.ClusterRole{ObjectMeta: metav1.ObjectMeta{Name: "cvk-identity-worker-authenticator"}}, client.DryRunAll), "cvk-identity-protected-namespace")
 	})
 
 	t.Run("closed selector applies to empty unknown and status-injected claims", func(t *testing.T) {

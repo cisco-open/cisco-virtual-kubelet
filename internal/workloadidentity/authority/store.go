@@ -35,6 +35,17 @@ type Transaction struct {
 	Unresolved bool
 }
 
+// Store is sealed: only the memory model and qualified local durable backend
+// implement its authorization-sensitive transitions. Neither is an issuer.
+type Store interface {
+	initialized() bool
+	reserve(authorized, func() time.Time) (Handle, error)
+	begin(Handle, authorized, func() time.Time) (Handle, error)
+	accept(Handle, authorized, FakeResult, func() time.Time) (Handle, error)
+	markUncertain(Handle) (Handle, error)
+	revoke(Handle) (Handle, error)
+}
+
 // MemoryStore is test persistence only. Sharing this object across Fake
 // instances retains spent generations; destroying it loses all state. It has
 // no delete/reset/import API and must never be used for production issuance.
@@ -43,7 +54,8 @@ type MemoryStore struct {
 	streams map[string][]Transaction
 }
 
-func NewMemoryStore() *MemoryStore { return &MemoryStore{streams: make(map[string][]Transaction)} }
+func NewMemoryStore() *MemoryStore       { return &MemoryStore{streams: make(map[string][]Transaction)} }
+func (s *MemoryStore) initialized() bool { return s != nil }
 
 // StreamSHA256 derives from immutable workload lineage rather than caller input,
 // binding-record UID, runtime, device placement or key. A same-Pod move/restart
@@ -69,30 +81,41 @@ func (s *MemoryStore) reserve(a authorized, now func() time.Time) (Handle, error
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if !a.validAt(now()) {
-		return Handle{}, ErrDenied
-	}
 	if s.streams == nil {
 		s.streams = make(map[string][]Transaction)
 	}
 	records := s.streams[key]
-	expected := uint64(1)
+	var last *Transaction
 	if len(records) > 0 {
-		last := records[len(records)-1]
+		last = &records[len(records)-1]
+	}
+	tx, err := reserveTransition(key, last, a, now())
+	if err != nil {
+		return Handle{}, err
+	}
+	s.streams[key] = append(records, tx)
+	return tx.Handle, nil
+}
+
+func reserveTransition(key string, last *Transaction, a authorized, at time.Time) (Transaction, error) {
+	if !a.validAt(at) {
+		return Transaction{}, ErrDenied
+	}
+	expected := uint64(1)
+	if last != nil {
 		if last.Unresolved || last.Phase != identityv1.GenerationAccepted && last.Phase != identityv1.GenerationRevoked {
-			return Handle{}, ErrFenced
+			return Transaction{}, ErrFenced
 		}
 		if last.Handle.Generation == math.MaxUint64 {
-			return Handle{}, ErrConflict
+			return Transaction{}, ErrConflict
 		}
 		expected = last.Handle.Generation + 1
 	}
 	if a.binding.Generation != expected {
-		return Handle{}, ErrConflict
+		return Transaction{}, ErrConflict
 	}
 	h := Handle{StreamSHA256: key, Generation: expected, Revision: 1, BindingSHA256: a.bindingSHA256}
-	s.streams[key] = append(records, Transaction{Handle: h, BindingRef: a.bindingRef, Phase: identityv1.GenerationReserved, Worker: a.worker, NotAfter: a.binding.NotAfter})
-	return h, nil
+	return Transaction{Handle: h, BindingRef: a.bindingRef, Phase: identityv1.GenerationReserved, Worker: a.worker, NotAfter: a.binding.NotAfter}, nil
 }
 
 // matchingLocked requires the newest revision of the newest generation. Old
@@ -113,10 +136,14 @@ func (s *MemoryStore) begin(h Handle, a authorized, now func() time.Time) (Handl
 		return Handle{}, err
 	}
 	tx := &records[len(records)-1]
+	return beginTransition(tx, a, now())
+}
+
+func beginTransition(tx *Transaction, a authorized, at time.Time) (Handle, error) {
 	if tx.Phase != identityv1.GenerationReserved || !matchesAuthorization(*tx, a) {
 		return Handle{}, ErrConflict
 	}
-	if !a.validAt(now()) {
+	if !a.validAt(at) {
 		return Handle{}, ErrDenied
 	}
 	tx.Phase = identityv1.GenerationSignRequested
@@ -138,10 +165,13 @@ func (s *MemoryStore) accept(h Handle, a authorized, result FakeResult, now func
 		return Handle{}, err
 	}
 	tx := &records[len(records)-1]
+	return acceptTransition(tx, a, result, now())
+}
+
+func acceptTransition(tx *Transaction, a authorized, result FakeResult, at time.Time) (Handle, error) {
 	if tx.Phase != identityv1.GenerationSignRequested || !matchesAuthorization(*tx, a) {
 		return Handle{}, ErrConflict
 	}
-	at := now()
 	b := a.binding
 	if !a.validAt(at) || result.BindingSHA256 != a.bindingSHA256 || result.SPIFFEID != b.SPIFFEID ||
 		result.CSRSHA256 != b.CSRSHA256 || result.SPKISHA256 != b.SPKISHA256 ||
@@ -165,6 +195,10 @@ func (s *MemoryStore) markUncertain(h Handle) (Handle, error) {
 		return Handle{}, err
 	}
 	tx := &records[len(records)-1]
+	return uncertainTransition(tx)
+}
+
+func uncertainTransition(tx *Transaction) (Handle, error) {
 	if tx.Phase != identityv1.GenerationSignRequested {
 		return Handle{}, ErrConflict
 	}
@@ -181,7 +215,14 @@ func (s *MemoryStore) revoke(h Handle) (Handle, error) {
 		return Handle{}, ErrConflict
 	}
 	tx := &records[h.Generation-1]
-	if tx.Handle != h || h.Revision == math.MaxUint64 || tx.Phase == identityv1.GenerationRevoked {
+	if tx.Handle != h || h.Revision == math.MaxUint64 {
+		return Handle{}, ErrConflict
+	}
+	return revokeTransition(tx)
+}
+
+func revokeTransition(tx *Transaction) (Handle, error) {
+	if tx.Phase == identityv1.GenerationRevoked {
 		return Handle{}, ErrConflict
 	}
 	tx.Phase = identityv1.GenerationRevoked

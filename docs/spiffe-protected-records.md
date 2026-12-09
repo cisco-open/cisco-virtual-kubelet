@@ -5,6 +5,11 @@ CVK can enable optional SPIFFE. It depends on PR #230 and keeps every runtime an
 Helm enablement gate closed. There is no listener, controller, signer, SVID, private
 key, device mutation or protected workload startup in this change.
 
+The subsequent [durable authority and worker-authentication slice](spiffe-durable-authority.md)
+adds an optional local persistent store and real TokenReview adapter. The behavior
+below describes the original record/fake slice; its memory-store limitations do
+not describe the new durable backend. Product enablement remains closed.
+
 ## Record ownership and retention
 
 Four cluster-scoped `identity.cisco.vk/v1alpha1` records are generated separately
@@ -45,7 +50,10 @@ an uncertain CA result, or authorize a next generation.
 for Kubernetes 1.35. They are never automatically installed. The fixture reserves
 `cvk-identity-system` and two ServiceAccounts: `cvk-identity-admin` and
 `cvk-identity-fake-authority`, both with token automount disabled. No authority Pod,
-Secret or TokenReview permission is provided.
+Secret or TokenReview permission is provided by the base manifests. The separate
+`worker-auth-rbac.yaml` extension grants the existing fake-authority account
+TokenReview creation and read-only ReplicaSet/Deployment access for adapter
+qualification; it grants no token minting or workload mutation.
 
 The four fail-closed native policies restrict record writers, protect the reserved
 namespace/RBAC against worker mutations and CONNECT, reject reserved Pod identity

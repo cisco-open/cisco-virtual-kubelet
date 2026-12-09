@@ -1,0 +1,124 @@
+{
+  "date": "2026-12-09",
+  "branch": "pr/johalley/spiffe-durable-authority",
+  "base": "3bf5e83faa175f4d6916153385be091f224ab883",
+  "basePR": 231,
+  "go": "1.26.11 darwin/arm64",
+  "kubernetesEnvtest": "1.35.0",
+  "envtestHelm": "3.21.4",
+  "unitRace": {
+    "passedTestsAndSubtests": 1371,
+    "failed": 0,
+    "skippedTestsAndSubtests": 4,
+    "skips": [
+      "TestConvertPodToAppConfigs_WithEnvironmentVariables",
+      "TestConvertPodToAppConfigs_MultipleContainers_WithEnvironmentVariables",
+      "TestRenderedManagedAdmissionContract",
+      "TestRenderedManagedWorkerClusterRoleContracts"
+    ],
+    "packages": [
+      {
+        "package": "github.com/cisco/virtual-kubelet-cisco/api/identity/v1alpha1",
+        "seconds": 1.38
+      },
+      {
+        "package": "github.com/cisco/virtual-kubelet-cisco/internal/workloadidentity",
+        "seconds": 1.448
+      },
+      {
+        "package": "github.com/cisco/virtual-kubelet-cisco/internal/workloadidentity/authority",
+        "seconds": 10.504
+      },
+      {
+        "package": "github.com/cisco/virtual-kubelet-cisco/internal/workloadidentity/workerauth",
+        "seconds": 3.807
+      },
+      {
+        "package": "github.com/cisco/virtual-kubelet-cisco/internal/drivers",
+        "seconds": 1.683
+      },
+      {
+        "package": "github.com/cisco/virtual-kubelet-cisco/internal/drivers/iosxe",
+        "seconds": 2.269
+      },
+      {
+        "package": "github.com/cisco/virtual-kubelet-cisco/internal/provider",
+        "seconds": 5.563
+      },
+      {
+        "package": "github.com/cisco/virtual-kubelet-cisco/cmd/cisco-vk",
+        "seconds": 10.478
+      }
+    ],
+    "logSHA256": "349615b98158ef5b96b26b0bc598bc5636dee73b06f62cd9cb096f0d5eea6734"
+  },
+  "envtestRace": {
+    "passedTestsAndSubtests": 23,
+    "failed": 0,
+    "skippedTestsAndSubtests": 0,
+    "skips": [],
+    "packages": [
+      {
+        "package": "github.com/cisco/virtual-kubelet-cisco/internal/workloadidentity/qualification",
+        "seconds": 15.631
+      }
+    ],
+    "logSHA256": "22b6152651a6b39806457e357ed6935bc772d48719ba44321e9dbbac22fd9772"
+  },
+  "vet": "pass",
+  "govulncheck": {
+    "version": "1.7.0",
+    "scope": "./internal/workloadidentity/...",
+    "result": "No vulnerabilities found."
+  },
+  "moduleTidyDiff": "clean",
+  "gofmt": "clean",
+  "gitDiffCheck": "pass",
+  "strictHelmLint": {
+    "3.21.4": "pass",
+    "4.3.2": "pass"
+  },
+  "chartContracts": {
+    "3.21.4": "3 passed",
+    "4.3.2": "3 passed"
+  },
+  "defaultRender": {
+    "base": "3bf5e83faa175f4d6916153385be091f224ab883",
+    "includeCRDs": true,
+    "results": [
+      {
+        "helm": "v3.21.4+g813176c",
+        "identical": true,
+        "bytes": 624739,
+        "sha256": "bbb13635b8899f2c3365e57fd5fe56e909e6bd01f102e004ad25bfefba32ad0e"
+      },
+      {
+        "helm": "v4.3.2+g8346aaa",
+        "identical": true,
+        "bytes": 624752,
+        "sha256": "cb7c878ee0ebc19bb2f984499f4c3f1c7ef83355acaf6b4a1e016a7ae0f4b685"
+      }
+    ]
+  },
+  "scope": {
+    "runtimeEnabled": false,
+    "realIssuance": false,
+    "liveDeviceContact": false,
+    "existingClusterUsed": false,
+    "persistentStorage": "single-writer local Unix bbolt",
+    "highAvailability": false,
+    "storageRollbackProtection": false,
+    "approvalProvisioning": "explicit static administrator intent",
+    "realTokenReview": true,
+    "liveRuntimeEvidence": false
+  },
+  "logHashes": {
+    "vet.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "govulncheck.log": "3016e51e4eac0d421674d2128bbbdefb2924b4646e0c14a1ab034977ad73fae5",
+    "mod-tidy-final.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "chart-contract-helm3.log": "f7789ad09ce4cf7224b8b95dc5908f00bccbbe2c557e339e0e4b70d83483d54c",
+    "chart-contract-helm4.log": "4e30d61bc2045ef6d19db0e1e4719aa0d72dee20ba8c4bbf5112135007091d5e",
+    "helm3-lint.log": "cfd7307deaee12f775e285780d11b96a4b52f68af2229d67507000ba1baf061f",
+    "helm4-lint.log": "cfd7307deaee12f775e285780d11b96a4b52f68af2229d67507000ba1baf061f"
+  }
+}
