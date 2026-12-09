@@ -15,6 +15,7 @@ import (
 	"github.com/cisco/virtual-kubelet-cisco/internal/drivers/common"
 	"github.com/openconfig/ygot/ygot"
 	v1 "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	corev1listers "k8s.io/client-go/listers/core/v1"
 	"k8s.io/client-go/tools/cache"
 )
@@ -60,9 +61,9 @@ func TestStandardStatusRecoveryPreservesPodTransferSettings(t *testing.T) {
 			}
 			d := newTestDriver(client)
 			d.config = &v1alpha1.DeviceSpec{Address: "192.0.2.10"}
-			d.secretLister = &fakeSecretNamespaceLister{secrets: map[string]*v1.Secret{
-				"registry": {Data: map[string][]byte{".dockerconfigjson": []byte(`{"auths":{"origin":{"username":"user","password":"password"}}}`)}},
-			}}
+			d.rememberPodResourceListers(pod.Namespace, &fakeSecretNamespaceLister{secrets: map[string]*v1.Secret{
+				"registry": {ObjectMeta: metav1.ObjectMeta{Name: "registry", Namespace: pod.Namespace}, Data: map[string][]byte{".dockerconfigjson": []byte(`{"auths":{"origin":{"username":"user","password":"password"}}}`)}},
+			}}, nil)
 			if status, err := d.GetPodStatus(context.Background(), pod); err != nil || status.Status.Phase != v1.PodPending {
 				t.Fatalf("status=%+v error=%v", status, err)
 			}
@@ -201,8 +202,7 @@ func TestStandardStatusRetainsPendingInstallAcrossCompletedCallbacks(t *testing.
 			}
 			d := newTestDriver(client)
 			d.config = &v1alpha1.DeviceSpec{Address: "192.0.2.10", XE: &v1alpha1.XEConfig{}}
-			d.secretLister = &fakeSecretNamespaceLister{}
-			d.configMapLister = corev1listers.NewConfigMapLister(cache.NewIndexer(cache.MetaNamespaceKeyFunc, cache.Indexers{})).ConfigMaps(pod.Namespace)
+			d.rememberPodResourceListers(pod.Namespace, &fakeSecretNamespaceLister{}, corev1listers.NewConfigMapLister(cache.NewIndexer(cache.MetaNamespaceKeyFunc, cache.Indexers{})).ConfigMaps(pod.Namespace))
 			if configs, err := d.ConvertPodToAppConfigs(pod); err != nil || len(configs) != 1 {
 				t.Fatalf("fixture must be eligible for full missing-container recovery: configs=%d error=%v", len(configs), err)
 			}

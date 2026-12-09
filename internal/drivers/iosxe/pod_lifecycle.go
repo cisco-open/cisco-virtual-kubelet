@@ -44,8 +44,7 @@ func (d *XEDriver) DeployPod(ctx context.Context, pod *v1.Pod, secretLister core
 
 	log.G(ctx).Infof("Deploying pod: %s/%s", pod.Namespace, pod.Name)
 
-	d.secretLister = secretLister
-	d.configMapLister = configMapLister
+	d.rememberPodResourceListers(pod.Namespace, secretLister, configMapLister)
 
 	// Convert pod spec to app hosting configurations
 	appConfigs, err := d.ConvertPodToAppConfigs(pod)
@@ -87,7 +86,8 @@ func (d *XEDriver) UpdatePod(ctx context.Context, pod *v1.Pod) error {
 		if err := d.DeletePod(ctx, pod); err != nil {
 			log.G(ctx).Warnf("UpdatePod: cleanup had errors (will attempt redeploy): %v", err)
 		}
-		return d.DeployPod(ctx, pod, d.secretLister, d.configMapLister)
+		secrets, configMaps := d.podResourceListers(pod.Namespace)
+		return d.DeployPod(ctx, pod, secrets, configMaps)
 	}
 
 	// Hold the same per-app slots used by status recovery so a status poll
@@ -173,6 +173,13 @@ func (d *XEDriver) UpdatePod(ctx context.Context, pod *v1.Pod) error {
 		if needsRedeploy[appConfigs[i].AppName()] {
 			if _, err := validateStandardPackageSource(&appConfigs[i]); err != nil {
 				return err
+			}
+			if isHTTPURL(appConfigs[i].ImagePath()) {
+				// Resolve credentials from this Pod's namespace before teardown.
+				// This only reads informer data; staging still performs the copy.
+				if _, err := d.maybeAddAuthToURL(ctx, appConfigs[i].ImagePath(), appConfigs[i].Metadata.PodNamespace, appConfigs[i].ImagePullSecrets()); err != nil {
+					return fmt.Errorf("cannot resolve image credentials for app %s", appConfigs[i].AppName())
+				}
 			}
 			// Check the fixed-size binding's RunOpts capacity before teardown.
 			// This placeholder is never written; staging supplies the real path.
@@ -408,7 +415,7 @@ func (d *XEDriver) GetPodStatus(ctx context.Context, pod *v1.Pod) (*v1.Pod, erro
 		// synthesised Pending pod so the VK framework does not loop on
 		// NotFound. The next status cycle will pick up the apps via normal
 		// discovery once installs land.
-		if pod.DeletionTimestamp == nil && d.secretLister != nil && d.configMapLister != nil {
+		if pod.DeletionTimestamp == nil && d.hasPodResourceListers(pod.Namespace) {
 			log.G(ctx).Infof("All containers missing for pod %s/%s; driving full recovery", pod.Namespace, pod.Name)
 			d.recoverMissingContainers(ctx, pod, discoveredContainers)
 			statusPod := pod.DeepCopy()
@@ -558,7 +565,7 @@ func (d *XEDriver) recoverMissingContainers(ctx context.Context, pod *v1.Pod, di
 		return
 	}
 
-	if d.secretLister == nil || d.configMapLister == nil {
+	if !d.hasPodResourceListers(pod.Namespace) {
 		log.G(ctx).Warnf("Cannot drive recovery for missing containers in pod %s/%s: secret/configmap listers not yet initialised (will retry next status cycle)",
 			pod.Namespace, pod.Name)
 		return
