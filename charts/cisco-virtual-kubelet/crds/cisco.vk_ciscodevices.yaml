@@ -221,12 +221,14 @@ spec:
                   - XE
                   - XR
                   - NXOS
+                  - AP
                   - OPENCONFIG
                   - FAKE
                 - enum:
                   - XE
                   - XR
                   - NXOS
+                  - AP
                   - OPENCONFIG
                   - FAKE
                 type: string
@@ -455,8 +457,9 @@ spec:
                   when using static IP allocation.
                 type: string
               port:
-                description: 'Port for device communication (default: 443 for TLS,
-                  80 otherwise).'
+                description: |-
+                  Port for device communication. AP defaults to HTTPS on 8443.
+                  Other drivers default to 443 with TLS or 80 without TLS.
                 maximum: 65535
                 minimum: 1
                 type: integer

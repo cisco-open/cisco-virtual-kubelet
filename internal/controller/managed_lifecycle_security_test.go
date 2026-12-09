@@ -765,6 +765,7 @@ func TestManagedWorkerServiceAccountCleanupIsUIDAndOwnerBound(t *testing.T) {
 }
 
 func TestManagedReconcileAlwaysUsesRecreateStrategy(t *testing.T) {
+	configureDiscoveryTestEnv(t)
 	t.Setenv(envCVKGNOIDisabled, "true")
 	device := newDevice("switch-managed-strategy", "edge")
 	device.UID = "device-uid"
@@ -838,6 +839,8 @@ func TestManagedReconcileAlwaysUsesRecreateStrategy(t *testing.T) {
 	if networkDeployment.Spec.Strategy.Type != appsv1.RecreateDeploymentStrategyType {
 		t.Fatalf("network Deployment strategy=%q, want Recreate", networkDeployment.Spec.Strategy.Type)
 	}
+	assertDeviceMetricsDiscovery(t, &deployment, device, managedprotocol.WorkerModeAppHosting, map[string]int32{"kubelet": 10250})
+	assertDeviceMetricsDiscovery(t, &networkDeployment, device, managedprotocol.WorkerModeNetworkManagement, map[string]int32{"metrics": 8080})
 	container := networkDeployment.Spec.Template.Spec.Containers[0]
 	if container.ReadinessProbe == nil || container.ReadinessProbe.HTTPGet == nil ||
 		container.ReadinessProbe.HTTPGet.Path != "/readyz" || container.LivenessProbe == nil ||

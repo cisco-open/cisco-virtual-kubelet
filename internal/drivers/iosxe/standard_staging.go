@@ -319,7 +319,15 @@ func (d *XEDriver) removeStandardStage(ctx context.Context, r *standardStageRece
 	var response appHostingRPCOutput
 	payload := map[string]any{"Cisco-IOS-XE-rpc:delete": map[string]string{"filename-drop-node-name": r.path}}
 	if err = client.PostWithResult(ctx, "/restconf/operations/Cisco-IOS-XE-rpc:delete", payload, &response, json.Marshal, decodeAppHostingRPCOutput); err != nil {
-		return fmt.Errorf("delete Standard staging file: %w", err)
+		deleteErr := fmt.Errorf("delete Standard staging file: %w", err)
+		var rejection *common.RESTCONFError
+		if !common.IsRESTCONFMutationAmbiguous(err) && errors.As(err, &rejection) && rejection.StatusCode >= 400 && rejection.StatusCode < 500 {
+			return deleteErr
+		}
+		// A failed dispatch response, including a plain RESTCONF 5xx, does not
+		// prove deletion was rejected. Quarantine its receipt rather than retrying
+		// a write whose outcome may already have taken effect on the device.
+		return common.NewRESTCONFMutationAmbiguousError(deleteErr)
 	}
 	if !response.Present || strings.TrimSpace(response.Result) != "RPC request successful" {
 		return common.NewRESTCONFMutationAmbiguousError(fmt.Errorf("Standard file delete completion unconfirmed"))

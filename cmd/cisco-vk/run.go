@@ -134,9 +134,9 @@ func init() {
 	runCmd.Flags().StringVar(&nodeName, "nodename", "",
 		"kubernetes node name (default: $CISCO_VK_NODE_NAME, $VKUBELET_NODE_NAME, device.nodeName, device address, or 'cisco-virtual-kubelet')")
 	runCmd.Flags().StringVar(&tlsCertFile, "tls-cert-file", "",
-		fmt.Sprintf("path to TLS certificate for the kubelet HTTPS listener (default: %s)", tlsutil.DefaultCertFile))
+		fmt.Sprintf("path to TLS certificate for worker HTTPS listeners (default: %s)", tlsutil.DefaultCertFile))
 	runCmd.Flags().StringVar(&tlsKeyFile, "tls-key-file", "",
-		fmt.Sprintf("path to TLS private key for the kubelet HTTPS listener (default: %s)", tlsutil.DefaultKeyFile))
+		fmt.Sprintf("path to TLS private key for worker HTTPS listeners (default: %s)", tlsutil.DefaultKeyFile))
 	runCmd.Flags().BoolVar(&enableWriteClassGNOI, "enable-write-class-gnoi", false,
 		"enable write-class gNOI reconcilers such as IOSXEOperationalAction (default: false)")
 	runCmd.Flags().BoolVar(&enableIOSXESoftwareUpgrade, "enable-iosxesoftwareupgrade", false,
@@ -520,6 +520,12 @@ func runVirtualKubelet(cmd *cobra.Command, args []string) error {
 		return fmt.Errorf("failed to configure kubelet TLS: %w", err)
 	}
 
+	workerAuth, err := newWorkerHTTPAuth(clientset, identity.NodeName)
+	if err != nil {
+		return fmt.Errorf("configure kubelet endpoint authentication: %w", err)
+	}
+	workerAuth.ConfigureTLS(tlsCfg)
+
 	// innerHandler is set inside newProviderFunc (after the provider is created) and
 	// read by the handlerWrapper below. This closure pattern lets us satisfy the
 	// NodeConfig.Handler requirement before the provider exists, while still wiring
@@ -546,7 +552,7 @@ func runVirtualKubelet(cmd *cobra.Command, args []string) error {
 			HTTPListenAddr: ":10250",
 			NumWorkers:     5,
 			TLSConfig:      tlsCfg,
-			Handler:        handlerWrapper,
+			Handler:        workerAuth.Wrap(handlerWrapper, false),
 			// Verified hashes the exact desired configuration and resolves supported
 			// Secret/ConfigMap references in the driver, including after restart.
 			// Upstream expansion injects service variables and iterates an env map,
@@ -559,7 +565,7 @@ func runVirtualKubelet(cmd *cobra.Command, args []string) error {
 	eventBroadcaster.StartRecordingToSink(&typedv1.EventSinkImpl{Interface: clientset.CoreV1().Events("")})
 	eventRecorder := eventBroadcaster.NewRecorder(clientgoscheme.Scheme, v1.EventSource{Component: "cisco-virtual-kubelet"})
 
-	vkProviders, vkShutdown, err := buildVKProviders(ctx, identity.NodeName, &appCfg.Device)
+	vkProviders, vkShutdown, err := buildVKProviders(ctx, identity, &appCfg.Device)
 	if err != nil {
 		log.G(ctx).WithError(err).Warn("Virtual Kubelet OTel providers unavailable; continuing with global no-op provider")
 	}
@@ -586,7 +592,11 @@ func runVirtualKubelet(cmd *cobra.Command, args []string) error {
 	if runtimeProfile.runsNetworkManagement() {
 		var telemetryShutdown func(context.Context) error
 		telemetryProviders, telemetryShutdown, err = buildTelemetryProviders(ctx, identity.DeviceName, configReconcilerOptions{
-			Spec: &appCfg.Device,
+			Spec:            &appCfg.Device,
+			DeviceNamespace: identity.DeviceNamespace,
+			DeviceUID:       identity.DeviceUID,
+			NodeName:        identity.NodeName,
+			WorkerMode:      identity.WorkerMode,
 		})
 		if err != nil {
 			log.G(ctx).WithError(err).Warn("telemetry OTel providers unavailable; continuing with signal-specific fallbacks")
@@ -720,6 +730,7 @@ func runVirtualKubelet(cmd *cobra.Command, args []string) error {
 		DeviceNamespace:            identity.DeviceNamespace,
 		DeviceUID:                  identity.DeviceUID,
 		NodeName:                   identity.NodeName,
+		WorkerMode:                 identity.WorkerMode,
 		ManagedTopology:            identity.ManagedTopology,
 		WorkerRevision:             identity.WorkerRevision,
 		WorkerPodName:              identity.WorkerPodName,
@@ -790,7 +801,13 @@ func runNetworkManagementRuntime(
 	spec *ciskov1.DeviceSpec,
 	profile workerRuntimeProfile,
 ) error {
-	telemetryProviders, telemetryShutdown, err := buildTelemetryProviders(ctx, identity.DeviceName, configReconcilerOptions{Spec: spec})
+	telemetryProviders, telemetryShutdown, err := buildTelemetryProviders(ctx, identity.DeviceName, configReconcilerOptions{
+		Spec:            spec,
+		DeviceNamespace: identity.DeviceNamespace,
+		DeviceUID:       identity.DeviceUID,
+		NodeName:        identity.NodeName,
+		WorkerMode:      identity.WorkerMode,
+	})
 	if err != nil {
 		log.G(ctx).WithError(err).Warn("telemetry OTel providers unavailable; continuing with signal-specific fallbacks")
 	}
@@ -810,6 +827,7 @@ func runNetworkManagementRuntime(
 		DeviceNamespace:            identity.DeviceNamespace,
 		DeviceUID:                  identity.DeviceUID,
 		NodeName:                   identity.NodeName,
+		WorkerMode:                 identity.WorkerMode,
 		ManagedTopology:            identity.ManagedTopology,
 		WorkerRevision:             identity.WorkerRevision,
 		WorkerPodName:              identity.WorkerPodName,

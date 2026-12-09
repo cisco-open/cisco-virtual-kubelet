@@ -13,6 +13,7 @@ For device-side prerequisites (IOS-XE CLI config, DHCP pools, VLANs, etc.) and p
 
 - [Catalyst 8000V](configuration-cat8000v.md) — VirtualPortGroup install
 - [Catalyst 9000](configuration-cat9000.md) — AppGigabitEthernet install (access and trunk)
+- [Catalyst AP](configuration-ap.md) — native IOx app hosting (opt-in Alpha)
 
 ## Minimal spec
 
@@ -67,8 +68,10 @@ below. See the [CLI reference](cisco-vk-cli.md#cisco-vk-run) for the full list.
 | `--config` / `-c` | — | `/etc/virtual-kubelet/config.yaml` | Device config path |
 | `--kubeconfig` | `KUBECONFIG` | in-cluster | kubeconfig path |
 | `--log-level` | `LOG_LEVEL` | `device.logLevel`, then `info` | Resolution: flag → environment → device setting → `info`; accepts `debug`, `info`, `warn`/`warning`, or `error`. |
-| `--tls-cert-file` | — | `/etc/virtual-kubelet/tls/tls.crt` | Kubelet HTTPS listener certificate; if both files are absent, generate a self-signed pair under `/var/lib/virtual-kubelet/tls/`. |
-| `--tls-key-file` | — | `/etc/virtual-kubelet/tls/tls.key` | Kubelet HTTPS listener key; exactly one file being present is an error. |
+| `--tls-cert-file` | — | `/etc/virtual-kubelet/tls/tls.crt` | Worker HTTPS listener certificate; if both files are absent, generate a self-signed pair under `/var/lib/virtual-kubelet/tls/`. |
+| `--tls-key-file` | — | `/etc/virtual-kubelet/tls/tls.key` | Worker HTTPS listener key; exactly one file being present is an error. |
+| — | `CISCO_VK_WORKER_TOKEN_AUDIENCE` | `cisco-vk-worker` | Audience required for incoming worker endpoint bearer tokens; independent of the worker's Kubernetes API token. |
+| — | `CISCO_VK_WORKER_CLIENT_CA_FILE` | unset | Optional explicit client-auth CA file. Restart workers after rotation; see [Worker endpoint access](worker-endpoint-access.md). |
 | — | `VK_DEVICE_PASSWORD` | — | Device password. Overrides `device.password` from the config file. Set by the controller when `credentialSecretRef` is used. |
 
 ## Configuration fields
@@ -77,9 +80,9 @@ below. See the [CLI reference](cisco-vk-cli.md#cisco-vk-run) for the full list.
 
 | Field | Type | Required | Default | Notes |
 |---|---|---|---|---|
-| `driver` | enum | yes | — | `XE`, `NXOS`, `XR`, `OPENCONFIG`, `FAKE`. `XE` is the broadest production driver. `NXOS` supports NX-API CLI app-hosting plus the initial NX-API REST/DME `NXOSConfig` Network as Code slice (`system`, `feature`, `feature_set`, `vlan`, `interface_ethernet`). `XR` and `OPENCONFIG` remain reserved placeholders. |
+| `driver` | enum | yes | — | `XE`, `NXOS`, `AP`, `XR`, `OPENCONFIG`, `FAKE`. `AP` supports [native IOx app hosting](configuration-ap.md) as an opt-in Alpha feature. `XE` is the broadest production driver. `NXOS` supports NX-API CLI app-hosting plus the initial NX-API REST/DME `NXOSConfig` Network as Code slice (`system`, `feature`, `feature_set`, `vlan`, `interface_ethernet`). `XR` and `OPENCONFIG` remain reserved placeholders. |
 | `address` | string | yes | — | Management IP or hostname |
-| `port` | int (1–65535) | no | 443 (TLS) / 80 | Device API port. IOS-XE uses RESTCONF/NETCONF/gNMI depending on transport; NX-OS uses NX-API CLI and NX-API REST/DME over HTTP(S). |
+| `port` | int (1–65535) | no | AP: 8443; otherwise 443 (TLS) / 80 | Device API port. AP always uses HTTPS. IOS-XE uses RESTCONF/NETCONF/gNMI depending on transport; NX-OS uses NX-API CLI and NX-API REST/DME over HTTP(S). |
 | `username` | string | yes | — | Device username |
 | `password` | string | no | — | Device password. **Do not set in controller mode** — use `credentialSecretRef` instead. |
 | `credentialSecretRef` | LocalObjectReference | no | — | Reference to a `Secret` in the same namespace containing key `password`. See [Security](security-credentials.md#credential-injection). |
@@ -397,7 +400,7 @@ spec:
     The container image reference can be either:
 
     - **A flash path** (`flash:/...`, `bootflash:/...`) — image tar must be pre-loaded on the device.
-    - **An HTTP(S) URL** — the device downloads the package to flash through the existing RESTCONF copy RPC before CVK configures or installs the app (see [Image delivery](#image-delivery) below).
+    - **An HTTP(S) URL** — the VK requests a device-side copy and confirms completion before installing from flash (see [Image delivery](#image-delivery) below).
 
     A registry reference such as `nginx:latest` is not accepted. To serve registry images to devices, see [Image Distribution](image-distribution.md).
 
@@ -405,9 +408,10 @@ spec:
 
 ## Image delivery
 
-Standard remains the default and requires no artifact metadata or installation
-journal. For remote package URLs, CVK first asks the device to download to an
-explicit flash path using the existing synchronous RESTCONF `copy` RPC. CVK
+Standard remains the default and uses the existing Pod image reference. It
+requires no user-supplied artifact descriptors, installation journal or additional
+device configuration. For remote package URLs, CVK first asks the device to
+download to an explicit flash path using the existing synchronous RESTCONF `copy` RPC. CVK
 requires its qualified completion response before configuring the app, installing
 from that local path, activating or starting it. A failed or ambiguous copy stops
 this flow; CVK does not retry installation from an unchecked cache filename.
@@ -416,10 +420,16 @@ This ordering addresses IOS-XE reporting `DEPLOYED` after a failed URL download
 while reusing older package data. App operational state alone cannot prove that
 the requested package was downloaded. Device-local package references retain
 their preloaded workflow. Remote delivery therefore requires device permission
-for the existing copy RPC and writable flash space. Existing apps are not automatically replaced when a worker is upgraded. Roll out
-a new Pod to replace an affected installation. Copy completion is not a digest or signature check;
-select optional Verified when package identity and durable installation evidence
-are required.
+for the existing copy RPC and writable flash space. Existing apps are not
+automatically replaced when a worker is upgraded. Roll out a new Pod to replace
+an affected installation. Copy completion does not provide a package digest or
+signature check; select optional [Verified artifact delivery](verified-artifact-preflight.md)
+when package identity and durable installation evidence are required.
+
+The synchronous copy response must contain `RPC request successful`. Empty,
+malformed or unrecognized responses stop delivery, including HTTP 2xx replies.
+This completion contract has historical IOS-XE 17.18 evidence; qualify the
+extracted change on the target firmware before deployment.
 
 To prepare registry images from Docker Hub, GHCR, or a private registry for delivery, see [Image Distribution](image-distribution.md).
 
@@ -437,31 +447,64 @@ These package policies are separate from the Kubernetes image pull policy used
 to launch the CVK worker itself. Normal device mutation guards remain in effect
 after errors and worker restarts; do not clear their Leases to accelerate retries.
 
+### Updating Standard app images
+
+Changing a container's image reference replaces only that container's app when
+CVK can establish which image is installed. For newly recorded installations,
+CVK compares the exact source reference with a device-persisted binding to the
+native installed package path. An unchanged reference leaves a healthy app
+running. Changing the bytes served at an unchanged URL is not detected; use
+immutable, versioned references for updates.
+
+The binding reserves one of the device's 30 RunOpts lines and contains SHA-256
+digests of the source reference and installation path. It stores no raw URL or
+credentials and does not verify package contents. CVK checks the binding against
+native package information before using it, including after a worker restart.
+Missing, inconsistent or unsettled observations return an error and preserve
+the existing app instead of guessing its image.
+
+Older remote installations may report only a local staging path or explicit
+package destination, without a binding to the original source. CVK cannot safely
+infer their source from that filename or from Pod status. If an update reports
+that the legacy app has no source image identity, explicitly recreate the Pod
+with the intended image; a worker upgrade alone does not replace the app.
+
+!!! note "Device qualification required"
+    Qualify image updates on the target IOS-XE firmware before deployment.
+    Verify native package identity and binding persistence across unchanged-image
+    updates, changed-image replacement, worker restarts and failed-install retries.
+    Passing unit tests alone does not establish this device behavior.
+
 ### Standard staging cleanup
 
 For a new remote installation without `cisco.io/apphost-package-dest`, CVK uses a
 fresh random `flash:/cvk-stage-<uuid>.tar` destination. Qualified filesystem
 observations must prove it absent before CVK records ownership. CVK automatically
 removes the owned temporary file after native RUNNING or confirmed app teardown;
-a definitive synchronous copy failure also permits partial-download cleanup.
+a definitive synchronous HTTP 4xx rejection also permits partial-download cleanup.
 Each active transfer/install attempt protects its staging files through the
 configuration and install handoff. Concurrent or delayed status observations
 cannot authorize cleanup of a newer attempt's package.
 Deletion uses the existing RESTCONF `delete` RPC and confirms exact-file absence.
-The [C9K qualification](evidence/standard-iosxe-2026-11-06-staging-cleanup/README.md)
-covers upgrade, history rollback, failed truncated delivery and preloaded-file
-preservation, without artifact metadata or a journal.
+Automatic cleanup requires permission for that RPC; a cleanup failure retains
+the receipt/file and reports an error instead of assuming deletion succeeded.
+
+Historical [C9K staging qualification](evidence/standard-iosxe-2026-11-06-staging-cleanup/README.md)
+documents earlier upgrade, rollback and cleanup behavior. It does not qualify
+the image-binding changes described above on a target firmware.
 
 Local/preloaded paths and explicit package destinations remain caller-owned and
-are retained, including filenames that resemble CVK temporary files. CVK never
-sweeps a directory or adopts legacy files by prefix. Normal device mutation
+are retained, including filenames that resemble CVK temporary files. An explicit
+destination or local path that aliases an actively owned or deleting staging
+file is rejected; it cannot overwrite or adopt another in-flight installation.
+CVK never sweeps a directory or adopts legacy files by prefix. Normal device mutation
 guards also cover cleanup. Copy/delete uncertainty and unconsumed installs retain
 the file; cleanup failures are logged and preserve normal safety fences.
 Ownership receipts exist only in the live worker: a replacement worker preserves
 unreceipted files for operator inspection. If ownership cannot be established
 because qualified filesystem observations are unavailable, ordinary copy-first
 delivery proceeds to a unique unowned destination, logs a warning and retains it.
-No additional Standard artifact or journal configuration is required.
+No additional staging configuration is required.
 
 Installed apps and temporary tars have separate lifecycles: the tar can be
 removed while the app runs. Deployment-history rollback makes a new copy from
@@ -513,7 +556,7 @@ During image delivery the VK emits pod events visible in `kubectl describe pod`:
 
 - [Catalyst 8000V](configuration-cat8000v.md) — VirtualPortGroup install walkthrough
 - [Catalyst 9000](configuration-cat9000.md) — AppGigabitEthernet install walkthrough
-- [Examples](https://github.com/cisco-open/cisco-virtual-kubelet/tree/v2026.11.1/examples/configs) — full working configs for every interface mode
+- [Examples](https://github.com/cisco-open/cisco-virtual-kubelet/tree/v2026.12.0/examples/configs) — full working configs for every interface mode
 - [Security](security.md) — credential injection via Secrets
 - [Observability](observability.md) — OTEL and metrics configuration in detail
 - [Troubleshooting](troubleshooting.md) — common configuration issues

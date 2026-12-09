@@ -1,0 +1,17 @@
+discovery:
+  namespaces: [cvk-devices, cvk-controllers]
+  managerNamespace: cisco-vk-system
+  managerName: cvk-cisco-virtual-kubelet
+kubeletResources:
+  enabled: true
+  nodeNames: [edge-switch-virtual-node]
+tls:
+  servingCASecret:
+    name: cvk-worker-serving-ca
+  serverName: cvk-worker.example.internal
+export:
+  endpoint: https://otel-gateway.observability.svc:4318
+  caSecret:
+    name: otel-gateway-ca
+  authorizationSecret:
+    name: otel-gateway-authorization

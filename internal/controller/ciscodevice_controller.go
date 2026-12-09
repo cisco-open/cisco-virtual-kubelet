@@ -820,7 +820,9 @@ func (r *CiscoDeviceReconciler) Reconcile(ctx context.Context, req ctrl.Request)
 		mutationWorkerMayBeRunning := gnoiMutationsEnabled || templateMutationsEnabled ||
 			(mutationLifecyclePending && !mutationCleanupComplete)
 		deviceTrustWasMounted := slices.ContainsFunc(deploy.Spec.Template.Spec.Volumes, func(v corev1.Volume) bool { return v.Name == deviceTLSCAVolume })
-		if r.ManagedTopology || managed.Managed || managed.LegacyWorker || signerMayBeResident || mutationWorkerMayBeRunning || deviceTLSCA.name != "" || deviceTrustWasMounted {
+		// AP lifecycle locks are local to a worker. Finish its termination before
+		// a replacement can install or remove applications on the same AP.
+		if device.Spec.Driver == ciskov1.DeviceDriverAP || r.ManagedTopology || managed.Managed || managed.LegacyWorker || signerMayBeResident || mutationWorkerMayBeRunning || deviceTLSCA.name != "" || deviceTrustWasMounted {
 			deploy.Spec.Strategy = appsv1.DeploymentStrategy{Type: appsv1.RecreateDeploymentStrategyType}
 		} else {
 			deploy.Spec.Strategy = appsv1.DeploymentStrategy{
@@ -1026,6 +1028,9 @@ func (r *CiscoDeviceReconciler) Reconcile(ctx context.Context, req ctrl.Request)
 			ServiceAccountName: serviceAccount,
 			Affinity:           perDeviceVKNodeAffinity(),
 		}
+		if err := configureWorkerEndpoints(&deploy.Spec.Template.Spec); err != nil {
+			return err
+		}
 		if provisioningTrustEnabled {
 			sources := []corev1.VolumeProjection{{Secret: &corev1.SecretProjection{
 				LocalObjectReference: corev1.LocalObjectReference{Name: provisioning.SecretRef.Name},
@@ -1080,6 +1085,12 @@ func (r *CiscoDeviceReconciler) Reconcile(ctx context.Context, req ctrl.Request)
 			})
 		}
 		deviceTLSCA.project(&deploy.Spec.Template, cm.Name)
+		if !managedWorker {
+			if err := configureDeviceMetricsDiscovery(&deploy.Spec.Template, &device, managedprotocol.WorkerModeCombined,
+				managedOrLegacyNodeName(&device, managed), r.AggregatorEnabled); err != nil {
+				return err
+			}
+		}
 		// Deployment PodTemplates are defaulted by the API server on write. Keep
 		// the desired object in that same explicit form before CreateOrUpdate
 		// compares it and before managed mode content-addresses it. Otherwise the
@@ -1102,6 +1113,14 @@ func (r *CiscoDeviceReconciler) Reconcile(ctx context.Context, req ctrl.Request)
 			removePodVolume(&deploy.Spec.Template, gnoiTLSVolumeName)
 			setWorkerRuntimeContract(&deploy.Spec.Template, managedprotocol.WorkerModeAppHosting,
 				appAccess, "system:serviceaccount:"+device.Namespace+":"+r.appHostingServiceAccountName())
+			if err := configureDeviceMetricsDiscovery(&deploy.Spec.Template, &device, managedprotocol.WorkerModeAppHosting,
+				managed.NodeName, r.AggregatorEnabled); err != nil {
+				return err
+			}
+			if err := configureDeviceMetricsDiscovery(networkTemplate, &device, managedprotocol.WorkerModeNetworkManagement,
+				"", r.AggregatorEnabled); err != nil {
+				return err
+			}
 
 			revisionEnv := []corev1.EnvVar{
 				{Name: managedprotocol.EnvCredentialSecretRevision, Value: credentialSecretRV},

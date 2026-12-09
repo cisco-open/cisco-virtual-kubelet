@@ -129,6 +129,54 @@ func TestManagedTopologySelectorMissFailsClosedWithoutPerDeviceAccess(t *testing
 	}
 }
 
+func TestManagedTopologyAPEnrollment(t *testing.T) {
+	ctx := context.Background()
+	for _, tc := range []struct {
+		name, selected, reason string
+	}{
+		{"selected", "true", "WorkerTopologyUnsupported"},
+		{"outside-selector", "false", "ManagedFleetSelectorExcluded"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			device := newDevice("ap-01", "edge")
+			device.UID = "ap-uid"
+			device.Spec.Driver = ciskov1.DeviceDriverAP
+			device.Spec.MaxPods = 16
+			device.Spec.PhysicalIdentity = "ap-test-serial"
+			device.Labels = map[string]string{
+				managedprotocol.AnnotationManaged:          tc.selected,
+				topology.CiscoTopologyLabelPrefix + "site": "lab",
+			}
+			policy, ledger := managedPolicyAndLedger(t, nil)
+			scheme := newTestScheme(t)
+			apiClient := fake.NewClientBuilder().WithScheme(scheme).
+				WithStatusSubresource(&ciskov1.CiscoDevice{}).WithObjects(device, policy, ledger).Build()
+			r := &CiscoDeviceReconciler{
+				Client: apiClient, APIReader: apiClient, Scheme: scheme, ManagedTopology: true,
+				TopologyPolicyNamespace: policy.Namespace, TopologyPolicyName: policy.Name,
+			}
+			key := client.ObjectKeyFromObject(device)
+			if err := apiClient.Get(ctx, key, device); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := r.reconcileManagedTopology(ctx, device); err == nil {
+				t.Fatal("expected enrollment to stop before worker provisioning")
+			}
+			if err := apiClient.Get(ctx, key, device); err != nil {
+				t.Fatal(err)
+			}
+			c := findCondition(device.Status.Conditions, ciskov1.CiscoDeviceConditionTopologyReady)
+			if device.Status.NodeIdentity != nil || c == nil || c.Status != metav1.ConditionFalse || c.Reason != tc.reason {
+				t.Errorf("Node identity = %#v, TopologyReady = %#v, want unbound and %s", device.Status.NodeIdentity, c, tc.reason)
+			}
+			var nodes corev1.NodeList
+			if err := apiClient.List(ctx, &nodes); err != nil || len(nodes.Items) != 0 {
+				t.Fatalf("managed Nodes = %d, error = %v, want zero", len(nodes.Items), err)
+			}
+		})
+	}
+}
+
 func TestManagedWorkerReadyForProjection(t *testing.T) {
 	projectionTime := metav1.NewTime(time.Unix(1_800_000_000, 0).UTC())
 	projection := &ciskov1.DeviceTopologyProjectionStatus{LastSuccessfulTime: projectionTime}

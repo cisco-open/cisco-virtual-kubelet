@@ -143,6 +143,13 @@ func (r *CiscoDeviceReconciler) reconcileManagedTopology(
 
 	selected := policy.Selector.Matches(labels.Set(device.Labels))
 	wasManaged := device.Status.NodeIdentity != nil
+	if selected && device.Spec.Driver == ciskov1.DeviceDriverAP {
+		return r.failManagedTopology(ctx, device,
+			managedTopologyResult{Managed: wasManaged, NodeName: resolvedNodeName(device)},
+			ciskov1.CiscoDeviceConditionTopologyConflict, "WorkerTopologyUnsupported",
+			"Catalyst AP app hosting requires a standalone or compatibility worker",
+		)
+	}
 	if selected && !wasManaged && device.Status.LegacyHandoff != nil {
 		if device.Status.LegacyHandoff.Phase != ciskov1.DeviceLegacyHandoffComplete {
 			return managedTopologyResult{}, fmt.Errorf("legacy writer handoff is incomplete in phase %q", device.Status.LegacyHandoff.Phase)

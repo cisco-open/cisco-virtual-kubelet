@@ -519,13 +519,9 @@ You should see one of:
 
 ### Symptom
 
-`kubectl describe pod <name>` shows the container in a waiting state:
-
-```
-State:          Waiting
-  Reason:       PullingImage
-  Message:      Copying image to device flash; this may take several minutes
-```
+The Pod has not reached `Running`, and its events show `Pulling` without a
+subsequent `Pulled` event. Older workers may report `PullingImage` while a copy
+fallback runs; current Standard delivery confirms the copy before installation.
 
 ### What is happening
 
@@ -596,7 +592,7 @@ Pod immediately goes to `Failed` with:
 ```
 status:
   phase: Failed
-  message: "app ...: imagePullPolicy is Never but image is an HTTP URL ..."
+  message: "app ...: imagePullPolicy is Never but image is a remote URL ..."
 ```
 
 ### Why

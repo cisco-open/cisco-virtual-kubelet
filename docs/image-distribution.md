@@ -47,7 +47,7 @@ copy completion before configuring the app or installing from that local file.
 A failed or unconfirmed copy blocks installation; native RUNNING alone cannot
 prove that the requested release was downloaded. The passthrough must therefore
 be reachable **from the device**. Standard does not require the worker to fetch
-the tar itself or configure artifact metadata or an installation journal.
+the tar itself or configure artifact descriptors or an installation journal.
 
 Optional [Verified artifact delivery](verified-artifact-preflight.md) adds signed
 package identity, worker-side package validation, on-device checksums and durable
@@ -131,9 +131,10 @@ credential-free. The passthrough README documents the
 
 ## Validation status
 
-Validated with CVK on a Catalyst 9000.
-
-<!-- TODO(confirm): IOS-XE release and route (/docker/ or /registry/...) used in the Catalyst 9000 test. -->
+The passthrough integration has historical Catalyst 9000 validation. That
+record does not qualify the current copy-before-install and staging cleanup
+implementation. Re-run delivery, failed-transfer, worker-restart and rollback
+checks on the candidate and target firmware before relying on this path.
 
 The passthrough project publishes its own
 [validation table](https://github.com/cisco-open/docker-http-passthrough#validated-scenarios)

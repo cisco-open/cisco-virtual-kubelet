@@ -81,7 +81,7 @@ func TestStandardConcurrentReconcilePreservesPreInstallCopy(t *testing.T) {
 			if observation == "deleted" {
 				observer.Spec.DesiredState = AppDesiredStateDeleted
 			}
-			d.reconcileStatusApp(ctx, &observer)
+			d.ReconcileApp(ctx, &observer)
 			assertStandardStageExists(t, client, file, true)
 			client.mu.Lock()
 			observationFailed, state = false, ""
@@ -221,7 +221,7 @@ func testStandardDelayedObservation(t *testing.T, desired AppDesiredState) {
 	observer := minimalAppConfig("https://origin/old.tar", v1.PullAlways, time.Second)
 	observer.Spec.DesiredState = desired
 	done := make(chan struct{})
-	go func() { d.reconcileStatusApp(ctx, observer); close(done) }()
+	go func() { d.ReconcileApp(ctx, observer); close(done) }()
 	select {
 	case <-observing:
 	case <-ctx.Done():
@@ -239,7 +239,7 @@ func testStandardDelayedObservation(t *testing.T, desired AppDesiredState) {
 	}
 	assertStandardStageExists(t, client, file, true)
 	// A new observation after the attempt has finished can establish consumption.
-	d.reconcileStatusApp(ctx, observer)
+	d.ReconcileApp(ctx, observer)
 	assertStandardStageExists(t, client, file, false)
 }
 

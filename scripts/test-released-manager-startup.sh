@@ -40,6 +40,17 @@ image="cvk-october-startup:probe-$$"
 docker build --platform "linux/$architecture" -t "$image" \
   -f "$root/scripts/testdata/released-manager.Dockerfile" "$work/image" >"$work/image-build.log" 2>&1
 kind load docker-image --name "${context#kind-}" "$image" >"$work/image-load.log" 2>&1
+# Print only the controlled contract preflight error, never full Pod logs or
+# authority object contents. Keep the saved evidence for deeper local diagnosis.
+print_preflight_diagnostic() {
+  awk '
+    /^Error: managed topology (worker RBAC|native admission) preflight:/ {
+      gsub(/[[:cntrl:]]/, "")
+      print substr($0, 1, 1000)
+      if (++count == 2) exit
+    }
+  ' "$1" >&2
+}
 # Run with the rendered manager account and its projected namespace/token.
 # A host process cannot exercise the unchanged in-cluster leader-election path.
 run_probe() {
@@ -113,6 +124,7 @@ if [ "$expected" = Failed ]; then
      [ -z "$denial" ] || ! grep -Fq "$denial" "$work/${name}.log" ||
      grep -Fq 'starting manager' "$work/${name}.log"; then
     printf 'FAIL: %s did not stop at admission preflight; inspect %s\n' "$name" "$work/${name}.log" >&2
+    print_preflight_diagnostic "$work/${name}.log"
     return 1
   fi
   cmp "$work/${name}-authority-before.json" "$work/${name}-authority-after.json"
@@ -121,6 +133,7 @@ else
      ! jq -e --arg pod "$pod" '.spec.holderIdentity | startswith($pod + "_")' "$work/${name}-leader.json" >/dev/null ||
      ! grep -Fq 'starting manager' "$work/${name}.log"; then
     printf 'FAIL: %s did not start and acquire leadership; inspect %s\n' "$name" "$work/${name}.log" >&2
+    print_preflight_diagnostic "$work/${name}.log"
     return 1
   fi
   # Observe a real manager with no device authority, then stop it gracefully.

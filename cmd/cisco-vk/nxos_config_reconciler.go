@@ -37,7 +37,6 @@ import (
 	crlog "sigs.k8s.io/controller-runtime/pkg/log"
 	"sigs.k8s.io/controller-runtime/pkg/log/zap"
 	"sigs.k8s.io/controller-runtime/pkg/metrics"
-	metricsserver "sigs.k8s.io/controller-runtime/pkg/metrics/server"
 
 	configv1alpha1 "github.com/cisco/virtual-kubelet-cisco/api/config/v1alpha1"
 	opsv1alpha1 "github.com/cisco/virtual-kubelet-cisco/api/ops/v1alpha1"
@@ -116,9 +115,13 @@ func startNXOSConfigReconciler(ctx context.Context, cfg *rest.Config, deviceName
 			&coordv1.Lease{}: {Namespaces: map[string]cache.Config{leaseNamespace: {}}},
 		}
 	}
+	metricsOptions, err := secureWorkerMetricsOptions(cfg, metricsAddr)
+	if err != nil {
+		return fmt.Errorf("configure worker metrics endpoint: %w", err)
+	}
 	mgr, err := ctrl.NewManager(cfg, ctrl.Options{
 		Scheme:                 scheme,
-		Metrics:                metricsserver.Options{BindAddress: metricsAddr},
+		Metrics:                metricsOptions,
 		HealthProbeBindAddress: configManagerHealthProbeAddress(opts.ManagerLifecycle),
 		LeaderElection:         false,
 		Cache:                  configCache,

@@ -233,6 +233,13 @@ runs on an ordinary Kubernetes node, for CVK diagnostics. Device/Node metrics
 also do not provide per-Pod resource usage for HPA/VPA; see
 [Observability](observability.md#stats-summary).
 
+Worker data listeners also require authentication and SubjectAccessReview.
+Configure an audience-bound bearer token or a separately trusted client
+certificate; serving TLS alone does not authorize requests. Configuration and
+controller-adapter metrics use HTTPS on 8080. See
+[Worker endpoint identity and access](worker-endpoint-access.md) for the trust
+Secret settings, exact endpoint permissions and coordinated upgrade procedure.
+
 ## Verify each connection separately
 
 A Ready app-hosting worker confirms neither dedicated gNOI trust nor a metrics

@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/cisco/virtual-kubelet-cisco/internal/drivers/common"
 	v1 "k8s.io/api/core/v1"
 )
 
@@ -143,6 +144,71 @@ func TestStandardCannotPassMalformedRemoteLocationsToNativeInstall(t *testing.T)
 			if err := d.CreateAppHostingApp(context.Background(), minimalAppConfig(source, v1.PullAlways, time.Second)); err == nil || writes != 0 {
 				t.Fatalf("error=%v writes=%d", err, writes)
 			}
+		})
+	}
+}
+
+func TestStandardCopyDoesNotFallBackToUndecodedPost(t *testing.T) {
+	posts := 0
+	client := &fakeNetworkClient{postHook: func(_ string, _ any) error {
+		posts++
+		return nil
+	}}
+	// Expose only the original interface, without PostWithResult. A transport
+	// unable to decode completion must never turn a 2xx POST into success.
+	d := &XEDriver{client: struct{ common.NetworkClient }{client}}
+	if err := d.copyRPC(context.Background(), "https://origin/new.tar", "flash:/target.tar"); err == nil || posts != 0 {
+		t.Fatalf("error=%v unqualified POSTs=%d", err, posts)
+	}
+}
+
+func TestStandardPendingInstallKeepsPackageWithoutRepeatingTransfer(t *testing.T) {
+	for _, outcome := range []string{"accepted", "ambiguous"} {
+		t.Run(outcome, func(t *testing.T) {
+			copies, installs, deletes := 0, 0, 0
+			var state, file string
+			client := &fakeNetworkClient{
+				getHook: func(_ string, out any) error {
+					if state != "" {
+						*out.(*Cisco_IOS_XEAppHostingOper_AppHostingOperData) = *operResponse("test-app", state)
+					}
+					return nil
+				},
+				postHook: func(path string, payload any) error {
+					switch path {
+					case "/restconf/operations/Cisco-IOS-XE-rpc:copy":
+						copies++
+						file = payload.(map[string]any)["Cisco-IOS-XE-rpc:copy"].(map[string]string)["destination-drop-node-name"]
+					case "/restconf/operations/Cisco-IOS-XE-rpc:delete":
+						deletes++
+					case appHostingRPCPath:
+						installs++
+						install, ok := payload.(map[string]any)["install"].(map[string]string)
+						if !ok || install["package"] != file {
+							t.Fatalf("expected install from completed copy %q, got %#v", file, payload)
+						}
+						if outcome == "ambiguous" {
+							return common.NewRESTCONFMutationAmbiguousError(errors.New("lost install reply"))
+						}
+					}
+					return nil
+				},
+			}
+			d := newTestDriver(client)
+			cfg := minimalAppConfig("https://origin/new.tar", v1.PullIfNotPresent, time.Second)
+			for range 3 {
+				d.ReconcileApp(context.Background(), cfg)
+				if copies != 1 || installs != 1 || deletes != 0 || cfg.Status.PendingOperation != "install" {
+					t.Fatalf("copies=%d installs=%d deletes=%d status=%+v", copies, installs, deletes, cfg.Status)
+				}
+				assertStandardStageExists(t, client, file, true)
+			}
+			state = "RUNNING"
+			d.ReconcileApp(context.Background(), cfg)
+			if cfg.Status.Phase != AppPhaseReady || copies != 1 || installs != 1 || deletes != 1 {
+				t.Fatalf("copies=%d installs=%d deletes=%d status=%+v", copies, installs, deletes, cfg.Status)
+			}
+			assertStandardStageExists(t, client, file, false)
 		})
 	}
 }

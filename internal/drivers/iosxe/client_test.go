@@ -756,26 +756,26 @@ func TestCreateAppHostingApp_StagedSinglePhaseSucceeds(t *testing.T) {
 	cfg := minimalAppConfig("http://registry.example.com/app.tar", v1.PullIfNotPresent, 200*time.Millisecond)
 
 	if err := d.CreateAppHostingApp(context.Background(), cfg); err != nil {
-		t.Errorf("expected success on primary pull, got: %v", err)
+		t.Errorf("expected success after staged install, got: %v", err)
 	}
 	if d.isPodRecovering("test-uid") {
-		t.Error("pod should not be marked recovering after primary success")
+		t.Error("pod should not be marked recovering after staged install")
 	}
 }
 
-func TestCreateAppHostingApp_PolicyNeverNoFallback(t *testing.T) {
-	fc := &fakeNetworkClient{
-		getHook: func(_ string, result any) error { return nil }, // always empty → timeout
-	}
-	d := newTestDriver(fc)
-	cfg := minimalAppConfig("http://registry.example.com/app.tar", v1.PullNever, 50*time.Millisecond)
-
-	err := d.CreateAppHostingApp(context.Background(), cfg)
-	if err == nil {
-		t.Error("expected error with PullNever after timeout, got nil")
-	}
-	if d.isPodRecovering("test-uid") {
-		t.Error("pod should not be marked recovering when PullNever")
+func TestCreateAppHostingApp_PolicyNeverRejectsRemoteBeforeDeviceAccess(t *testing.T) {
+	for _, source := range []string{"http://registry.example.com/app.tar", "https://registry.example.com/app.tar", "ftp://registry.example.com/app.tar", "tftp://registry.example.com/app.tar", "scp://registry.example.com/app.tar"} {
+		t.Run(source, func(t *testing.T) {
+			// A nil client makes any accidental remote access fail the test.
+			d := newTestDriver(nil)
+			cfg := minimalAppConfig(source, v1.PullNever, time.Second)
+			if err := d.CreateAppHostingApp(context.Background(), cfg); err == nil {
+				t.Fatal("remote package accepted with PullNever")
+			}
+			if d.isPodRecovering("test-uid") {
+				t.Fatal("pod marked recovering despite rejected transfer")
+			}
+		})
 	}
 }
 
@@ -870,7 +870,7 @@ func TestCreateAppHostingApp_CopyThenLocalInstall(t *testing.T) {
 		t.Errorf("expected to reach stage 3 (copy + activate/start), got stage %d", finalStage)
 	}
 	if d.isPodRecovering("test-uid") {
-		t.Error("recovering flag should be cleared after successful fallback")
+		t.Error("pod should not be marked recovering after successful staged install")
 	}
 }
 

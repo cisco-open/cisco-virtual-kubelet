@@ -225,7 +225,7 @@ func TestStandardReceiptIsNotReconstructedByReplacementWorker(t *testing.T) {
 }
 
 func TestStandardDeleteRequiresAcknowledgmentAndConfirmedAbsence(t *testing.T) {
-	for _, tc := range []string{"missingAck", "stillPresent", "lostReply", "readFailure"} {
+	for _, tc := range []string{"missingAck", "stillPresent", "lostReply", "server500", "server503", "readFailure"} {
 		t.Run(tc, func(t *testing.T) {
 			client := &fakeNetworkClient{}
 			d := newTestDriver(client)
@@ -238,6 +238,12 @@ func TestStandardDeleteRequiresAcknowledgmentAndConfirmedAbsence(t *testing.T) {
 				calls++
 				if tc == "lostReply" {
 					return common.NewRESTCONFMutationAmbiguousError(errors.New("lost delete reply"))
+				}
+				if tc == "server500" {
+					return &common.RESTCONFError{StatusCode: 500}
+				}
+				if tc == "server503" {
+					return &common.RESTCONFError{StatusCode: 503}
 				}
 				if tc == "missingAck" {
 					return nil
@@ -262,6 +268,31 @@ func TestStandardDeleteRequiresAcknowledgmentAndConfirmedAbsence(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestStandardCleanupRetriesAfterPreDispatchObservationFailure(t *testing.T) {
+	client := &fakeNetworkClient{}
+	d := newTestDriver(client)
+	file, err := stageStandardTestPackage(d, minimalAppConfig("https://origin/a.tar", v1.PullAlways, time.Second))
+	if err != nil {
+		t.Fatal(err)
+	}
+	deletes := 0
+	client.postHook = func(p string, _ any) error {
+		if strings.HasSuffix(p, ":delete") {
+			deletes++
+		}
+		return nil
+	}
+	client.filesystemHook = func(_ string, _ any) error { return errors.New("inventory unavailable") }
+	if err := d.cleanupStandardStages(context.Background(), "test-app"); err == nil || deletes != 0 {
+		t.Fatalf("error=%v deletes=%d", err, deletes)
+	}
+	client.filesystemHook = nil
+	if err := d.cleanupStandardStages(context.Background(), "test-app"); err != nil || deletes != 1 {
+		t.Fatalf("error=%v deletes=%d", err, deletes)
+	}
+	assertStandardStageExists(t, client, file, false)
 }
 
 func TestStandardUnsupportedFilesystemRetainsUnownedPackageWithoutExtraConfiguration(t *testing.T) {
