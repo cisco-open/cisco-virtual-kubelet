@@ -68,8 +68,10 @@ below. See the [CLI reference](cisco-vk-cli.md#cisco-vk-run) for the full list.
 | `--config` / `-c` | — | `/etc/virtual-kubelet/config.yaml` | Device config path |
 | `--kubeconfig` | `KUBECONFIG` | in-cluster | kubeconfig path |
 | `--log-level` | `LOG_LEVEL` | `device.logLevel`, then `info` | Resolution: flag → environment → device setting → `info`; accepts `debug`, `info`, `warn`/`warning`, or `error`. |
-| `--tls-cert-file` | — | `/etc/virtual-kubelet/tls/tls.crt` | Kubelet HTTPS listener certificate; if both files are absent, generate a self-signed pair under `/var/lib/virtual-kubelet/tls/`. |
-| `--tls-key-file` | — | `/etc/virtual-kubelet/tls/tls.key` | Kubelet HTTPS listener key; exactly one file being present is an error. |
+| `--tls-cert-file` | — | `/etc/virtual-kubelet/tls/tls.crt` | Worker HTTPS listener certificate; if both files are absent, generate a self-signed pair under `/var/lib/virtual-kubelet/tls/`. |
+| `--tls-key-file` | — | `/etc/virtual-kubelet/tls/tls.key` | Worker HTTPS listener key; exactly one file being present is an error. |
+| — | `CISCO_VK_WORKER_TOKEN_AUDIENCE` | `cisco-vk-worker` | Audience required for incoming worker endpoint bearer tokens; independent of the worker's Kubernetes API token. |
+| — | `CISCO_VK_WORKER_CLIENT_CA_FILE` | unset | Optional explicit client-auth CA file. Restart workers after rotation; see [Worker endpoint access](worker-endpoint-access.md). |
 | — | `VK_DEVICE_PASSWORD` | — | Device password. Overrides `device.password` from the config file. Set by the controller when `credentialSecretRef` is used. |
 
 ## Configuration fields

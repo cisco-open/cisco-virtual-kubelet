@@ -22,8 +22,8 @@ import (
 
 func TestWorkerClusterRoleContracts(t *testing.T) {
 	contracts := WorkerClusterRoleContracts()
-	if len(contracts) != 8 {
-		t.Fatalf("contract role count = %d, want 8", len(contracts))
+	if len(contracts) != 9 {
+		t.Fatalf("contract role count = %d, want 9", len(contracts))
 	}
 	for name, rules := range contracts {
 		role := &rbacv1.ClusterRole{Rules: rules}

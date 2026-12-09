@@ -1022,6 +1022,9 @@ func (r *CiscoDeviceReconciler) Reconcile(ctx context.Context, req ctrl.Request)
 			ServiceAccountName: serviceAccount,
 			Affinity:           perDeviceVKNodeAffinity(),
 		}
+		if err := configureWorkerEndpoints(&deploy.Spec.Template.Spec); err != nil {
+			return err
+		}
 		if provisioningTrustEnabled {
 			sources := []corev1.VolumeProjection{{Secret: &corev1.SecretProjection{
 				LocalObjectReference: corev1.LocalObjectReference{Name: provisioning.SecretRef.Name},
@@ -1076,6 +1079,12 @@ func (r *CiscoDeviceReconciler) Reconcile(ctx context.Context, req ctrl.Request)
 			})
 		}
 		deviceTLSCA.project(&deploy.Spec.Template, cm.Name)
+		if !managedWorker {
+			if err := configureDeviceMetricsDiscovery(&deploy.Spec.Template, &device, managedprotocol.WorkerModeCombined,
+				managedOrLegacyNodeName(&device, managed), r.AggregatorEnabled); err != nil {
+				return err
+			}
+		}
 		// Deployment PodTemplates are defaulted by the API server on write. Keep
 		// the desired object in that same explicit form before CreateOrUpdate
 		// compares it and before managed mode content-addresses it. Otherwise the
@@ -1098,6 +1107,14 @@ func (r *CiscoDeviceReconciler) Reconcile(ctx context.Context, req ctrl.Request)
 			removePodVolume(&deploy.Spec.Template, gnoiTLSVolumeName)
 			setWorkerRuntimeContract(&deploy.Spec.Template, managedprotocol.WorkerModeAppHosting,
 				appAccess, "system:serviceaccount:"+device.Namespace+":"+r.appHostingServiceAccountName())
+			if err := configureDeviceMetricsDiscovery(&deploy.Spec.Template, &device, managedprotocol.WorkerModeAppHosting,
+				managed.NodeName, r.AggregatorEnabled); err != nil {
+				return err
+			}
+			if err := configureDeviceMetricsDiscovery(networkTemplate, &device, managedprotocol.WorkerModeNetworkManagement,
+				"", r.AggregatorEnabled); err != nil {
+				return err
+			}
 
 			revisionEnv := []corev1.EnvVar{
 				{Name: managedprotocol.EnvCredentialSecretRevision, Value: credentialSecretRV},

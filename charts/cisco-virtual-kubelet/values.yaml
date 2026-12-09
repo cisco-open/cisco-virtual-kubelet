@@ -40,6 +40,54 @@ serviceAccount:
   # Name of the VK ServiceAccount created by this chart (used by VK pods).
   vkName: cisco-virtual-kubelet
 
+workerEndpoints:
+  # Incoming scraper tokens require this audience. Workers' API tokens are unchanged.
+  tokenAudience: cisco-vk-worker
+  # Optional explicit client-certificate CA; never inferred from serving trust.
+  # These objects must exist separately in every device/controller-worker namespace.
+  clientCASecret:
+    name: ""
+    key: ca.crt
+  # Optional tls.crt/tls.key for server identity. Empty uses generated certificates.
+  servingCertSecretName: ""
+
+# Optional discovery for authenticated worker listeners, separate from the
+# controller-manager ServiceMonitor below. Requires Prometheus Operator and
+# CRDs >= 0.79.0 plus an administrator-configured, non-default ScrapeClass.
+workerMetrics:
+  podMonitor:
+    enabled: false
+    # Empty selects only this release's namespace; never all namespaces.
+    namespaces: []
+    # The class supplies authorization.credentialsFile for a rotating projected
+    # token with workerEndpoints.tokenAudience. The chart does not mint tokens
+    # or modify an external Prometheus/PrometheusAgent resource.
+    scrapeClass: ""
+    tls:
+      serverName: ""
+      # Public serving CA Secret in the chart/PodMonitor namespace.
+      caSecret:
+        name: ""
+        key: ca.crt
+    interval: 30s
+    scrapeTimeout: 10s
+    labels: {}
+    process:
+      enabled: true
+    kubeletResources:
+      enabled: false
+      # Explicit virtual Node allowlist; names are also used in reader RBAC.
+      nodeNames: []
+      # Explicit fleet-wide opt-in, mutually exclusive with nodeNames.
+      allNodesMetrics: false
+    readerRBAC:
+      create: false
+      # Existing scraper identity; this does not create its ServiceAccount or
+      # grant Kubernetes Pod discovery permissions.
+      serviceAccount:
+        name: ""
+        namespace: ""
+
 rbac:
   # profile controls how broad the per-device VK ClusterRole is.
   #

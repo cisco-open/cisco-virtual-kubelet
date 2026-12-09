@@ -1,0 +1,17 @@
+{{/* Copyright 2026 Cisco Systems Inc. SPDX-License-Identifier: Apache-2.0 */}}
+# Controller-adapter workers receive this role through a per-controller
+# ClusterRoleBinding. A namespaced RoleBinding cannot grant review APIs.
+# This role grants no scrape access and no device/workload mutation authority.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: cisco-virtual-kubelet-worker-endpoint-auth
+  labels:
+    {{- include "cisco-virtual-kubelet.labels" . | nindent 4 }}
+rules:
+  - apiGroups: ["authentication.k8s.io"]
+    resources: ["tokenreviews"]
+    verbs: ["create"]
+  - apiGroups: ["authorization.k8s.io"]
+    resources: ["subjectaccessreviews"]
+    verbs: ["create"]

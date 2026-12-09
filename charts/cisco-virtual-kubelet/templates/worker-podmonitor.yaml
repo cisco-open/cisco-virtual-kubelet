@@ -1,0 +1,127 @@
+{{/* Copyright 2026 Cisco Systems Inc. SPDX-License-Identifier: Apache-2.0 */}}
+{{- $monitor := .Values.workerMetrics.podMonitor -}}
+{{- if $monitor.enabled -}}
+{{- $class := required "workerMetrics.podMonitor.scrapeClass is required" $monitor.scrapeClass -}}
+{{- $serverName := required "workerMetrics.podMonitor.tls.serverName is required" $monitor.tls.serverName -}}
+{{- $caName := required "workerMetrics.podMonitor.tls.caSecret.name is required" $monitor.tls.caSecret.name -}}
+{{- if not (or $monitor.process.enabled $monitor.kubeletResources.enabled) -}}
+{{- fail "workerMetrics.podMonitor requires at least one enabled endpoint" -}}
+{{- end -}}
+{{- if and $monitor.kubeletResources.enabled (eq (len $monitor.kubeletResources.nodeNames) 0) (not $monitor.kubeletResources.allNodesMetrics) -}}
+{{- fail "kubeletResources requires nodeNames or explicit allNodesMetrics=true" -}}
+{{- end -}}
+{{- if and $monitor.kubeletResources.allNodesMetrics (gt (len $monitor.kubeletResources.nodeNames) 0) -}}
+{{- fail "kubeletResources.nodeNames and allNodesMetrics are mutually exclusive" -}}
+{{- end -}}
+{{- $owner := include "cisco-virtual-kubelet.fullname" . -}}
+{{- $namespaces := $monitor.namespaces | default (list .Release.Namespace) -}}
+{{- $labels := merge (dict "telemetry.cisco.vk/manager-namespace" .Release.Namespace "telemetry.cisco.vk/manager-name" $owner) (include "cisco-virtual-kubelet.labels" . | fromYaml) $monitor.labels -}}
+{{- $endpoints := list
+      (dict "enabled" $monitor.process.enabled "name" "process" "port" "metrics" "path" "/metrics" "modes" (list "combined" "network-management" "controller-adapter") "containers" "(combined|network-management);cisco-vk|controller-adapter;controller-worker")
+      (dict "enabled" $monitor.kubeletResources.enabled "name" "resources" "port" "kubelet" "path" "/metrics/resource" "modes" (list "combined" "app-hosting") "containers" "(combined|app-hosting);cisco-vk") -}}
+{{- range $endpoint := $endpoints -}}
+{{- if $endpoint.enabled }}
+---
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: {{ $owner }}-worker-{{ $endpoint.name }}
+  namespace: {{ $.Release.Namespace }}
+  labels:
+    {{- toYaml $labels | nindent 4 }}
+spec:
+  scrapeClass: {{ $class | quote }}
+  namespaceSelector:
+    matchNames:
+      {{- toYaml $namespaces | nindent 6 }}
+  selector:
+    matchLabels:
+      telemetry.cisco.vk/worker: "true"
+      telemetry.cisco.vk/manager-namespace: {{ $.Release.Namespace | quote }}
+      telemetry.cisco.vk/manager-name: {{ $owner | quote }}
+    matchExpressions:
+      - key: telemetry.cisco.vk/worker-mode
+        operator: In
+        values:
+          {{- toYaml $endpoint.modes | nindent 10 }}
+  podMetricsEndpoints:
+    - port: {{ $endpoint.port }}
+      path: {{ $endpoint.path }}
+      scheme: https
+      interval: {{ $monitor.interval }}
+      scrapeTimeout: {{ $monitor.scrapeTimeout }}
+      followRedirects: false
+      filterRunning: true
+      honorLabels: false
+      # Authorization is inherited from the explicitly named ScrapeClass.
+      # PodMonitor SafeAuthorization cannot reference a mounted token file.
+      tlsConfig:
+        serverName: {{ $serverName | quote }}
+        insecureSkipVerify: false
+        ca:
+          secret:
+            name: {{ $caName | quote }}
+            key: {{ $monitor.tls.caSecret.key | quote }}
+      relabelings:
+        - action: keep
+          sourceLabels: [__meta_kubernetes_pod_phase]
+          regex: Running
+        - action: keep
+          sourceLabels: [__meta_kubernetes_pod_label_telemetry_cisco_vk_worker_mode, __meta_kubernetes_pod_container_name]
+          regex: {{ $endpoint.containers | quote }}
+        {{- if and (eq $endpoint.name "resources") (not $monitor.kubeletResources.allNodesMetrics) }}
+        {{- $quotedNodes := list -}}
+        {{- range $node := $monitor.kubeletResources.nodeNames -}}
+        {{- $quotedNodes = append $quotedNodes (regexQuoteMeta $node) -}}
+        {{- end }}
+        - action: keep
+          sourceLabels: [__meta_kubernetes_pod_annotation_telemetry_cisco_vk_virtual_node_name]
+          regex: {{ join "|" $quotedNodes | quote }}
+        {{- end }}
+        - sourceLabels: [__meta_kubernetes_pod_label_telemetry_cisco_vk_worker_mode]
+          targetLabel: cvk_worker_mode
+        {{- range $identity := list "device-name" "device-namespace" "device-uid" "controller-name" "controller-namespace" "controller-uid" "virtual-node-name" }}
+        - sourceLabels: [__meta_kubernetes_pod_annotation_telemetry_cisco_vk_{{ $identity | replace "-" "_" }}]
+          targetLabel: cvk_{{ $identity | replace "-" "_" }}
+        {{- end }}
+{{- end -}}
+{{- end -}}
+{{- if $monitor.readerRBAC.create }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: {{ $owner }}-{{ $.Release.Namespace }}-worker-metrics-reader
+  labels:
+    {{- toYaml $labels | nindent 4 }}
+rules:
+  {{- if $monitor.process.enabled }}
+  - nonResourceURLs: ["/metrics"]
+    verbs: ["get"]
+  {{- end }}
+  {{- if $monitor.kubeletResources.enabled }}
+  - apiGroups: [""]
+    resources: ["nodes/metrics"]
+    verbs: ["get"]
+    {{- if not $monitor.kubeletResources.allNodesMetrics }}
+    resourceNames:
+      {{- toYaml $monitor.kubeletResources.nodeNames | nindent 6 }}
+    {{- end }}
+  {{- end }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: {{ $owner }}-{{ $.Release.Namespace }}-worker-metrics-reader
+  labels:
+    {{- toYaml $labels | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: {{ $owner }}-{{ $.Release.Namespace }}-worker-metrics-reader
+subjects:
+  - kind: ServiceAccount
+    name: {{ required "workerMetrics.podMonitor.readerRBAC.serviceAccount.name is required" $monitor.readerRBAC.serviceAccount.name | quote }}
+    namespace: {{ required "workerMetrics.podMonitor.readerRBAC.serviceAccount.namespace is required" $monitor.readerRBAC.serviceAccount.namespace | quote }}
+{{- end -}}
+{{- end -}}

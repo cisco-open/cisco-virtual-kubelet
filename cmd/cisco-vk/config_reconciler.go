@@ -50,7 +50,6 @@ import (
 	crlog "sigs.k8s.io/controller-runtime/pkg/log"
 	"sigs.k8s.io/controller-runtime/pkg/log/zap"
 	"sigs.k8s.io/controller-runtime/pkg/metrics"
-	metricsserver "sigs.k8s.io/controller-runtime/pkg/metrics/server"
 
 	coordv1 "k8s.io/api/coordination/v1"
 	corev1 "k8s.io/api/core/v1"
@@ -92,6 +91,7 @@ type configReconcilerOptions struct {
 	DeviceNamespace          string
 	DeviceUID                string
 	NodeName                 string
+	WorkerMode               workerMode
 	ManagedTopology          bool
 	WorkerRevision           string
 	WorkerPodName            string
@@ -309,10 +309,14 @@ func startIOSXEConfigReconciler(ctx context.Context, cfg *rest.Config, deviceNam
 			&coordv1.Lease{}: {Namespaces: map[string]cache.Config{leaseNamespace: {}}},
 		}
 	}
+	metricsOptions, err := secureWorkerMetricsOptions(cfg, metricsAddr)
+	if err != nil {
+		return fmt.Errorf("configure worker metrics endpoint: %w", err)
+	}
 	mgr, err := ctrl.NewManager(cfg, ctrl.Options{
 		Scheme:                 scheme,
 		BaseContext:            workerManagerBaseContext(ctx),
-		Metrics:                metricsserver.Options{BindAddress: metricsAddr},
+		Metrics:                metricsOptions,
 		HealthProbeBindAddress: configManagerHealthProbeAddress(opts.ManagerLifecycle),
 		LeaderElection:         false,
 		Cache:                  configCache,
