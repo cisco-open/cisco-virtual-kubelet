@@ -72,8 +72,8 @@ func TestRecoverMissingContainersUsesDetachedLinkedSpan(t *testing.T) {
 	driver := &XEDriver{
 		config:          &v1alpha1.DeviceSpec{XE: &v1alpha1.XEConfig{}},
 		client:          capture,
-		secretLister:    secretLister.Secrets(pod.Namespace),
-		configMapLister: configMapLister.ConfigMaps(pod.Namespace),
+		secretLister:    secretLister,
+		configMapLister: configMapLister,
 		installInFlight: make(map[string]bool),
 		recoveringPods:  make(map[string]bool),
 	}

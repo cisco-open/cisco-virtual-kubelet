@@ -23,6 +23,7 @@ import (
 	"maps"
 	"net/http"
 	"net/url"
+	"sort"
 	"strings"
 	"time"
 
@@ -116,7 +117,7 @@ func (d *XEDriver) stageStandardPackage(ctx context.Context, appConfig *AppHosti
 
 	authenticated := source
 	if isHTTPURL(source) {
-		authenticated, err = d.maybeAddAuthToURL(ctx, source, appConfig.ImagePullSecrets())
+		authenticated, err = d.maybeAddAuthToURL(ctx, source, appConfig.Metadata.PodNamespace, appConfig.ImagePullSecrets())
 	}
 	if err != nil {
 		return "", fmt.Errorf("cannot resolve image credentials for app %s", appConfig.AppName())
@@ -837,9 +838,53 @@ type registryAuth struct {
 	Token    string
 }
 
-// authFromSecret extracts registry credentials from a Kubernetes Secret.
-// Returns nil, nil when no usable credentials are found.
-func authFromSecret(secret *v1.Secret) (*registryAuth, error) {
+// pullAuthScope matches a dockerconfig key to an HTTP package destination.
+// Explicit schemes and ports constrain credentials; a scheme-less host key
+// retains support for either HTTP or HTTPS. Path scopes never match siblings.
+func pullAuthScope(key string, source *url.URL) (int, bool) {
+	explicitScheme := strings.Contains(key, "://")
+	if !explicitScheme {
+		key = "https://" + key
+	}
+	scope, err := url.Parse(key)
+	if err != nil || scope.Hostname() == "" || scope.User != nil || scope.RawQuery != "" || scope.ForceQuery || scope.Fragment != "" {
+		return 0, false
+	}
+	if !strings.EqualFold(scope.Scheme, "http") && !strings.EqualFold(scope.Scheme, "https") {
+		return 0, false
+	}
+	if explicitScheme && !strings.EqualFold(scope.Scheme, source.Scheme) {
+		return 0, false
+	}
+	if !strings.EqualFold(scope.Hostname(), source.Hostname()) || scope.Port() != source.Port() || strings.HasSuffix(scope.Host, ":") || strings.HasSuffix(source.Host, ":") {
+		return 0, false
+	}
+	if scope.Path == "" || scope.Path == "/" {
+		return 0, true
+	}
+	// Do not guess how a device, proxy or server will normalize an escaped or
+	// traversing path. Such paths cannot establish a restricted credential scope.
+	for _, candidate := range []*url.URL{scope, source} {
+		if candidate.RawPath != "" || strings.Contains(candidate.EscapedPath(), "%") || strings.Contains(candidate.Path, "\\") || strings.Contains(candidate.Path, "//") {
+			return 0, false
+		}
+		for _, segment := range strings.Split(candidate.Path, "/") {
+			if segment == "." || segment == ".." {
+				return 0, false
+			}
+		}
+	}
+	prefix := strings.TrimSuffix(scope.Path, "/")
+	if source.Path != prefix && !strings.HasPrefix(source.Path, prefix+"/") {
+		return 0, false
+	}
+	return len(prefix), true
+}
+
+// authFromSecret extracts credentials scoped to the requested package URL.
+// Matching entries use the most specific path first, with stable key ordering
+// for equivalent scopes. Returns nil, nil when no usable credentials match.
+func authFromSecret(secret *v1.Secret, srcURL string) (*registryAuth, error) {
 	if token, ok := secret.Data["token"]; ok && len(token) > 0 {
 		return &registryAuth{Token: string(token)}, nil
 	}
@@ -847,6 +892,10 @@ func authFromSecret(secret *v1.Secret) (*registryAuth, error) {
 	dcj, ok := secret.Data[".dockerconfigjson"]
 	if !ok {
 		return nil, nil
+	}
+	source, err := url.Parse(srcURL)
+	if err != nil || source.Hostname() == "" || (!strings.EqualFold(source.Scheme, "http") && !strings.EqualFold(source.Scheme, "https")) {
+		return nil, fmt.Errorf("invalid package URL for imagePullSecrets")
 	}
 
 	var cfg struct {
@@ -862,7 +911,24 @@ func authFromSecret(secret *v1.Secret) (*registryAuth, error) {
 		return nil, fmt.Errorf("failed to parse .dockerconfigjson: %w", err)
 	}
 
-	for _, entry := range cfg.Auths {
+	type matchedScope struct {
+		key    string
+		length int
+	}
+	var matches []matchedScope
+	for key := range cfg.Auths {
+		if length, matchesSource := pullAuthScope(key, source); matchesSource {
+			matches = append(matches, matchedScope{key: key, length: length})
+		}
+	}
+	sort.Slice(matches, func(i, j int) bool {
+		if matches[i].length != matches[j].length {
+			return matches[i].length > matches[j].length
+		}
+		return matches[i].key < matches[j].key
+	})
+	for _, match := range matches {
+		entry := cfg.Auths[match.key]
 		if entry.IdentityToken != "" {
 			return &registryAuth{Token: entry.IdentityToken}, nil
 		}
@@ -887,24 +953,40 @@ func authFromSecret(secret *v1.Secret) (*registryAuth, error) {
 }
 
 // resolveAuthFromPullSecrets iterates pull secrets and returns the first usable auth.
-func (d *XEDriver) resolveAuthFromPullSecrets(ctx context.Context, refs []v1.LocalObjectReference) (*registryAuth, error) {
-	if d.secretLister == nil {
+func (d *XEDriver) resolveAuthFromPullSecrets(ctx context.Context, namespace, srcURL string, refs []v1.LocalObjectReference) (*registryAuth, error) {
+	if len(refs) == 0 {
 		return nil, nil
 	}
+	if namespace == "" {
+		return nil, fmt.Errorf("Pod namespace is required to resolve imagePullSecrets")
+	}
+	secretLister, _ := d.podResourceListers(namespace)
+	if secretLister == nil {
+		return nil, fmt.Errorf("secret lister not available for Pod namespace %s", namespace)
+	}
+	resolutionFailed := false
 	for _, ref := range refs {
-		secret, err := d.secretLister.Get(ref.Name)
+		secret, err := secretLister.Get(ref.Name)
 		if err != nil {
 			log.G(ctx).Warnf("Failed to get imagePullSecret %q: %v", ref.Name, err)
+			resolutionFailed = true
 			continue
 		}
-		auth, err := authFromSecret(secret)
+		if secret == nil || secret.Namespace != namespace {
+			return nil, fmt.Errorf("imagePullSecret %s does not belong to Pod namespace %s", ref.Name, namespace)
+		}
+		auth, err := authFromSecret(secret, srcURL)
 		if err != nil {
 			log.G(ctx).Warnf("Failed to parse imagePullSecret %q: %v", ref.Name, err)
+			resolutionFailed = true
 			continue
 		}
 		if auth != nil {
 			return auth, nil
 		}
+	}
+	if resolutionFailed {
+		return nil, fmt.Errorf("unable to resolve imagePullSecrets")
 	}
 	return nil, nil
 }
@@ -912,20 +994,20 @@ func (d *XEDriver) resolveAuthFromPullSecrets(ctx context.Context, refs []v1.Loc
 // maybeAddAuthToURL embeds basic-auth credentials into srcURL if pull secrets provide them
 // and the URL does not already carry credentials.
 // Token auth is resolved but not applied (copy RPC payload does not support headers).
-func (d *XEDriver) maybeAddAuthToURL(ctx context.Context, srcURL string, refs []v1.LocalObjectReference) (string, error) {
-	auth, err := d.resolveAuthFromPullSecrets(ctx, refs)
-	if err != nil || auth == nil {
-		return srcURL, err
-	}
-	if auth.Username == "" {
-		return srcURL, nil // token auth — cannot be embedded in URL
-	}
+func (d *XEDriver) maybeAddAuthToURL(ctx context.Context, srcURL, namespace string, refs []v1.LocalObjectReference) (string, error) {
 	u, parseErr := url.Parse(srcURL)
 	if parseErr != nil {
 		return srcURL, parseErr
 	}
 	if u.User != nil {
-		return srcURL, nil // URL already has credentials
+		return srcURL, nil // Explicit URL credentials do not use pull Secrets.
+	}
+	auth, err := d.resolveAuthFromPullSecrets(ctx, namespace, srcURL, refs)
+	if err != nil || auth == nil {
+		return srcURL, err
+	}
+	if auth.Username == "" {
+		return srcURL, nil // token auth — cannot be embedded in URL
 	}
 	u.User = url.UserPassword(auth.Username, auth.Password)
 	return u.String(), nil

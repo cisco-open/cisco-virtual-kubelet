@@ -106,8 +106,9 @@ func (d *XEDriver) deployVerified(ctx context.Context, pod *v1.Pod, secrets core
 	return nil
 }
 
-// prepareVerifiedAppsLocked is read-only. Callers hold the runtime lock because
-// conversion uses the driver's namespace-scoped resource listers.
+// prepareVerifiedAppsLocked does not mutate the device. Callers hold the
+// runtime lock across desired-state preparation and journal decisions; resource
+// lookups independently remain scoped to this Pod's namespace.
 func (d *XEDriver) prepareVerifiedAppsLocked(ctx context.Context, pod *v1.Pod, secrets corev1listers.SecretNamespaceLister, configs corev1listers.ConfigMapNamespaceLister) ([]AppHostingConfig, map[string]*appartifact.VerifiedArtifact, error) {
 	if pod == nil || pod.UID == "" || len(pod.Spec.InitContainers) != 0 || len(pod.Spec.EphemeralContainers) != 0 {
 		return nil, nil, fmt.Errorf("Verified requires Pod UID and regular containers only")
@@ -115,14 +116,7 @@ func (d *XEDriver) prepareVerifiedAppsLocked(ctx context.Context, pod *v1.Pod, s
 	if pod.DeletionTimestamp != nil {
 		return nil, nil, fmt.Errorf("terminating Pod cannot install artifacts")
 	}
-	if secrets == nil && d.verifiedSecretLister != nil {
-		secrets = d.verifiedSecretLister.Secrets(pod.Namespace)
-	}
-	if configs == nil && d.verifiedConfigMapLister != nil {
-		configs = d.verifiedConfigMapLister.ConfigMaps(pod.Namespace)
-	}
-	d.secretLister = secrets
-	d.configMapLister = configs
+	d.rememberPodResourceListers(pod.Namespace, secrets, configs)
 	names := []string{}
 	for _, c := range pod.Spec.Containers {
 		if len(c.EnvFrom) != 0 {
@@ -519,11 +513,4 @@ func (d *XEDriver) verifiedPodStatus(ctx context.Context, pod *v1.Pod) (*v1.Pod,
 		result.Status.ContainerStatuses = append(result.Status.ContainerStatuses, status)
 	}
 	return result, nil
-}
-
-// SetPodResourceListers supplies namespace-scoped configuration sources during
-// recovery after process restart, before any DeployPod callback has run.
-func (d *XEDriver) SetPodResourceListers(secrets corev1listers.SecretLister, configs corev1listers.ConfigMapLister) {
-	d.verifiedSecretLister = secrets
-	d.verifiedConfigMapLister = configs
 }

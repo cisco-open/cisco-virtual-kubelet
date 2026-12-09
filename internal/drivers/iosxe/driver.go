@@ -49,12 +49,13 @@ type XEDriver struct {
 	unmarshaller UnmarshalFunc
 	deviceInfo   *common.DeviceInfo
 
-	verifiedSecretLister    corev1listers.SecretLister
-	verifiedConfigMapLister corev1listers.ConfigMapLister
-	secretLister            corev1listers.SecretNamespaceLister
-	configMapLister         corev1listers.ConfigMapNamespaceLister
-	recoveryMu              sync.RWMutex
-	recoveringPods          map[string]bool // keyed by pod UID
+	resourceMu             sync.RWMutex
+	secretLister           corev1listers.SecretLister
+	configMapLister        corev1listers.ConfigMapLister
+	namespaceSecretListers map[string]corev1listers.SecretNamespaceLister
+	namespaceConfigListers map[string]corev1listers.ConfigMapNamespaceLister
+	recoveryMu             sync.RWMutex
+	recoveringPods         map[string]bool // keyed by pod UID
 
 	installMu       sync.Mutex
 	installInFlight map[string]bool                   // keyed by appID; prevents duplicate background recovery installs

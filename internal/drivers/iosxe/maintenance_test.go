@@ -81,7 +81,7 @@ func TestMissingContainerRecoveryCannotBypassMaintenance(t *testing.T) {
 	configs := corev1listers.NewConfigMapLister(cache.NewIndexer(cache.MetaNamespaceKeyFunc, cache.Indexers{}))
 	driver := &XEDriver{config: &v1alpha1.DeviceSpec{XE: &v1alpha1.XEConfig{}},
 		client:       &fakeNetworkClient{postHook: func(string, any) error { mutations.Add(1); return nil }},
-		secretLister: secrets.Secrets(pod.Namespace), configMapLister: configs.ConfigMaps(pod.Namespace),
+		secretLister: secrets, configMapLister: configs,
 		installInFlight: map[string]bool{}, recoveringPods: map[string]bool{}}
 	driver.SetMaintenanceMutationGuard(func(ctx context.Context) (context.Context, func(error), error) {
 		attempted <- struct{}{}

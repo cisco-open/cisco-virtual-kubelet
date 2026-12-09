@@ -524,8 +524,18 @@ spec:
 
 The referenced Secret should be of type `kubernetes.io/dockerconfigjson` or contain a `token` key. The VK tries the following fields in priority order: `token` key → `.dockerconfigjson` `identitytoken` → `.dockerconfigjson` `registrytoken` → `.dockerconfigjson` `username`/`password` → `.dockerconfigjson` `auth` (base64 `user:pass`).
 
+Secret and ConfigMap references are resolved only in the Pod's namespace, including
+image updates and recovery after a worker restart. Docker config credentials must
+match the package URL's host and port; a credential entry with a path applies only
+within that path. An entry for another host is never attached to the download URL.
+If no entry matches, delivery proceeds without injected credentials. Explicit URL
+credentials retain their existing behavior. Use HTTPS for authenticated downloads:
+HTTP remains supported, but does not protect credentials or package contents in
+transit. Token credentials cannot be applied because the copy RPC has no header
+field; use a supported basic-auth endpoint instead.
+
 !!! note
-    Authentication is applied to the copy RPC, where the device initiates the download. Credential resolution errors stop delivery before app installation.
+    Authentication is applied to the copy RPC, where the device initiates the download. Namespace/credential resolution errors stop an image update before removing the existing app. Transfer failures can still occur after teardown.
 
 ### Pod annotations for the copy path
 
