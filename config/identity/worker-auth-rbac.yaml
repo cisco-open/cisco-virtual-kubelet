@@ -1,0 +1,33 @@
+# Copyright 2026 Cisco Systems Inc.
+# SPDX-License-Identifier: Apache-2.0
+# Optional isolated qualification extension; never installed by the chart.
+# Requires rbac.yaml, which creates the named ServiceAccount and grants reads of
+# Namespaces, ServiceAccounts, Pods, Nodes and CiscoDevices. Apply admission.yaml
+# as well to protect these reserved RBAC names. This extension adds only the
+# TokenReview operation and reads needed to verify the approved controller chain.
+# It deploys no authority, issues no tokens, and does not open workload selection
+# or the reserved enrollment audience. No issuer credentials belong here.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: cvk-identity-worker-authenticator
+rules:
+  - apiGroups: [authentication.k8s.io]
+    resources: [tokenreviews]
+    verbs: [create]
+  - apiGroups: [apps]
+    resources: [replicasets, deployments]
+    verbs: [get]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: cvk-identity-worker-authenticator
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: cvk-identity-worker-authenticator
+subjects:
+  - kind: ServiceAccount
+    name: cvk-identity-fake-authority
+    namespace: cvk-identity-system

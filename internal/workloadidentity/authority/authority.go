@@ -1,10 +1,10 @@
 // Copyright © 2026 Cisco Systems Inc.
 // SPDX-License-Identifier: Apache-2.0
 
-// Package authority models a fake-only authorization boundary. It has no
-// listener, Kubernetes credentials, verifier, signer or product construction
-// path. Its injected authentication and observation fixtures are NOT real
-// TokenReview, protected intent resolution or TAM/PCR verification.
+// Package authority models a non-issuing authorization boundary with memory or
+// durable local state. It has no listener, verifier, signer or product startup
+// path. The separate workerauth adapter can authenticate Kubernetes callers;
+// injected observation fixtures are not protected intent or TAM/PCR verification.
 package authority
 
 import (
@@ -29,8 +29,8 @@ var (
 
 // Request contains no attestation result, entitlement, SPIFFE ID, deadline or
 // stream key. Credential is opaque to this package and must never be logged.
-// A future authenticator must validate a dedicated-audience Pod-bound token;
-// only explicitly injected test fixtures are supplied in this implementation.
+// The workerauth adapter validates a dedicated-audience Pod-bound token. An
+// injected Authenticator remains part of the authority's trusted construction.
 type Request struct {
 	Binding    identityv1.ObjectReference
 	Credential string
@@ -108,24 +108,24 @@ type Snapshot struct {
 	ValidUntil       time.Time
 }
 
-// Fake is deliberately in-process and unavailable to production construction.
-// Sharing its MemoryStore across instances models process reconstruction for
-// tests only: a real process crash loses this store and is NOT qualified here.
+// Fake remains unavailable to production construction. MemoryStore is ephemeral;
+// DurableStore qualifies single-authority local persistence without enabling issuance.
 type Fake struct {
 	auth     Authenticator
 	resolver Resolver
-	store    *MemoryStore
+	store    Store
 	now      func() time.Time
 }
 
-func NewFake(auth Authenticator, resolver Resolver, store *MemoryStore, now func() time.Time) (*Fake, error) {
-	if auth == nil || resolver == nil || store == nil || now == nil {
+func NewFake(auth Authenticator, resolver Resolver, store Store, now func() time.Time) (*Fake, error) {
+	if auth == nil || resolver == nil || store == nil || !store.initialized() || now == nil {
 		return nil, ErrDenied
 	}
 	return &Fake{auth: auth, resolver: resolver, store: store, now: now}, nil
 }
 
 type authorized struct {
+	ctx           context.Context
 	binding       workloadidentity.Binding
 	bindingRef    identityv1.ObjectReference
 	bindingSHA256 string
@@ -203,7 +203,7 @@ func (f *Fake) authorize(ctx context.Context, req Request) (authorized, error) {
 		validateCSR(req.CSRDER, binding) != nil {
 		return deny, ErrDenied
 	}
-	return authorized{binding: binding, bindingRef: req.Binding, bindingSHA256: br.Spec.SHA256, worker: caller.Identity, expiresAt: minDeadline(caller.ExpiresAt, caller.AuthenticatedAt.Add(MaxSnapshotAge), snapshot.ValidUntil, time.Unix(binding.NotAfter, 0))}, nil
+	return authorized{ctx: ctx, binding: binding, bindingRef: req.Binding, bindingSHA256: br.Spec.SHA256, worker: caller.Identity, expiresAt: minDeadline(caller.ExpiresAt, caller.AuthenticatedAt.Add(MaxSnapshotAge), snapshot.ValidUntil, time.Unix(binding.NotAfter, 0))}, nil
 }
 
 func (f *Fake) Reserve(ctx context.Context, req Request) (Handle, error) {
@@ -253,7 +253,7 @@ func minDeadline(times ...time.Time) time.Time {
 }
 
 func (a authorized) validAt(now time.Time) bool {
-	return now.Unix() >= a.binding.AuthorizedAt && now.Before(a.expiresAt)
+	return (a.ctx == nil || a.ctx.Err() == nil) && now.Unix() >= a.binding.AuthorizedAt && now.Before(a.expiresAt)
 }
 
 // MarkUncertain and Revoke are privileged test-control operations, not workload
