@@ -46,9 +46,13 @@ nav:
 - Guides:
   - Guides overview: 'guides.md'
   - App image distribution: 'image-distribution.md'
+  - Application image lifecycle: 'app-image-lifecycle-plan.md'
+  - Verified artifact delivery: 'verified-artifact-preflight.md'
+  - Verified IOS-XE qualification: 'verified-iosxe-qualification.md'
   - Device setup:
     - Catalyst 8000V: 'configuration-cat8000v.md'
     - Catalyst 9000: 'configuration-cat9000.md'
+    - Catalyst AP (Alpha): 'configuration-ap.md'
     - IR1100 Series: 'configuration-ir1101.md'
     - IE3500 Series: 'configuration-ie3500.md'
   - Network as Code: 'netascode-config.md'
@@ -64,6 +68,7 @@ nav:
     - Security overview: 'security.md'
     - Credentials and rotation: 'security-credentials.md'
     - TLS and transport trust: 'security-tls.md'
+    - Worker endpoint access: 'worker-endpoint-access.md'
 - Operations:
   - Operations overview: 'operator-guide.md'
   - Maintain the CVK installation: 'installation-maintenance.md'
@@ -77,6 +82,7 @@ nav:
     - Recovery and retirement: 'topology-recovery.md'
   - NX-OS configuration recovery: 'nxos-recovery.md'
   - Observability: 'observability.md'
+  - Worker metrics discovery: 'worker-metrics-discovery.md'
   - Troubleshooting: 'troubleshooting.md'
   - Telemetry:
     - MDT subscriptions: 'telemetry.md'
@@ -105,8 +111,11 @@ nav:
   - Topology execution plan: 'topology-roadmap-execution.md'
 - Releases and archive:
   - Releases overview: 'releases/index.md'
-  - Corrected November candidate notes: 'releases/v2026.11.1.md'
-  - Corrected November preparation record: 'releases/v2026.11.1-readiness.md'
+  - December release notes: 'releases/v2026.12.0.md'
+  - December preparation record: 'releases/v2026.12.0-readiness.md'
+  - December AP assessment: 'releases/2026-12-ap-readiness.md'
+  - Published November notes: 'releases/v2026.11.1.md'
+  - November preparation record (historical): 'releases/v2026.11.1-readiness.md'
   - Rejected November candidate:
     - v2026.11.0 notes: 'releases/v2026.11.0.md'
     - v2026.11.0 preparation record: 'releases/v2026.11.0-readiness.md'

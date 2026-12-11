@@ -20,13 +20,14 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 )
 
-// +kubebuilder:validation:Enum=XE;XR;NXOS;OPENCONFIG;FAKE
+// +kubebuilder:validation:Enum=XE;XR;NXOS;AP;OPENCONFIG;FAKE
 type DeviceDriver string
 
 const (
 	DeviceDriverXE         DeviceDriver = "XE"
 	DeviceDriverXR         DeviceDriver = "XR"
 	DeviceDriverNXOS       DeviceDriver = "NXOS"
+	DeviceDriverAP         DeviceDriver = "AP"
 	DeviceDriverOPENCONFIG DeviceDriver = "OPENCONFIG"
 	DeviceDriverFAKE       DeviceDriver = "FAKE"
 )
@@ -112,7 +113,7 @@ type CiscoDeviceList struct {
 // +kubebuilder:validation:XValidation:rule="!has(oldSelf.physicalIdentity) || (has(self.physicalIdentity) && self.physicalIdentity == oldSelf.physicalIdentity)",message="physicalIdentity is write-once"
 type DeviceSpec struct {
 	// +kubebuilder:validation:Required
-	// +kubebuilder:validation:Enum=XE;XR;NXOS;OPENCONFIG;FAKE
+	// +kubebuilder:validation:Enum=XE;XR;NXOS;AP;OPENCONFIG;FAKE
 	Driver DeviceDriver `json:"driver" mapstructure:"driver"`
 
 	// Address is the management IP or hostname of the device.
@@ -142,7 +143,8 @@ type DeviceSpec struct {
 	// +kubebuilder:validation:Pattern=`^[A-Za-z0-9]([A-Za-z0-9._:/-]{0,126}[A-Za-z0-9])?$`
 	PhysicalIdentity string `json:"physicalIdentity,omitempty" mapstructure:"physicalIdentity,omitempty"`
 
-	// Port for device communication (default: 443 for TLS, 80 otherwise).
+	// Port for device communication. AP defaults to HTTPS on 8443.
+	// Other drivers default to 443 with TLS or 80 without TLS.
 	// +kubebuilder:validation:Optional
 	// +kubebuilder:validation:Minimum=1
 	// +kubebuilder:validation:Maximum=65535
@@ -231,6 +233,12 @@ type DeviceSpec struct {
 	// +kubebuilder:validation:Optional
 	// +kubebuilder:default=false
 	AllowUnsignedApps bool `json:"allowUnsignedApps,omitempty" mapstructure:"allowUnsignedApps"`
+
+	// AppArtifacts configures optional application artifact verification.
+	// Omission preserves Standard behavior without new dependencies. Verified
+	// requires a supported device delivery/checksum and durable recovery runtime.
+	// +kubebuilder:validation:Optional
+	AppArtifacts *AppArtifactConfig `json:"appArtifacts,omitempty" mapstructure:"appArtifacts,omitempty"`
 
 	// Transport selects the device channel used by declarative config
 	// drivers. IOS-XE defaults to RESTCONF and also supports NETCONF/gNMI.

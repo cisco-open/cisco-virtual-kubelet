@@ -1,0 +1,59 @@
+# Prometheus Operator and CRDs >= v0.79.0. This is a focused integration
+# example: merge the spec fields into your existing Prometheus/PrometheusAgent
+# resource while preserving its storage, version, resources and other settings.
+#
+# Pair with worker-podmonitor-values.yaml: Helm release cvk, namespace
+# cisco-vk-system, workers in cvk-devices and cvk-controllers. The main chart
+# grants this existing ServiceAccount GET /metrics and GET nodes/metrics for
+# edge-switch-virtual-node only. /metrics authorization is cluster-wide;
+# discovery selectors are not a tenant authorization boundary.
+#
+# Prerequisites owned by the monitoring administrator:
+# - ServiceAccount monitoring/cvk-prometheus, with list/watch Pods in only
+#   cvk-devices and cvk-controllers for API discovery. Keep any existing
+#   Prometheus discovery permissions needed for its other scrape jobs.
+# - Prometheus Operator selects this resource and can read PodMonitors and
+#   Secret cvk-worker-serving-ca (key ca.crt) in cisco-vk-system.
+# - Workers mount cvk-worker-serving-tls in their own namespaces, with a
+#   serving certificate valid for cvk-worker.example.internal.
+# - Network policy permits the selected scraper's required API/worker traffic.
+#
+# No token Secret is created. Do not copy a token into Helm values, replace the
+# API token with the worker-audience token, or mount the rotating token with
+# subPath. Do not make this credential-bearing ScrapeClass the global default.
+# Only trusted administrators may edit selected monitors or this class.
+apiVersion: monitoring.coreos.com/v1
+kind: Prometheus
+metadata:
+  name: cvk-prometheus
+  namespace: monitoring
+spec:
+  serviceAccountName: cvk-prometheus
+  # Retain the normal API-audience token used by Kubernetes Pod discovery.
+  # The additional projected token below is used only for worker HTTP requests.
+  automountServiceAccountToken: true
+  podMonitorNamespaceSelector:
+    matchLabels:
+      kubernetes.io/metadata.name: cisco-vk-system
+  podMonitorSelector:
+    matchLabels:
+      telemetry.cisco.vk/manager-namespace: cisco-vk-system
+      telemetry.cisco.vk/manager-name: cvk-cisco-virtual-kubelet
+  scrapeClasses:
+    - name: cvk-workers
+      default: false
+      authorization:
+        type: Bearer
+        credentialsFile: /var/run/secrets/cvk-worker/token
+  volumeMounts:
+    - name: cvk-worker-token
+      mountPath: /var/run/secrets/cvk-worker
+      readOnly: true
+  volumes:
+    - name: cvk-worker-token
+      projected:
+        sources:
+          - serviceAccountToken:
+              audience: cisco-vk-worker
+              expirationSeconds: 3600
+              path: token

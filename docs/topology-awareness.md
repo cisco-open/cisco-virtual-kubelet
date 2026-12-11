@@ -53,10 +53,13 @@ upgrade leaves, for enrolled devices.
 
 ## Scope and qualification
 
-These pages target `v2026.11.1`. October `v2026.10.0` contains the foundation;
-November introduces the staged activation, recovery and network-evidence
-extensions described here. Upgrade the matching CRDs, admission policies,
-chart, manager and workers together. Check [release records](releases/index.md)
+These pages target December `v2026.12.0`. October
+`v2026.10.0` introduced the foundation; November `v2026.11.1` introduced the
+staged activation, recovery and network-evidence extensions described here.
+December retains that topology scope and qualification. The new `AP` driver
+value is for [standalone/compatibility AP app hosting](configuration-ap.md).
+The AP driver does not support managed topology or IOS-XE software campaigns.
+Upgrade the matching CRDs, admission policies, chart, manager and workers together. Check [release records](releases/index.md)
 for publication status and [feature status](status.md) for qualification limits.
 
 Campaigns are IOS-XE-specific. Default `BlockIfRunning` blocks on live workloads;

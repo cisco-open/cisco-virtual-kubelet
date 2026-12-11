@@ -200,6 +200,8 @@ Selects a driver based on `spec.Driver`:
 - `NXOS` → NX-OS driver (NX-API CLI app-hosting and the initial NX-API
   REST/DME Network as Code config slice: `system`, `vlan`,
   `interface_ethernet`)
+- `AP` → Catalyst Access Point app-hosting through the AP's native IOx CAF API;
+  `container.image` must reference a prebuilt IOx package archive
 - `FAKE` → mock driver for testing
 - `XR`, `OPENCONFIG` → placeholders, currently unsupported
 
@@ -365,26 +367,28 @@ sequenceDiagram
     User->>API: Create Pod targeting the virtual node
     API->>VK: CreatePod
     VK->>Drv: DeployPod
-    Drv->>Dev: POST app-hosting config with RESTCONF
-
-    alt Flash package already on the device
-        Drv->>Dev: Install from flash path
-        Dev-->>Drv: DEPLOYED or RUNNING
-    else HTTP URL supported by the device
-        Drv->>Dev: Install from HTTP URL
-        Dev-->>Drv: DEPLOYED
-    else HTTP URL requires copy fallback
-        Drv->>Dev: Copy image to flash
-        Note over VK,Drv: Pod status reports PullingImage while the copy runs
-        Drv->>Dev: Install from copied flash path
-        Dev-->>Drv: DEPLOYED
+    alt Remote package URL
+        Drv->>Dev: Copy package to a fresh flash path
+        Dev-->>Drv: Confirmed synchronous copy completion
+        Note over Drv,Dev: Failed or unconfirmed copy stops before app configuration/install
+    else Preloaded device-local package
+        Note over Drv,Dev: Preserve the caller-owned package
     end
+
+    Drv->>Dev: POST app-hosting config with RESTCONF
+    Drv->>Dev: Install from local package path
+    Dev-->>Drv: DEPLOYED or RUNNING
 
     opt App is not already running
         Drv->>Dev: RPC activate
         Dev-->>Drv: ACTIVATED
         Drv->>Dev: RPC start
         Dev-->>Drv: RUNNING
+    end
+
+    opt Consumed temporary package with live ownership receipt
+        Drv->>Dev: RESTCONF delete exact owned tar
+        Drv->>Dev: Confirm exact-file absence
     end
 
     Drv->>Dev: Query oper-data for pod IP
@@ -396,6 +400,27 @@ sequenceDiagram
     end
     Drv-->>VK: Pod ready
 ```
+
+### Standard staging ownership
+
+Remote copy-first delivery allocates a random flash tar and records a live-worker
+ownership receipt only after filtered filesystem metadata and an exact-key query
+establish that it did not exist. The full device mutation guard covers allocation,
+copy, lifecycle and exact-file cleanup. A consumed package (native RUNNING),
+confirmed teardown, or definitive synchronous HTTP 4xx rejection permits cleanup;
+copy/delete uncertainty quarantines the receipt. Cleanup decodes the existing
+RESTCONF delete RPC and confirms absence; a cleanup failure retains the receipt
+and reports an error. Preloaded/explicit destinations are never adopted, and an
+active staging file cannot be reused as a caller-specified path. No filename-prefix
+sweep occurs. A replacement worker has no
+receipt-based deletion authority. Unsupported ownership observations retain an
+unowned unique tar while preserving Standard copy-first deployment. See
+[staging cleanup configuration](CONFIGURATION.md#standard-staging-cleanup).
+
+Standard image updates separately persist a source-reference and installation-path
+binding in app RunOpts. Native package observations must confirm that binding
+before it can identify a changed image; it grants no staging-file ownership or
+cleanup authority. See [Standard image updates](CONFIGURATION.md#updating-standard-app-images).
 
 ### Pod deletion flow
 
@@ -665,6 +690,8 @@ out-of-band changes, or ownership across Kubernetes clusters.
 | App config (delete) | DELETE | `/restconf/data/Cisco-IOS-XE-app-hosting-cfg:app-hosting-cfg-data/apps/app={id}` |
 | App oper-data | GET | `/restconf/data/Cisco-IOS-XE-app-hosting-oper:app-hosting-oper-data/app` |
 | App-hosting lifecycle and verification RPCs | POST | `/restconf/operations/Cisco-IOS-XE-rpc:app-hosting` |
+| Standard package copy / owned staging delete | POST | `/restconf/operations/Cisco-IOS-XE-rpc:copy`, `/restconf/operations/Cisco-IOS-XE-rpc:delete` |
+| Standard staging metadata / exact file | GET | `/restconf/data/Cisco-IOS-XE-platform-software-oper:cisco-platform-software/q-filesystem` (filtered metadata and keyed child) |
 | Device version | GET | `/restconf/data/Cisco-IOS-XE-native:native/version` |
 | CDP neighbors | GET | `/restconf/data/Cisco-IOS-XE-cdp-oper:cdp-neighbor-details` |
 | OSPF neighbors | GET | `/restconf/data/Cisco-IOS-XE-ospf-oper:ospf-oper-data` |

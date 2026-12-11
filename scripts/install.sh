@@ -17,7 +17,7 @@
 set -euo pipefail
 
 # Configuration
-PINNED_GO_VERSION="1.26.10"
+PINNED_GO_VERSION="1.26.12"
 if [[ -n "${GO_VERSION+x}" ]]; then
     GO_VERSION_EXPLICIT=true
 else
@@ -93,8 +93,10 @@ fi
 echo "Detected OS: $OS"
 echo ""
 
-# Return success only for an audited Go minor at or above its current security
-# floor. Do not accept end-of-life lines or unaudited future minor versions.
+# Return success only for a Go minor at or above the current security floor.
+# GO-2026-6859 requires Go 1.26.11 or 1.27.4; newer standard-library findings
+# require Go 1.26.12 or 1.27.5. Do not accept end-of-life lines or unaudited
+# future minor versions.
 # For example, go1.26.2 predates security fixes required by this release.
 go_version_is_supported() {
     local actual=${1#go}
@@ -106,8 +108,8 @@ go_version_is_supported() {
     actual_major=${BASH_REMATCH[1]}
     actual_minor=${BASH_REMATCH[2]}
     actual_patch=${BASH_REMATCH[3]}
-    (( actual_major == 1 && actual_minor == 26 && actual_patch >= 10 )) ||
-        (( actual_major == 1 && actual_minor == 27 && actual_patch >= 3 ))
+    (( actual_major == 1 && actual_minor == 26 && actual_patch >= 12 )) ||
+        (( actual_major == 1 && actual_minor == 27 && actual_patch >= 5 ))
 }
 
 # An explicit override is an exact toolchain selection, not merely a request
@@ -122,7 +124,7 @@ go_version_satisfies_request() {
 
 if [[ "$GO_VERSION_EXPLICIT" = true ]] &&
    ! go_version_is_supported "go${GO_VERSION}"; then
-    echo "Requested Go ${GO_VERSION} is outside the patched supported lines (go1.26.10+ or go1.27.3+)" >&2
+    echo "Requested Go ${GO_VERSION} is outside the patched supported lines (go1.26.12+ or go1.27.5+)" >&2
     exit 2
 fi
 
@@ -141,10 +143,10 @@ pinned_go_checksum() {
     local version=$1
     local arch=$2
     case "${version}/${arch}" in
-        1.26.10/amd64) echo ccfe7ae822d2c2f41f4fe7c956199967a4dac22d0ee0d2b2bfdb440aab3b20c5 ;;
-        1.26.10/arm64) echo 3f4227ce7b206a513e794f1393adb473a07b46e94d18bd15d1c684bbb7319797 ;;
-        1.27.3/amd64) echo 65efbc80fdc1fa2cd2631cad5b481777a68e8725f34e89f50fc6ac714e379b40 ;;
-        1.27.3/arm64) echo a06e99309dbcbdca1a8ccd2282c3ee146e55930886e26b4f1193269587165f49 ;;
+        1.26.12/amd64) echo 625e6b3f7170876645a980a9c5813c1bba8b3182ba2d06f002b8dcbb599b9f1f ;;
+        1.26.12/arm64) echo f9d17b1a3568a74cf5ff519f43de64dd6b90460fb0fc875324b3df8aba991428 ;;
+        1.27.5/amd64) echo 174b28eaedab04ef98bf14ee72d24122d14f66fcde618c76028b61d9f88fff91 ;;
+        1.27.5/arm64) echo 6646f0fca41f88090aef3ebbfc2b93a80b33c329f16f8a140302809eea0ebbdb ;;
         *)
             if [[ "$GO_SHA256" =~ ^[0-9a-f]{64}$ ]]; then
                 echo "$GO_SHA256"
@@ -322,7 +324,7 @@ if command -v go &> /dev/null; then
            [[ "${CURRENT_GO_VERSION#go}" != "$GO_VERSION" ]]; then
             echo -e "${RED}✗${NC} Go $CURRENT_GO_VERSION is installed, but exact Go ${GO_VERSION} was requested"
         else
-            echo -e "${RED}✗${NC} Go $CURRENT_GO_VERSION is outside the patched supported lines (go1.26.10+ or go1.27.3+)"
+            echo -e "${RED}✗${NC} Go $CURRENT_GO_VERSION is outside the patched supported lines (go1.26.12+ or go1.27.5+)"
         fi
         NEED_GO=true
         MISSING_DEPS=true
@@ -355,7 +357,7 @@ if [ "$MISSING_DEPS" = true ]; then
         echo ""
         echo "Options:"
         echo "  1. Run with --install-deps flag to auto-install"
-        echo "  2. Install the dependencies manually, including patched Go 1.26.10+ or 1.27.3+"
+        echo "  2. Install the dependencies manually, including patched Go 1.26.12+ or 1.27.5+"
         echo ""
         echo "For Ubuntu/Debian:"
         echo "  sudo apt install -y build-essential ca-certificates curl git"
@@ -373,7 +375,7 @@ fi
 # Verify the selected Go remains compatible after dependency installation.
 if ! command -v go &> /dev/null || \
    ! go_version_satisfies_request "$(go env GOVERSION)"; then
-    echo -e "${RED}Patched Go 1.26.10+ or 1.27.3+ is required.${NC}"
+    echo -e "${RED}Patched Go 1.26.12+ or 1.27.5+ is required.${NC}"
     if [[ "$GO_VERSION_EXPLICIT" = true ]]; then
         echo -e "${RED}The explicitly requested go${GO_VERSION} toolchain must be first on PATH.${NC}"
     fi

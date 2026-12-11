@@ -20,6 +20,8 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"net/url"
+	"path"
 	"strings"
 	"sync"
 	"testing"
@@ -44,6 +46,8 @@ type fakeNetworkClient struct {
 	postHook           func(path string, payload any) error
 	postWithResultHook func(path string, payload, result any) error
 	getHook            func(path string, result any) error
+	filesystemHook     func(path string, result any) error
+	stageFiles         map[string]bool
 	patchHook          func(path string, payload any) error
 	putHook            func(path string, payload any) error
 	deleteHook         func(path string) error
@@ -77,12 +81,52 @@ func (f *fakeNetworkClient) PostWithResult(_ context.Context, path string, paylo
 		}
 	}
 	if postHook != nil {
-		return postHook(path, payload)
+		if err := postHook(path, payload); err != nil {
+			return err
+		}
+	}
+	if path == "/restconf/operations/Cisco-IOS-XE-rpc:copy" || path == "/restconf/operations/Cisco-IOS-XE-rpc:delete" {
+		f.mu.Lock()
+		if f.stageFiles == nil {
+			f.stageFiles = map[string]bool{}
+		}
+		outer := payload.(map[string]any)
+		if path == "/restconf/operations/Cisco-IOS-XE-rpc:copy" {
+			f.stageFiles[pathBase(outer["Cisco-IOS-XE-rpc:copy"].(map[string]string)["destination-drop-node-name"])] = true
+		} else {
+			delete(f.stageFiles, pathBase(outer["Cisco-IOS-XE-rpc:delete"].(map[string]string)["filename-drop-node-name"]))
+		}
+		f.mu.Unlock()
+		output := result.(*appHostingRPCOutput)
+		output.Present = true
+		output.Result = "RPC request successful"
 	}
 	return nil
 }
 
+func pathBase(s string) string { return path.Base(s) }
 func (f *fakeNetworkClient) Get(_ context.Context, path string, result any, _ func([]byte, any) error) error {
+	if strings.HasPrefix(path, standardFilesystemPath) {
+		f.mu.Lock()
+		h := f.filesystemHook
+		if h != nil {
+			f.mu.Unlock()
+			return h(path, result)
+		}
+		if _, ok := result.(*standardFilesystemInventory); ok {
+			f.mu.Unlock()
+			return json.Unmarshal([]byte(`{"Cisco-IOS-XE-platform-software-oper:q-filesystem":[{"fru":"fru-rp","slot":0,"bay":0,"chassis":-1,"partitions":[{"name":"flash:","is-writable":true}]}]}`), result)
+		}
+		name := strings.Split(strings.Split(path, "/partition-content=")[1], "?")[0]
+		name, _ = url.PathUnescape(name)
+		exists := f.stageFiles[name]
+		f.mu.Unlock()
+		if !exists {
+			return &common.RESTCONFError{StatusCode: 404, ErrorTags: []string{"invalid-value"}}
+		}
+		b, _ := json.Marshal(map[string]any{"Cisco-IOS-XE-platform-software-oper:partition-content": []map[string]string{{"full-path": name, "type": "file"}}})
+		return json.Unmarshal(b, result)
+	}
 	f.mu.Lock()
 	h := f.getHook
 	f.mu.Unlock()
@@ -589,7 +633,7 @@ func TestActivateAndStartDoesNotStartBeforeActivated(t *testing.T) {
 
 func TestAuthFromSecret_Token(t *testing.T) {
 	secret := &v1.Secret{Data: map[string][]byte{"token": []byte("mytoken")}}
-	auth, err := authFromSecret(secret)
+	auth, err := authFromSecret(secret, "https://registry.example.com/package.tar")
 	if err != nil || auth == nil || auth.Token != "mytoken" {
 		t.Errorf("expected token=mytoken, got %+v, err=%v", auth, err)
 	}
@@ -609,7 +653,7 @@ func TestAuthFromSecret_DockerConfigJSON_UsernamePassword(t *testing.T) {
 		ObjectMeta: metav1.ObjectMeta{Name: "reg"},
 		Data:       map[string][]byte{".dockerconfigjson": raw},
 	}
-	auth, err := authFromSecret(secret)
+	auth, err := authFromSecret(secret, "https://registry.example.com/package.tar")
 	if err != nil || auth == nil || auth.Username != "user" || auth.Password != "pass" {
 		t.Errorf("expected user/pass, got %+v, err=%v", auth, err)
 	}
@@ -624,7 +668,7 @@ func TestAuthFromSecret_DockerConfigJSON_AuthField(t *testing.T) {
 	}
 	raw, _ := json.Marshal(dcj)
 	secret := &v1.Secret{Data: map[string][]byte{".dockerconfigjson": raw}}
-	auth, err := authFromSecret(secret)
+	auth, err := authFromSecret(secret, "https://registry.example.com/package.tar")
 	if err != nil || auth == nil || auth.Username != "user" || auth.Password != "pass" {
 		t.Errorf("expected user/pass from auth field, got %+v, err=%v", auth, err)
 	}
@@ -642,9 +686,166 @@ func TestAuthFromSecret_DockerConfigJSON_IdentityTokenPreferred(t *testing.T) {
 	}
 	raw, _ := json.Marshal(dcj)
 	secret := &v1.Secret{Data: map[string][]byte{".dockerconfigjson": raw}}
-	auth, err := authFromSecret(secret)
+	auth, err := authFromSecret(secret, "https://registry.example.com/package.tar")
 	if err != nil || auth == nil || auth.Token != "idtoken" {
 		t.Errorf("expected identity token preferred, got %+v, err=%v", auth, err)
+	}
+}
+
+func TestPullSecretCredentialsMatchDestination(t *testing.T) {
+	for _, test := range []struct {
+		name, key, source string
+		match             bool
+	}{
+		{"same-host", "registry.example.com", "https://registry.example.com/package.tar", true},
+		{"hostname-case", "REGISTRY.EXAMPLE.COM", "https://registry.example.com/package.tar", true},
+		{"wrong-host", "registry.example.com", "https://untrusted.example.net/package.tar", false},
+		{"host-suffix", "registry.example.com", "https://registry.example.com.untrusted.net/package.tar", false},
+		{"matching-port", "registry.example.com:5443", "https://registry.example.com:5443/package.tar", true},
+		{"different-port", "registry.example.com:5443", "https://registry.example.com:8443/package.tar", false},
+		{"unspecified-port", "registry.example.com", "https://registry.example.com:5443/package.tar", false},
+		{"explicit-default-port", "registry.example.com:443", "https://registry.example.com/package.tar", false},
+		{"ipv6", "[2001:db8::1]:5443", "https://[2001:db8::1]:5443/package.tar", true},
+		{"ipv6-other-port", "[2001:db8::1]:5443", "https://[2001:db8::1]:8443/package.tar", false},
+		{"https-key-over-http", "https://registry.example.com", "http://registry.example.com/package.tar", false},
+		{"http-key-over-https", "http://registry.example.com", "https://registry.example.com/package.tar", false},
+		{"schemeless-http", "registry.example.com", "http://registry.example.com/package.tar", true},
+		{"path-prefix", "https://registry.example.com/team", "https://registry.example.com/team/package.tar", true},
+		{"path-equal", "registry.example.com/team/", "https://registry.example.com/team", true},
+		{"path-sibling", "registry.example.com/team", "https://registry.example.com/team-other/package.tar", false},
+		{"path-case", "registry.example.com/Team", "https://registry.example.com/team/package.tar", false},
+		{"dot-traversal", "registry.example.com/team", "https://registry.example.com/team/../private.tar", false},
+		{"escaped-traversal", "registry.example.com/team", "https://registry.example.com/team/%2e%2e/private.tar", false},
+		{"escaped-separator", "registry.example.com/team", "https://registry.example.com/team%2fprivate.tar", false},
+		{"escaped-key", "registry.example.com/team%2fprivate", "https://registry.example.com/team/private/package.tar", false},
+		{"backslash", "registry.example.com/team", "https://registry.example.com/team/..\\private.tar", false},
+		{"duplicate-slash", "registry.example.com/team", "https://registry.example.com/team//private.tar", false},
+		{"key-with-userinfo", "https://user@registry.example.com", "https://registry.example.com/package.tar", false},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			raw, err := json.Marshal(map[string]any{"auths": map[string]any{test.key: map[string]string{"username": "scoped-user", "password": "scoped-password"}}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			driver := &XEDriver{}
+			driver.rememberPodResourceListers("apps", &fakeSecretNamespaceLister{secrets: map[string]*v1.Secret{
+				"pull": {ObjectMeta: metav1.ObjectMeta{Name: "pull", Namespace: "apps"}, Data: map[string][]byte{v1.DockerConfigJsonKey: raw}},
+			}}, nil)
+			got, err := driver.maybeAddAuthToURL(testCtx(), test.source, "apps", []v1.LocalObjectReference{{Name: "pull"}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			parsed, err := url.Parse(got)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !test.match {
+				if got != test.source || parsed.User != nil {
+					t.Fatal("credentials were sent outside their configured destination scope")
+				}
+				return
+			}
+			if parsed.User == nil {
+				t.Fatal("matching destination did not receive credentials")
+			}
+			password, _ := parsed.User.Password()
+			if parsed.User.Username() != "scoped-user" || password != "scoped-password" {
+				t.Fatal("matching destination received incorrect credentials")
+			}
+		})
+	}
+}
+
+func TestPullSecretCredentialsChooseMostSpecificDeterministicScope(t *testing.T) {
+	raw, err := json.Marshal(map[string]any{"auths": map[string]any{
+		"untrusted.example.net":                      map[string]string{"username": "foreign", "password": "foreign"},
+		"registry.example.com":                       map[string]string{"username": "host", "password": "host"},
+		"registry.example.com/team":                  map[string]string{"username": "team", "password": "team"},
+		"registry.example.com/team/releases":         map[string]string{"username": "schemeless", "password": "schemeless"},
+		"https://registry.example.com/team/releases": map[string]string{"username": "specific", "password": "specific"},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	secret := &v1.Secret{Data: map[string][]byte{v1.DockerConfigJsonKey: raw}}
+	for i := 0; i < 20; i++ {
+		auth, err := authFromSecret(secret, "https://registry.example.com/team/releases/package.tar")
+		if err != nil || auth == nil || auth.Username != "specific" {
+			t.Fatalf("credential selection was not deterministic and most-specific: %v", err)
+		}
+	}
+}
+
+func TestPullSecretCredentialsPreserveExplicitURLAndTokenBehavior(t *testing.T) {
+	explicit := "https://explicit:keep@packages.example.com/package.tar"
+	if got, err := (&XEDriver{}).maybeAddAuthToURL(testCtx(), explicit, "", []v1.LocalObjectReference{{Name: "unused"}}); err != nil || got != explicit {
+		t.Fatalf("explicit URL credentials were changed or unused Secrets were required: %v", err)
+	}
+	for _, data := range []map[string][]byte{
+		{"token": []byte("top-level-token")},
+		{v1.DockerConfigJsonKey: []byte(`{"auths":{"packages.example.com":{"identitytoken":"identity-token","username":"ignored","password":"ignored"}}}`)},
+	} {
+		driver := &XEDriver{}
+		driver.rememberPodResourceListers("apps", &fakeSecretNamespaceLister{secrets: map[string]*v1.Secret{
+			"pull": {ObjectMeta: metav1.ObjectMeta{Name: "pull", Namespace: "apps"}, Data: data},
+		}}, nil)
+		source := "https://packages.example.com/package.tar"
+		if got, err := driver.maybeAddAuthToURL(testCtx(), source, "apps", []v1.LocalObjectReference{{Name: "pull"}}); err != nil || got != source {
+			t.Fatalf("token credentials were unexpectedly embedded in URL: %v", err)
+		}
+	}
+}
+
+func TestPullSecretResolutionFailuresPreserveFallback(t *testing.T) {
+	const source = "https://packages.example.com/package.tar"
+	for _, test := range []struct {
+		name     string
+		refs     []v1.LocalObjectReference
+		wantAuth bool
+		wantErr  bool
+	}{
+		{name: "missing", refs: []v1.LocalObjectReference{{Name: "missing"}}, wantErr: true},
+		{name: "malformed", refs: []v1.LocalObjectReference{{Name: "malformed"}}, wantErr: true},
+		{name: "missing-and-unmatched", refs: []v1.LocalObjectReference{{Name: "missing"}, {Name: "unmatched"}}, wantErr: true},
+		{name: "malformed-and-unmatched", refs: []v1.LocalObjectReference{{Name: "malformed"}, {Name: "unmatched"}}, wantErr: true},
+		{name: "unmatched-is-anonymous", refs: []v1.LocalObjectReference{{Name: "unmatched"}}},
+		{name: "later-matching-secret", refs: []v1.LocalObjectReference{{Name: "missing"}, {Name: "malformed"}, {Name: "valid"}}, wantAuth: true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			driver := newTestDriver(&fakeNetworkClient{postHook: func(string, any) error {
+				t.Fatal("credential resolution failure reached a device mutation RPC")
+				return nil
+			}})
+			driver.rememberPodResourceListers("apps", &fakeSecretNamespaceLister{secrets: map[string]*v1.Secret{
+				"malformed": {ObjectMeta: metav1.ObjectMeta{Name: "malformed", Namespace: "apps"}, Data: map[string][]byte{v1.DockerConfigJsonKey: []byte(`{"auths":`)}},
+				"unmatched": {ObjectMeta: metav1.ObjectMeta{Name: "unmatched", Namespace: "apps"}, Data: map[string][]byte{v1.DockerConfigJsonKey: []byte(`{"auths":{"other.example.com":{"username":"foreign","password":"foreign"}}}`)}},
+				"valid":     {ObjectMeta: metav1.ObjectMeta{Name: "valid", Namespace: "apps"}, Data: map[string][]byte{v1.DockerConfigJsonKey: []byte(`{"auths":{"packages.example.com":{"username":"scoped","password":"private"}}}`)}},
+			}}, nil)
+			got, err := driver.maybeAddAuthToURL(testCtx(), source, "apps", test.refs)
+			if (err != nil) != test.wantErr {
+				t.Fatalf("credential resolution error = %v, wantErr %t", err, test.wantErr)
+			}
+			if test.wantErr {
+				if err.Error() != "unable to resolve imagePullSecrets" || got != source {
+					t.Fatal("credential resolution did not return the unchanged URL and a redacted error")
+				}
+				app := minimalAppConfig(source, v1.PullAlways, time.Second)
+				app.Metadata.PodNamespace = "apps"
+				app.Spec.ImagePullSecrets = test.refs
+				app.Spec.PackageDest = "flash:/test-package.tar"
+				if _, err := driver.stageStandardPackage(testCtx(), app, nil); err == nil {
+					t.Fatal("staging ignored unavailable pull credentials")
+				}
+				return
+			}
+			if test.wantAuth {
+				if got != "https://scoped:private@packages.example.com/package.tar" {
+					t.Fatal("an earlier failed Secret prevented a later usable credential")
+				}
+			} else if got != source {
+				t.Fatal("an unmatched credential changed an anonymous package URL")
+			}
+		})
 	}
 }
 
@@ -697,7 +898,7 @@ func TestRestconfUnmarshallerDecodesIOSXE2601AppHostingOperFields(t *testing.T) 
 
 // ── Install / recovery integration tests ─────────────────────────────────────
 
-func TestCreateAppHostingApp_PrimaryPullSucceeds(t *testing.T) {
+func TestCreateAppHostingApp_StagedSinglePhaseSucceeds(t *testing.T) {
 	fc := &fakeNetworkClient{
 		getHook: func(_ string, result any) error {
 			root, ok := result.(*Cisco_IOS_XEAppHostingOper_AppHostingOperData)
@@ -712,30 +913,30 @@ func TestCreateAppHostingApp_PrimaryPullSucceeds(t *testing.T) {
 	cfg := minimalAppConfig("http://registry.example.com/app.tar", v1.PullIfNotPresent, 200*time.Millisecond)
 
 	if err := d.CreateAppHostingApp(context.Background(), cfg); err != nil {
-		t.Errorf("expected success on primary pull, got: %v", err)
+		t.Errorf("expected success after staged install, got: %v", err)
 	}
 	if d.isPodRecovering("test-uid") {
-		t.Error("pod should not be marked recovering after primary success")
+		t.Error("pod should not be marked recovering after staged install")
 	}
 }
 
-func TestCreateAppHostingApp_PolicyNeverNoFallback(t *testing.T) {
-	fc := &fakeNetworkClient{
-		getHook: func(_ string, result any) error { return nil }, // always empty → timeout
-	}
-	d := newTestDriver(fc)
-	cfg := minimalAppConfig("http://registry.example.com/app.tar", v1.PullNever, 50*time.Millisecond)
-
-	err := d.CreateAppHostingApp(context.Background(), cfg)
-	if err == nil {
-		t.Error("expected error with PullNever after timeout, got nil")
-	}
-	if d.isPodRecovering("test-uid") {
-		t.Error("pod should not be marked recovering when PullNever")
+func TestCreateAppHostingApp_PolicyNeverRejectsRemoteBeforeDeviceAccess(t *testing.T) {
+	for _, source := range []string{"http://registry.example.com/app.tar", "https://registry.example.com/app.tar", "ftp://registry.example.com/app.tar", "tftp://registry.example.com/app.tar", "scp://registry.example.com/app.tar"} {
+		t.Run(source, func(t *testing.T) {
+			// A nil client makes any accidental remote access fail the test.
+			d := newTestDriver(nil)
+			cfg := minimalAppConfig(source, v1.PullNever, time.Second)
+			if err := d.CreateAppHostingApp(context.Background(), cfg); err == nil {
+				t.Fatal("remote package accepted with PullNever")
+			}
+			if d.isPodRecovering("test-uid") {
+				t.Fatal("pod marked recovering despite rejected transfer")
+			}
+		})
 	}
 }
 
-func TestCreateAppHostingApp_FallbackCopyFailure(t *testing.T) {
+func TestCreateAppHostingApp_CopyFailure(t *testing.T) {
 	copyErr := errors.New("network unreachable")
 	fc := &fakeNetworkClient{
 		getHook: func(_ string, result any) error { return nil }, // empty → timeout
@@ -747,7 +948,7 @@ func TestCreateAppHostingApp_FallbackCopyFailure(t *testing.T) {
 		},
 	}
 	d := newTestDriver(fc)
-	cfg := minimalAppConfig("http://registry.example.com/app.tar", v1.PullAlways, 50*time.Millisecond)
+	cfg := minimalDockerResourceConfig("http://registry.example.com/app.tar", v1.PullAlways, 50*time.Millisecond)
 
 	err := d.CreateAppHostingApp(context.Background(), cfg)
 	if err == nil {
@@ -758,9 +959,9 @@ func TestCreateAppHostingApp_FallbackCopyFailure(t *testing.T) {
 	}
 }
 
-func TestCreateAppHostingApp_FallbackCopyAfterPrimaryTimeout(t *testing.T) {
-	// stage 0 → empty oper data (primary RUNNING wait times out)
-	// stage 1 → DEPLOYED (after copy RPC + install; during DEPLOYED wait in copyFallbackToFlash)
+func TestCreateAppHostingApp_CopyThenLocalInstall(t *testing.T) {
+	// stage 0 → no staged package; copy must run before any install
+	// stage 1 → DEPLOYED after the successful copy and local install
 	// stage 2 → ACTIVATED (after ActivateApp)
 	// stage 3 → RUNNING (after StartApp)
 	var (
@@ -813,10 +1014,10 @@ func TestCreateAppHostingApp_FallbackCopyAfterPrimaryTimeout(t *testing.T) {
 	}
 
 	d := newTestDriver(fc)
-	cfg := minimalAppConfig("http://registry.example.com/app.tar", v1.PullAlways, 50*time.Millisecond)
+	cfg := minimalDockerResourceConfig("http://registry.example.com/app.tar", v1.PullAlways, 50*time.Millisecond)
 
 	if err := d.CreateAppHostingApp(context.Background(), cfg); err != nil {
-		t.Errorf("expected success via copy fallback, got: %v", err)
+		t.Errorf("expected success via staged copy, got: %v", err)
 	}
 
 	mu.Lock()
@@ -826,85 +1027,7 @@ func TestCreateAppHostingApp_FallbackCopyAfterPrimaryTimeout(t *testing.T) {
 		t.Errorf("expected to reach stage 3 (copy + activate/start), got stage %d", finalStage)
 	}
 	if d.isPodRecovering("test-uid") {
-		t.Error("recovering flag should be cleared after successful fallback")
-	}
-}
-
-func TestCopyFallbackDoesNotDisruptAcceptedCachedInstall(t *testing.T) {
-	const cfgPath = "/restconf/data/Cisco-IOS-XE-app-hosting-cfg:app-hosting-cfg-data/apps"
-	cacheSubmitted := false
-	installs, copies, deletes := 0, 0, 0
-	fc := &fakeNetworkClient{
-		getHook: func(_ string, result any) error {
-			root := result.(*Cisco_IOS_XEAppHostingOper_AppHostingOperData)
-			if cacheSubmitted {
-				*root = *operResponse("test-app", "INSTALLING")
-			}
-			return nil
-		},
-		postHook: func(path string, payload any) error {
-			switch path {
-			case appHostingRPCPath:
-				if payload.(map[string]interface{})["install"] != nil {
-					installs++
-					cacheSubmitted = true
-				}
-			case "/restconf/operations/Cisco-IOS-XE-rpc:copy":
-				copies++
-			}
-			return nil
-		},
-		deleteHook: func(string) error { deletes++; return nil },
-	}
-	d := newTestDriver(fc)
-	cfg := minimalDockerResourceConfig("https://registry.example/app.tar", v1.PullIfNotPresent, time.Minute)
-	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
-	defer cancel()
-	err := d.copyFallbackToFlash(ctx, cfg, cfgPath, v1.PullIfNotPresent, time.Minute)
-	if err == nil || !strings.Contains(err.Error(), "refusing destructive fallback") {
-		t.Fatalf("error=%v, want accepted-install convergence failure", err)
-	}
-	if installs != 1 || copies != 0 || deletes != 1 {
-		t.Fatalf("installs=%d copies=%d deletes=%d, want 1/0/1 (initial cleanup only)", installs, copies, deletes)
-	}
-}
-
-func TestCopyFallbackDoesNotDisruptAmbiguousCachedInstall(t *testing.T) {
-	const cfgPath = "/restconf/data/Cisco-IOS-XE-app-hosting-cfg:app-hosting-cfg-data/apps"
-	installs, copies, deletes := 0, 0, 0
-	fc := &fakeNetworkClient{
-		getHook: func(_ string, _ any) error { return nil },
-		postWithResultHook: func(path string, payload, result any) error {
-			if path != appHostingRPCPath {
-				return nil
-			}
-			input := payload.(map[string]any)["Cisco-IOS-XE-rpc:app-hosting"].(map[string]any)
-			if input["install"] != nil {
-				installs++
-				response := result.(*appHostingRPCOutput)
-				response.Result = "RPC request successful"
-				response.Present = true
-			}
-			return nil
-		},
-		postHook: func(path string, _ any) error {
-			if path == "/restconf/operations/Cisco-IOS-XE-rpc:copy" {
-				copies++
-			}
-			return nil
-		},
-		deleteHook: func(string) error { deletes++; return nil },
-	}
-	d := newTestDriver(fc)
-	cfg := minimalDockerResourceConfig("https://registry.example/app.tar", v1.PullIfNotPresent, time.Minute)
-	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
-	defer cancel()
-	err := d.copyFallbackToFlash(ctx, cfg, cfgPath, v1.PullIfNotPresent, time.Minute)
-	if err == nil || !strings.Contains(err.Error(), "refusing destructive fallback") {
-		t.Fatalf("error=%v, want ambiguous-install convergence failure", err)
-	}
-	if installs != 1 || copies != 0 || deletes != 1 {
-		t.Fatalf("installs=%d copies=%d deletes=%d, want 1/0/1 (initial cleanup only)", installs, copies, deletes)
+		t.Error("pod should not be marked recovering after successful staged install")
 	}
 }
 
@@ -1078,8 +1201,8 @@ func TestCreateAppHostingApp_ConfigAlreadyExistsFailsClosedWithoutValidState(t *
 	}
 }
 
-func TestCreateAppHostingApp_DockerResource_HTTPPrimarySuccess(t *testing.T) {
-	// DockerResource + HTTP: device pull succeeds → DEPLOYED → ActivateApp → wait ACTIVATED → StartApp → RUNNING
+func TestCreateAppHostingApp_DockerResource_StagedSuccess(t *testing.T) {
+	// DockerResource + HTTP: copy → local install → DEPLOYED → activate → start → RUNNING
 	var (
 		mu        sync.Mutex
 		rpcOrder  []string
@@ -1140,8 +1263,8 @@ func TestCreateAppHostingApp_DockerResource_HTTPPrimarySuccess(t *testing.T) {
 	}
 }
 
-func TestCreateAppHostingApp_DockerResource_HTTPFallbackCopy(t *testing.T) {
-	// DockerResource + HTTP: device pull times out → copy fallback → ActivateApp → ACTIVATED → StartApp → RUNNING
+func TestCreateAppHostingApp_DockerResource_CopyThenLocalInstall(t *testing.T) {
+	// DockerResource + HTTP: stage successfully before local install and explicit activation/start
 	var (
 		mu    sync.Mutex
 		stage int // 0=empty, 1=DEPLOYED (after copy), 2=ACTIVATED, 3=RUNNING
@@ -1192,7 +1315,7 @@ func TestCreateAppHostingApp_DockerResource_HTTPFallbackCopy(t *testing.T) {
 	cfg := minimalDockerResourceConfig("http://registry.example.com/app.tar", v1.PullAlways, 50*time.Millisecond)
 
 	if err := d.CreateAppHostingApp(context.Background(), cfg); err != nil {
-		t.Errorf("expected success via DockerResource copy fallback, got: %v", err)
+		t.Errorf("expected success via staged DockerResource install, got: %v", err)
 	}
 
 	mu.Lock()

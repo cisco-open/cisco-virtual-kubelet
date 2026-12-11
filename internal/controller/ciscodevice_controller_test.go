@@ -31,6 +31,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
+	"k8s.io/apimachinery/pkg/util/intstr"
 	utilruntime "k8s.io/apimachinery/pkg/util/runtime"
 	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
 	"k8s.io/client-go/tools/record"
@@ -242,7 +243,7 @@ func assertVKAccessGone(t *testing.T, ctx context.Context, r *CiscoDeviceReconci
 func nonTelemetryEnv(env []corev1.EnvVar) []corev1.EnvVar {
 	out := make([]corev1.EnvVar, 0, len(env))
 	for _, item := range env {
-		if isTelemetryEnvName(item.Name) || isDownwardAPIEnvName(item.Name) {
+		if isTelemetryEnvName(item.Name) || isDownwardAPIEnvName(item.Name) || item.Name == envWorkerTokenAudience || item.Name == envWorkerClientCAFile {
 			continue
 		}
 		out = append(out, item)
@@ -402,6 +403,44 @@ func TestReconcile_CreatesDeployment(t *testing.T) {
 		gotDevice.Status.NetAsCode.Type != ciskov1.NetAsCodeModelDeviceCentric ||
 		gotDevice.Status.NetAsCode.Stripe != "iosxe" {
 		t.Fatalf("NetAsCode status=%+v, want iosxe device-centric", gotDevice.Status.NetAsCode)
+	}
+}
+
+func TestReconcile_APWorkerCannotSurgeDuringRollout(t *testing.T) {
+	device := newDevice("ap", "default")
+	device.Spec.Driver = ciskov1.DeviceDriverAP
+	r := reconcilerFor(t, device)
+	ctx := context.Background()
+	request := reconcileRequest(device.Namespace, device.Name)
+	key := types.NamespacedName{Namespace: device.Namespace, Name: device.Name + deploymentSuffix}
+	var deployment appsv1.Deployment
+	check := func() {
+		t.Helper()
+		if _, err := r.Reconcile(ctx, request); err != nil {
+			t.Fatal(err)
+		}
+		deployment = appsv1.Deployment{}
+		if err := r.Get(ctx, key, &deployment); err != nil {
+			t.Fatal(err)
+		}
+		if strategy := deployment.Spec.Strategy; strategy.Type != appsv1.RecreateDeploymentStrategyType || strategy.RollingUpdate != nil {
+			t.Fatalf("AP worker strategy must prevent overlapping writers, got %#v", strategy)
+		}
+	}
+	check()
+
+	// Reconcile an existing compatibility worker when its controller image changes.
+	deployment.Spec.Strategy = appsv1.DeploymentStrategy{
+		Type:          appsv1.RollingUpdateDeploymentStrategyType,
+		RollingUpdate: &appsv1.RollingUpdateDeployment{MaxSurge: ptr.To(intstr.FromInt(1))},
+	}
+	if err := r.Update(ctx, &deployment); err != nil {
+		t.Fatal(err)
+	}
+	r.Image = "cisco-vk:updated"
+	check()
+	if got := deployment.Spec.Template.Spec.Containers[0].Image; got != r.Image {
+		t.Fatalf("updated AP worker image = %q, want %q", got, r.Image)
 	}
 }
 

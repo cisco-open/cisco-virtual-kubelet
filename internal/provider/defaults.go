@@ -22,6 +22,7 @@ import (
 	"strings"
 
 	ciskov1 "github.com/cisco/virtual-kubelet-cisco/api/v1alpha1"
+	"github.com/cisco/virtual-kubelet-cisco/internal/drivers/common"
 	"github.com/cisco/virtual-kubelet-cisco/internal/topology"
 	"github.com/virtual-kubelet/virtual-kubelet/log"
 	v1 "k8s.io/api/core/v1"
@@ -93,18 +94,28 @@ func GetInitialNodeSpecWithTopologyMode(
 	conditions := InitNodeConditions()
 	maxPods := effectiveMaxPods(deviceSpec)
 	capacity := initNodeCapacity(maxPods)
+	if driver == ciskov1.DeviceDriverAP {
+		capacity = initManagedNodeCapacity(maxPods, true)
+	}
 	var capacityErr error
 	if mode == topology.ProjectionModeManaged {
 		maxPods = rawMaxPods(deviceSpec)
 		capacityErr = topology.ValidateManagedMaxPods(maxPods)
 		capacity = initManagedNodeCapacity(maxPods, capacityErr == nil)
+	}
+	if mode == topology.ProjectionModeManaged || driver == ciskov1.DeviceDriverAP {
 		for i := range conditions {
 			if conditions[i].Type != v1.NodeReady {
 				continue
 			}
 			conditions[i].Status = v1.ConditionUnknown
-			conditions[i].Reason = "ManagedHealthUnobserved"
-			conditions[i].Message = "managed device health has not yet been observed"
+			if driver == ciskov1.DeviceDriverAP {
+				conditions[i].Reason = "APHealthUnobserved"
+				conditions[i].Message = "waiting for an AP application inventory observation"
+			} else {
+				conditions[i].Reason = "ManagedHealthUnobserved"
+				conditions[i].Message = "managed device health has not yet been observed"
+			}
 		}
 	}
 	labels, labelErr := normalizedNodeLabels(resolvedNodeName, deviceSpec, mode)
@@ -236,6 +247,8 @@ type nodePlatformInfo struct {
 
 func nodePlatformMetadata(driver ciskov1.DeviceDriver) nodePlatformInfo {
 	switch driver {
+	case ciskov1.DeviceDriverAP:
+		return nodePlatformInfo{Label: "cisco-ap", LegacyTopology: "cisco-ap", OSImage: "Catalyst AP (IOx)"}
 	case ciskov1.DeviceDriverNXOS:
 		return nodePlatformInfo{Label: "cisco-nxos", LegacyTopology: "cisco-nxos", OSImage: "NX-OS"}
 	case ciskov1.DeviceDriverXR:
@@ -284,6 +297,9 @@ func initManagedNodeCapacity(maxPods int64, valid bool) v1.ResourceList {
 }
 
 func effectiveMaxPods(deviceSpec *ciskov1.DeviceSpec) int64 {
+	if deviceSpec != nil && deviceSpec.Driver == ciskov1.DeviceDriverAP {
+		return common.APMaxPods(deviceSpec.MaxPods)
+	}
 	if deviceSpec != nil && deviceSpec.MaxPods > 0 {
 		return int64(deviceSpec.MaxPods)
 	}

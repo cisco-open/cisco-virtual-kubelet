@@ -13,6 +13,7 @@ For device-side prerequisites (IOS-XE CLI config, DHCP pools, VLANs, etc.) and p
 
 - [Catalyst 8000V](configuration-cat8000v.md) — VirtualPortGroup install
 - [Catalyst 9000](configuration-cat9000.md) — AppGigabitEthernet install (access and trunk)
+- [Catalyst AP](configuration-ap.md) — native IOx app hosting (opt-in Alpha)
 
 ## Minimal spec
 
@@ -67,8 +68,10 @@ below. See the [CLI reference](cisco-vk-cli.md#cisco-vk-run) for the full list.
 | `--config` / `-c` | — | `/etc/virtual-kubelet/config.yaml` | Device config path |
 | `--kubeconfig` | `KUBECONFIG` | in-cluster | kubeconfig path |
 | `--log-level` | `LOG_LEVEL` | `device.logLevel`, then `info` | Resolution: flag → environment → device setting → `info`; accepts `debug`, `info`, `warn`/`warning`, or `error`. |
-| `--tls-cert-file` | — | `/etc/virtual-kubelet/tls/tls.crt` | Kubelet HTTPS listener certificate; if both files are absent, generate a self-signed pair under `/var/lib/virtual-kubelet/tls/`. |
-| `--tls-key-file` | — | `/etc/virtual-kubelet/tls/tls.key` | Kubelet HTTPS listener key; exactly one file being present is an error. |
+| `--tls-cert-file` | — | `/etc/virtual-kubelet/tls/tls.crt` | Worker HTTPS listener certificate; if both files are absent, generate a self-signed pair under `/var/lib/virtual-kubelet/tls/`. |
+| `--tls-key-file` | — | `/etc/virtual-kubelet/tls/tls.key` | Worker HTTPS listener key; exactly one file being present is an error. |
+| — | `CISCO_VK_WORKER_TOKEN_AUDIENCE` | `cisco-vk-worker` | Audience required for incoming worker endpoint bearer tokens; independent of the worker's Kubernetes API token. |
+| — | `CISCO_VK_WORKER_CLIENT_CA_FILE` | unset | Optional explicit client-auth CA file. Restart workers after rotation; see [Worker endpoint access](worker-endpoint-access.md). |
 | — | `VK_DEVICE_PASSWORD` | — | Device password. Overrides `device.password` from the config file. Set by the controller when `credentialSecretRef` is used. |
 
 ## Configuration fields
@@ -77,9 +80,9 @@ below. See the [CLI reference](cisco-vk-cli.md#cisco-vk-run) for the full list.
 
 | Field | Type | Required | Default | Notes |
 |---|---|---|---|---|
-| `driver` | enum | yes | — | `XE`, `NXOS`, `XR`, `OPENCONFIG`, `FAKE`. `XE` is the broadest production driver. `NXOS` supports NX-API CLI app-hosting plus the initial NX-API REST/DME `NXOSConfig` Network as Code slice (`system`, `feature`, `feature_set`, `vlan`, `interface_ethernet`). `XR` and `OPENCONFIG` remain reserved placeholders. |
+| `driver` | enum | yes | — | `XE`, `NXOS`, `AP`, `XR`, `OPENCONFIG`, `FAKE`. `AP` supports [native IOx app hosting](configuration-ap.md) as an opt-in Alpha feature. `XE` is the broadest production driver. `NXOS` supports NX-API CLI app-hosting plus the initial NX-API REST/DME `NXOSConfig` Network as Code slice (`system`, `feature`, `feature_set`, `vlan`, `interface_ethernet`). `XR` and `OPENCONFIG` remain reserved placeholders. |
 | `address` | string | yes | — | Management IP or hostname |
-| `port` | int (1–65535) | no | 443 (TLS) / 80 | Device API port. IOS-XE uses RESTCONF/NETCONF/gNMI depending on transport; NX-OS uses NX-API CLI and NX-API REST/DME over HTTP(S). |
+| `port` | int (1–65535) | no | AP: 8443; otherwise 443 (TLS) / 80 | Device API port. AP always uses HTTPS. IOS-XE uses RESTCONF/NETCONF/gNMI depending on transport; NX-OS uses NX-API CLI and NX-API REST/DME over HTTP(S). |
 | `username` | string | yes | — | Device username |
 | `password` | string | no | — | Device password. **Do not set in controller mode** — use `credentialSecretRef` instead. |
 | `credentialSecretRef` | LocalObjectReference | no | — | Reference to a `Secret` in the same namespace containing key `password`. See [Security](security-credentials.md#credential-injection). |
@@ -397,7 +400,7 @@ spec:
     The container image reference can be either:
 
     - **A flash path** (`flash:/...`, `bootflash:/...`) — image tar must be pre-loaded on the device.
-    - **An HTTP(S) URL** — the VK attempts a device-native pull first; if the platform cannot pull, it downloads the image itself and installs from flash (see [Image delivery](#image-delivery) below).
+    - **An HTTP(S) URL** — the VK requests a device-side copy and confirms completion before installing from flash (see [Image delivery](#image-delivery) below).
 
     A registry reference such as `nginx:latest` is not accepted. To serve registry images to devices, see [Image Distribution](image-distribution.md).
 
@@ -405,27 +408,109 @@ spec:
 
 ## Image delivery
 
-By default the VK passes the container image URL directly to the IOS-XE install RPC and waits for the app to reach `RUNNING`. On platforms that support device-native HTTP pulls, no extra steps are needed.
+Standard remains the default and uses the existing Pod image reference. It
+requires no user-supplied artifact descriptors, installation journal or additional
+device configuration. For remote package URLs, CVK first asks the device to
+download to an explicit flash path using the existing synchronous RESTCONF `copy` RPC. CVK
+requires its qualified completion response before configuring the app, installing
+from that local path, activating or starting it. A failed or ambiguous copy stops
+this flow; CVK does not retry installation from an unchecked cache filename.
 
-To deploy images from Docker Hub, GHCR, or a private registry, see [Image Distribution](image-distribution.md).
+This ordering addresses IOS-XE reporting `DEPLOYED` after a failed URL download
+while reusing older package data. App operational state alone cannot prove that
+the requested package was downloaded. Device-local package references retain
+their preloaded workflow. Remote delivery therefore requires device permission
+for the existing copy RPC and writable flash space. Existing apps are not
+automatically replaced when a worker is upgraded. Roll out a new Pod to replace
+an affected installation. Copy completion does not provide a package digest or
+signature check; select optional [Verified artifact delivery](verified-artifact-preflight.md)
+when package identity and durable installation evidence are required.
 
-On platforms that cannot pull from HTTP URLs, the VK automatically falls back to a **copy-then-install** path: it downloads the image to device flash via the `copy` RESTCONF RPC, then reinstalls from the local flash path. This fallback can take several minutes (the copy RPC is synchronous and blocks until the device finishes downloading).
+The synchronous copy response must contain `RPC request successful`. Empty,
+malformed or unrecognized responses stop delivery, including HTTP 2xx replies.
+This completion contract has historical IOS-XE 17.18 evidence; qualify the
+extracted change on the target firmware before deployment.
+
+To prepare registry images from Docker Hub, GHCR, or a private registry for delivery, see [Image Distribution](image-distribution.md).
 
 ### `imagePullPolicy`
 
-Behaves analogously to the Kubernetes `imagePullPolicy` field, with one important platform constraint:
-
-**IOS-XE App Hosting does not cache images on flash when using the device-native pull path.** When the device installs an app directly from an HTTP URL (`app-hosting install appid ... package <url>`), the image is fetched and loaded into the container runtime without leaving a copy on flash. This means `IfNotPresent` and `Always` are **functionally identical on the device-native pull path** — the image is always re-downloaded from the URL on each deploy.
-
-The `IfNotPresent` flash-cache optimization only applies to the **copy fallback path**: if the VK previously copied a tar to flash (because the device-native pull timed out), that cached copy is reused on subsequent deploys.
-
-| Value | Behaviour |
+| Value | Behaviour for Standard app packages |
 |---|---|
-| `Always` | Always attempt device-native pull; if that times out, always re-download via copy RPC. The flash cache is never reused. |
-| `IfNotPresent` (default) | Always attempt device-native pull first. If that times out, try installing from a previously cached flash tar before re-downloading. **If the device-native pull succeeds, no flash cache is created and no difference from `Always` is observable.** |
-| `Never` | Image must already exist on flash. HTTP URLs are rejected immediately — no install RPC is issued. |
+| `Always` | A new remote installation must successfully copy the URL to flash before installation. |
+| `IfNotPresent` (default) | Existing apps can continue through lifecycle reconciliation. A new remote installation must successfully copy; a filename alone does not establish a reusable cache entry. |
+| `Never` | Reference a package already present on the device. Remote URLs are rejected before installation. |
 
-To reliably benefit from `IfNotPresent` caching, deliberately use the copy path: either configure a short `imagePullPolicy` timeout so the device-native pull always times out quickly (triggering copy fallback), or pre-stage the image using `imagePullPolicy: Never` with a flash path after a first manual copy.
+For a new remote app, `IfNotPresent` therefore performs the same transfer as
+`Always`. Offline deployment uses a preloaded device-local path with `Never`.
+These package policies are separate from the Kubernetes image pull policy used
+to launch the CVK worker itself. Normal device mutation guards remain in effect
+after errors and worker restarts; do not clear their Leases to accelerate retries.
+
+### Updating Standard app images
+
+Changing a container's image reference replaces only that container's app when
+CVK can establish which image is installed. For newly recorded installations,
+CVK compares the exact source reference with a device-persisted binding to the
+native installed package path. An unchanged reference leaves a healthy app
+running. Changing the bytes served at an unchanged URL is not detected; use
+immutable, versioned references for updates.
+
+The binding reserves one of the device's 30 RunOpts lines and contains SHA-256
+digests of the source reference and installation path. It stores no raw URL or
+credentials and does not verify package contents. CVK checks the binding against
+native package information before using it, including after a worker restart.
+Missing, inconsistent or unsettled observations return an error and preserve
+the existing app instead of guessing its image.
+
+Older remote installations may report only a local staging path or explicit
+package destination, without a binding to the original source. CVK cannot safely
+infer their source from that filename or from Pod status. If an update reports
+that the legacy app has no source image identity, explicitly recreate the Pod
+with the intended image; a worker upgrade alone does not replace the app.
+
+!!! note "Device qualification required"
+    Qualify image updates on the target IOS-XE firmware before deployment.
+    Verify native package identity and binding persistence across unchanged-image
+    updates, changed-image replacement, worker restarts and failed-install retries.
+    Passing unit tests alone does not establish this device behavior.
+
+### Standard staging cleanup
+
+For a new remote installation without `cisco.io/apphost-package-dest`, CVK uses a
+fresh random `flash:/cvk-stage-<uuid>.tar` destination. Qualified filesystem
+observations must prove it absent before CVK records ownership. CVK automatically
+removes the owned temporary file after native RUNNING or confirmed app teardown;
+a definitive synchronous HTTP 4xx rejection also permits partial-download cleanup.
+Each active transfer/install attempt protects its staging files through the
+configuration and install handoff. Concurrent or delayed status observations
+cannot authorize cleanup of a newer attempt's package.
+Deletion uses the existing RESTCONF `delete` RPC and confirms exact-file absence.
+Automatic cleanup requires permission for that RPC; a cleanup failure retains
+the receipt/file and reports an error instead of assuming deletion succeeded.
+
+Historical [C9K staging qualification](evidence/standard-iosxe-2026-11-06-staging-cleanup/README.md)
+documents earlier upgrade, rollback and cleanup behavior. It does not qualify
+the image-binding changes described above on a target firmware.
+
+Local/preloaded paths and explicit package destinations remain caller-owned and
+are retained, including filenames that resemble CVK temporary files. An explicit
+destination or local path that aliases an actively owned or deleting staging
+file is rejected; it cannot overwrite or adopt another in-flight installation.
+CVK never sweeps a directory or adopts legacy files by prefix. Normal device mutation
+guards also cover cleanup. Copy/delete uncertainty and unconsumed installs retain
+the file; cleanup failures are logged and preserve normal safety fences.
+Ownership receipts exist only in the live worker: a replacement worker preserves
+unreceipted files for operator inspection. If ownership cannot be established
+because qualified filesystem observations are unavailable, ordinary copy-first
+delivery proceeds to a unique unowned destination, logs a warning and retains it.
+No additional staging configuration is required.
+
+Installed apps and temporary tars have separate lifecycles: the tar can be
+removed while the app runs. Deployment-history rollback makes a new copy from
+the prior image URL, so keep immutable versioned packages available at stable
+URLs, or retain an explicit/preloaded local package. Automatic cleanup is not a
+persistent rollback cache, cryptographic identity check or crash-orphan sweeper.
 
 ### `imagePullSecrets`
 
@@ -439,16 +524,26 @@ spec:
 
 The referenced Secret should be of type `kubernetes.io/dockerconfigjson` or contain a `token` key. The VK tries the following fields in priority order: `token` key → `.dockerconfigjson` `identitytoken` → `.dockerconfigjson` `registrytoken` → `.dockerconfigjson` `username`/`password` → `.dockerconfigjson` `auth` (base64 `user:pass`).
 
+Secret and ConfigMap references are resolved only in the Pod's namespace, including
+image updates and recovery after a worker restart. Docker config credentials must
+match the package URL's host and port; a credential entry with a path applies only
+within that path. An entry for another host is never attached to the download URL.
+If no entry matches, delivery proceeds without injected credentials. Explicit URL
+credentials retain their existing behavior. Use HTTPS for authenticated downloads:
+HTTP remains supported, but does not protect credentials or package contents in
+transit. Token credentials cannot be applied because the copy RPC has no header
+field; use a supported basic-auth endpoint instead.
+
 !!! note
-    Authentication is applied only to the copy RPC (device-initiated download). The device-native pull path does not support credential injection via this mechanism.
+    Authentication is applied to the copy RPC, where the device initiates the download. Namespace/credential resolution errors stop an image update before removing the existing app. Transfer failures can still occur after teardown.
 
 ### Pod annotations for the copy path
 
-Two optional annotations tune the copy fallback behaviour:
+Two optional annotations tune the delivery path; neither is required for Standard:
 
 | Annotation | Default | Description |
 |---|---|---|
-| `cisco.io/apphost-package-dest` | `flash:/virtual-kubelet/<app-id>.tar` | On-device flash path where the image is copied. Must use an IOS-XE filesystem prefix (`flash:`, `bootflash:`, `harddisk:`, `usb:`, `nvram:`); each path segment may contain only ASCII letters, digits, `-`, `.`, `_`, or `~`. |
+| `cisco.io/apphost-package-dest` | Automatic unique `flash:/cvk-stage-<uuid>.tar` | An explicit destination is caller-owned and retained. The automatic path requires no directory creation and is eligible for ownership-safe cleanup; custom parent directories must already exist. Must use an IOS-XE filesystem prefix (`flash:`, `bootflash:`, `harddisk:`, `usb:`, `nvram:`); each path segment may contain only ASCII letters, digits, `-`, `.`, `_`, or `~`. |
 | `cisco.io/apphost-package-timeout` | `180s` (3 min) | Per-status wait limit for each app-hosting lifecycle transition (for example, `DEPLOYED`, `ACTIVATED`, then `RUNNING`); a multi-stage install can therefore take more than this value overall. Accepts Go duration strings (`3m`, `300s`) or bare seconds (`180`). Clamped to [10s, 30m]. |
 
 ```yaml
@@ -464,17 +559,14 @@ During image delivery the VK emits pod events visible in `kubectl describe pod`:
 
 | Event | Reason | When |
 |---|---|---|
-| Normal | `Pulling` | Device-native HTTP pull started |
-| Warning | `ImagePullFallback` | Device-native pull timed out; copy fallback begins |
-| Normal | `Copying` | Copy RPC started (shows source URL and destination path) |
-| Normal | `Pulled` | Image successfully copied to device flash |
-| Normal | `Started` | App reached RUNNING via copy fallback |
+| Normal | `Pulling` | Device copy of the remote package started; URL credentials and query parameters are omitted |
+| Normal | `Pulled` | The copy RPC confirmed completion at the device-local destination |
 
 ## See also
 
 - [Catalyst 8000V](configuration-cat8000v.md) — VirtualPortGroup install walkthrough
 - [Catalyst 9000](configuration-cat9000.md) — AppGigabitEthernet install walkthrough
-- [Examples](https://github.com/cisco-open/cisco-virtual-kubelet/tree/v2026.11.1/examples/configs) — full working configs for every interface mode
+- [Examples](https://github.com/cisco-open/cisco-virtual-kubelet/tree/v2026.12.0/examples/configs) — full working configs for every interface mode
 - [Security](security.md) — credential injection via Secrets
 - [Observability](observability.md) — OTEL and metrics configuration in detail
 - [Troubleshooting](troubleshooting.md) — common configuration issues

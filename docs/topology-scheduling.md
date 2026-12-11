@@ -15,7 +15,7 @@ mode, replace direct `nodeName` placement with the scheduler rules below.
 
 Use the default scheduler. Do not set `schedulerName`, and avoid direct
 `spec.nodeName` assignments. The
-[`devices-and-workload.yaml`](https://github.com/cisco-open/cisco-virtual-kubelet/blob/v2026.11.1/examples/topology/devices-and-workload.yaml)
+[`devices-and-workload.yaml`](https://github.com/cisco-open/cisco-virtual-kubelet/blob/v2026.12.0/examples/topology/devices-and-workload.yaml)
 example shows one fleet member plus drain-qualified soft site preference and
 spread. It also includes a matching `policy/v1`
 `PodDisruptionBudget` and the opt-in `operations.cisco.vk/drain-safe=true`

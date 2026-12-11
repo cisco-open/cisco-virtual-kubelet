@@ -18,9 +18,8 @@ limitations under the License.
 # /metrics endpoint at :8080. Scraped on the interval listed in
 # values.serviceMonitor.interval (default 30s).
 #
-# Per-pod-kubelet metrics are scraped via separate per-pod
-# ServiceMonitors that the CiscoDeviceReconciler creates dynamically;
-# this template only covers the controller manager.
+# This template only covers the controller manager. Optional authenticated
+# worker discovery is configured separately under workerMetrics.podMonitor.
 #
 # Requires the Prometheus Operator CRDs (monitoring.coreos.com).
 # Disabled by default — enable in environments running Prometheus

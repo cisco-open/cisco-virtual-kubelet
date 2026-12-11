@@ -186,6 +186,7 @@ const (
 	NetworkManagementGlobalReadClusterRole     = "cisco-virtual-kubelet-network-management-global-read"
 	NetworkManagementLeaseReadOnlyClusterRole  = "cisco-virtual-kubelet-network-management-lease-read-only"
 	NetworkManagementLeaseReadWriteClusterRole = "cisco-virtual-kubelet-network-management-lease-read-write"
+	WorkerEndpointAuthClusterRole              = "cisco-virtual-kubelet-worker-endpoint-auth"
 	WorkerModeLegacy                           = "legacy"
 	WorkerModeCombined                         = "combined"
 	WorkerModeAppHosting                       = "app-hosting"

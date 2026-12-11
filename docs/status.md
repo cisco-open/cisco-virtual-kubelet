@@ -1,11 +1,12 @@
 # Status and feature maturity
 
-This is the capability summary for **v2026.11.1 · November 2026**. The
+This is the capability summary for **v2026.12.0**. The
 [Releases page](https://github.com/cisco-open/cisco-virtual-kubelet/releases)
 determines publication status and identifies installable versions and artifacts.
 Preparation notes alone do not establish publication. Earlier records remain
-available in the [release archive](releases/index.md). The previous November
-candidate `v2026.11.0` was rejected before publication for an incomplete
+available in the [release archive](releases/index.md). Published November
+`v2026.11.1` remains the baseline until December is published. The original
+November candidate `v2026.11.0` was rejected before publication for an incomplete
 embedded-source bundle; its staged artifacts are not an approved release.
 
 The project is open source under `cisco-open`. Device and operational CRDs use
@@ -17,11 +18,21 @@ Managed topology separates app-hosting and network-management ServiceAccounts.
 Native admission and exact worker binding complement RBAC; see the
 [security boundary](security.md) before enabling operational changes.
 
+## December capabilities
+
+December adds **opt-in Alpha Catalyst AP app hosting** for prebuilt IOx
+packages. Apply the December `CiscoDevice` CRD and upgrade the controller before
+enrolling a device with `spec.driver: AP`.
+Read the [AP guide](configuration-ap.md) and
+[assessment and qualification record](releases/2026-12-ap-readiness.md) for its
+restricted Pod contract and outstanding hardware evidence.
+
 ## Feature maturity
 
 | Feature area | Maturity | Scope and limits |
 | --- | --- | --- |
 | IOS-XE App-Hosting and `CiscoDevice` lifecycle | **Stable** | Supported Catalyst 8000V 17.15+, Catalyst 9000 17.18+, IR1100 Series 17.12+, and IE3500 Series 17.18+ paths. Check the platform guide before deployment. |
+| Catalyst AP app hosting | **Alpha / opt-in** | Standalone/compatibility workers use CAF over HTTPS and advertise up to two single-container Pods. Physical AP qualification is pending. |
 | NX-OS runtime | **Beta** | NX-API CLI app hosting and a bounded NX-API REST/DME configuration slice. |
 | Network as Code configuration | **Beta** | IOS-XE and NX-OS drift detection and verification. Family coverage differs; NX-OS has no revision rollback. |
 | Device operations and IOS-XE software lifecycle | **Beta** | Diagnostics and gated operational changes. Write-class gNOI and software upgrades require explicit opt-in. |
@@ -42,10 +53,13 @@ not implemented device integrations. For the exact topology boundary, read the
 
 For a deployed system, match the image and chart to a
 [published release](https://github.com/cisco-open/cisco-virtual-kubelet/releases).
-The previous baseline is October
-[v2026.10.0](https://github.com/cisco-open/cisco-virtual-kubelet/releases/tag/v2026.10.0).
+The previous published baseline is November
+[v2026.11.1](https://github.com/cisco-open/cisco-virtual-kubelet/releases/tag/v2026.11.1),
+published on 30 October 2026. December updates security dependencies and
+CI/release reliability. Existing November capabilities retain their maturity
+classifications and runtime feature gates. See the [December release notes](releases/v2026.12.0.md).
 The controller adapters, managed public-CA projection and staged topology
-activation/evidence/recovery extensions described here are introduced in
+activation/evidence/recovery extensions described here were introduced in
 `v2026.11.1`. When upgrading from October, update the matching CRDs, admission
 policies, chart, manager and workers together; an older image does not gain
 these capabilities by applying a newer example.

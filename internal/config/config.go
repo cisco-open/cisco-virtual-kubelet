@@ -64,6 +64,9 @@ func Load(filePath ...string) (*Config, error) {
 
 // validateDeviceSpec validates common and driver-specific DeviceSpec fields.
 func validateDeviceSpec(spec *v1alpha1.DeviceSpec) error {
+	if err := spec.AppArtifacts.Validate(); err != nil {
+		return fmt.Errorf("invalid appArtifacts config: %w", err)
+	}
 	if spec.TLS != nil && spec.TLS.CASecretRef != nil {
 		return fmt.Errorf("device TLS caSecretRef must be resolved by the CiscoDevice controller; local configuration uses caFile")
 	}
@@ -103,6 +106,18 @@ func validateDeviceSpec(spec *v1alpha1.DeviceSpec) error {
 }
 
 func SetDeviceDefaults(spec *v1alpha1.DeviceSpec) error {
+	// AP CAF always uses HTTPS, independently of the shared IOS-XE defaults.
+	// Preserve CA and verification settings even when enabled was omitted.
+	if spec.Driver == v1alpha1.DeviceDriverAP {
+		if spec.Port == 0 {
+			spec.Port = 8443
+		}
+		if spec.TLS == nil {
+			spec.TLS = &v1alpha1.TLSConfig{}
+		}
+		spec.TLS.Enabled = true
+		return nil
+	}
 	// Apply default if Port is not explicitly set (is 0)
 	if spec.Port == 0 {
 		if spec.TLS == nil || !spec.TLS.Enabled {
