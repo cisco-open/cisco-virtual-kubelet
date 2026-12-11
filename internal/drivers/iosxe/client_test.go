@@ -633,7 +633,7 @@ func TestActivateAndStartDoesNotStartBeforeActivated(t *testing.T) {
 
 func TestAuthFromSecret_Token(t *testing.T) {
 	secret := &v1.Secret{Data: map[string][]byte{"token": []byte("mytoken")}}
-	auth, err := authFromSecret(secret)
+	auth, err := authFromSecret(secret, "https://registry.example.com/package.tar")
 	if err != nil || auth == nil || auth.Token != "mytoken" {
 		t.Errorf("expected token=mytoken, got %+v, err=%v", auth, err)
 	}
@@ -653,7 +653,7 @@ func TestAuthFromSecret_DockerConfigJSON_UsernamePassword(t *testing.T) {
 		ObjectMeta: metav1.ObjectMeta{Name: "reg"},
 		Data:       map[string][]byte{".dockerconfigjson": raw},
 	}
-	auth, err := authFromSecret(secret)
+	auth, err := authFromSecret(secret, "https://registry.example.com/package.tar")
 	if err != nil || auth == nil || auth.Username != "user" || auth.Password != "pass" {
 		t.Errorf("expected user/pass, got %+v, err=%v", auth, err)
 	}
@@ -668,7 +668,7 @@ func TestAuthFromSecret_DockerConfigJSON_AuthField(t *testing.T) {
 	}
 	raw, _ := json.Marshal(dcj)
 	secret := &v1.Secret{Data: map[string][]byte{".dockerconfigjson": raw}}
-	auth, err := authFromSecret(secret)
+	auth, err := authFromSecret(secret, "https://registry.example.com/package.tar")
 	if err != nil || auth == nil || auth.Username != "user" || auth.Password != "pass" {
 		t.Errorf("expected user/pass from auth field, got %+v, err=%v", auth, err)
 	}
@@ -686,9 +686,166 @@ func TestAuthFromSecret_DockerConfigJSON_IdentityTokenPreferred(t *testing.T) {
 	}
 	raw, _ := json.Marshal(dcj)
 	secret := &v1.Secret{Data: map[string][]byte{".dockerconfigjson": raw}}
-	auth, err := authFromSecret(secret)
+	auth, err := authFromSecret(secret, "https://registry.example.com/package.tar")
 	if err != nil || auth == nil || auth.Token != "idtoken" {
 		t.Errorf("expected identity token preferred, got %+v, err=%v", auth, err)
+	}
+}
+
+func TestPullSecretCredentialsMatchDestination(t *testing.T) {
+	for _, test := range []struct {
+		name, key, source string
+		match             bool
+	}{
+		{"same-host", "registry.example.com", "https://registry.example.com/package.tar", true},
+		{"hostname-case", "REGISTRY.EXAMPLE.COM", "https://registry.example.com/package.tar", true},
+		{"wrong-host", "registry.example.com", "https://untrusted.example.net/package.tar", false},
+		{"host-suffix", "registry.example.com", "https://registry.example.com.untrusted.net/package.tar", false},
+		{"matching-port", "registry.example.com:5443", "https://registry.example.com:5443/package.tar", true},
+		{"different-port", "registry.example.com:5443", "https://registry.example.com:8443/package.tar", false},
+		{"unspecified-port", "registry.example.com", "https://registry.example.com:5443/package.tar", false},
+		{"explicit-default-port", "registry.example.com:443", "https://registry.example.com/package.tar", false},
+		{"ipv6", "[2001:db8::1]:5443", "https://[2001:db8::1]:5443/package.tar", true},
+		{"ipv6-other-port", "[2001:db8::1]:5443", "https://[2001:db8::1]:8443/package.tar", false},
+		{"https-key-over-http", "https://registry.example.com", "http://registry.example.com/package.tar", false},
+		{"http-key-over-https", "http://registry.example.com", "https://registry.example.com/package.tar", false},
+		{"schemeless-http", "registry.example.com", "http://registry.example.com/package.tar", true},
+		{"path-prefix", "https://registry.example.com/team", "https://registry.example.com/team/package.tar", true},
+		{"path-equal", "registry.example.com/team/", "https://registry.example.com/team", true},
+		{"path-sibling", "registry.example.com/team", "https://registry.example.com/team-other/package.tar", false},
+		{"path-case", "registry.example.com/Team", "https://registry.example.com/team/package.tar", false},
+		{"dot-traversal", "registry.example.com/team", "https://registry.example.com/team/../private.tar", false},
+		{"escaped-traversal", "registry.example.com/team", "https://registry.example.com/team/%2e%2e/private.tar", false},
+		{"escaped-separator", "registry.example.com/team", "https://registry.example.com/team%2fprivate.tar", false},
+		{"escaped-key", "registry.example.com/team%2fprivate", "https://registry.example.com/team/private/package.tar", false},
+		{"backslash", "registry.example.com/team", "https://registry.example.com/team/..\\private.tar", false},
+		{"duplicate-slash", "registry.example.com/team", "https://registry.example.com/team//private.tar", false},
+		{"key-with-userinfo", "https://user@registry.example.com", "https://registry.example.com/package.tar", false},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			raw, err := json.Marshal(map[string]any{"auths": map[string]any{test.key: map[string]string{"username": "scoped-user", "password": "scoped-password"}}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			driver := &XEDriver{}
+			driver.rememberPodResourceListers("apps", &fakeSecretNamespaceLister{secrets: map[string]*v1.Secret{
+				"pull": {ObjectMeta: metav1.ObjectMeta{Name: "pull", Namespace: "apps"}, Data: map[string][]byte{v1.DockerConfigJsonKey: raw}},
+			}}, nil)
+			got, err := driver.maybeAddAuthToURL(testCtx(), test.source, "apps", []v1.LocalObjectReference{{Name: "pull"}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			parsed, err := url.Parse(got)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !test.match {
+				if got != test.source || parsed.User != nil {
+					t.Fatal("credentials were sent outside their configured destination scope")
+				}
+				return
+			}
+			if parsed.User == nil {
+				t.Fatal("matching destination did not receive credentials")
+			}
+			password, _ := parsed.User.Password()
+			if parsed.User.Username() != "scoped-user" || password != "scoped-password" {
+				t.Fatal("matching destination received incorrect credentials")
+			}
+		})
+	}
+}
+
+func TestPullSecretCredentialsChooseMostSpecificDeterministicScope(t *testing.T) {
+	raw, err := json.Marshal(map[string]any{"auths": map[string]any{
+		"untrusted.example.net":                      map[string]string{"username": "foreign", "password": "foreign"},
+		"registry.example.com":                       map[string]string{"username": "host", "password": "host"},
+		"registry.example.com/team":                  map[string]string{"username": "team", "password": "team"},
+		"registry.example.com/team/releases":         map[string]string{"username": "schemeless", "password": "schemeless"},
+		"https://registry.example.com/team/releases": map[string]string{"username": "specific", "password": "specific"},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	secret := &v1.Secret{Data: map[string][]byte{v1.DockerConfigJsonKey: raw}}
+	for i := 0; i < 20; i++ {
+		auth, err := authFromSecret(secret, "https://registry.example.com/team/releases/package.tar")
+		if err != nil || auth == nil || auth.Username != "specific" {
+			t.Fatalf("credential selection was not deterministic and most-specific: %v", err)
+		}
+	}
+}
+
+func TestPullSecretCredentialsPreserveExplicitURLAndTokenBehavior(t *testing.T) {
+	explicit := "https://explicit:keep@packages.example.com/package.tar"
+	if got, err := (&XEDriver{}).maybeAddAuthToURL(testCtx(), explicit, "", []v1.LocalObjectReference{{Name: "unused"}}); err != nil || got != explicit {
+		t.Fatalf("explicit URL credentials were changed or unused Secrets were required: %v", err)
+	}
+	for _, data := range []map[string][]byte{
+		{"token": []byte("top-level-token")},
+		{v1.DockerConfigJsonKey: []byte(`{"auths":{"packages.example.com":{"identitytoken":"identity-token","username":"ignored","password":"ignored"}}}`)},
+	} {
+		driver := &XEDriver{}
+		driver.rememberPodResourceListers("apps", &fakeSecretNamespaceLister{secrets: map[string]*v1.Secret{
+			"pull": {ObjectMeta: metav1.ObjectMeta{Name: "pull", Namespace: "apps"}, Data: data},
+		}}, nil)
+		source := "https://packages.example.com/package.tar"
+		if got, err := driver.maybeAddAuthToURL(testCtx(), source, "apps", []v1.LocalObjectReference{{Name: "pull"}}); err != nil || got != source {
+			t.Fatalf("token credentials were unexpectedly embedded in URL: %v", err)
+		}
+	}
+}
+
+func TestPullSecretResolutionFailuresPreserveFallback(t *testing.T) {
+	const source = "https://packages.example.com/package.tar"
+	for _, test := range []struct {
+		name     string
+		refs     []v1.LocalObjectReference
+		wantAuth bool
+		wantErr  bool
+	}{
+		{name: "missing", refs: []v1.LocalObjectReference{{Name: "missing"}}, wantErr: true},
+		{name: "malformed", refs: []v1.LocalObjectReference{{Name: "malformed"}}, wantErr: true},
+		{name: "missing-and-unmatched", refs: []v1.LocalObjectReference{{Name: "missing"}, {Name: "unmatched"}}, wantErr: true},
+		{name: "malformed-and-unmatched", refs: []v1.LocalObjectReference{{Name: "malformed"}, {Name: "unmatched"}}, wantErr: true},
+		{name: "unmatched-is-anonymous", refs: []v1.LocalObjectReference{{Name: "unmatched"}}},
+		{name: "later-matching-secret", refs: []v1.LocalObjectReference{{Name: "missing"}, {Name: "malformed"}, {Name: "valid"}}, wantAuth: true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			driver := newTestDriver(&fakeNetworkClient{postHook: func(string, any) error {
+				t.Fatal("credential resolution failure reached a device mutation RPC")
+				return nil
+			}})
+			driver.rememberPodResourceListers("apps", &fakeSecretNamespaceLister{secrets: map[string]*v1.Secret{
+				"malformed": {ObjectMeta: metav1.ObjectMeta{Name: "malformed", Namespace: "apps"}, Data: map[string][]byte{v1.DockerConfigJsonKey: []byte(`{"auths":`)}},
+				"unmatched": {ObjectMeta: metav1.ObjectMeta{Name: "unmatched", Namespace: "apps"}, Data: map[string][]byte{v1.DockerConfigJsonKey: []byte(`{"auths":{"other.example.com":{"username":"foreign","password":"foreign"}}}`)}},
+				"valid":     {ObjectMeta: metav1.ObjectMeta{Name: "valid", Namespace: "apps"}, Data: map[string][]byte{v1.DockerConfigJsonKey: []byte(`{"auths":{"packages.example.com":{"username":"scoped","password":"private"}}}`)}},
+			}}, nil)
+			got, err := driver.maybeAddAuthToURL(testCtx(), source, "apps", test.refs)
+			if (err != nil) != test.wantErr {
+				t.Fatalf("credential resolution error = %v, wantErr %t", err, test.wantErr)
+			}
+			if test.wantErr {
+				if err.Error() != "unable to resolve imagePullSecrets" || got != source {
+					t.Fatal("credential resolution did not return the unchanged URL and a redacted error")
+				}
+				app := minimalAppConfig(source, v1.PullAlways, time.Second)
+				app.Metadata.PodNamespace = "apps"
+				app.Spec.ImagePullSecrets = test.refs
+				app.Spec.PackageDest = "flash:/test-package.tar"
+				if _, err := driver.stageStandardPackage(testCtx(), app, nil); err == nil {
+					t.Fatal("staging ignored unavailable pull credentials")
+				}
+				return
+			}
+			if test.wantAuth {
+				if got != "https://scoped:private@packages.example.com/package.tar" {
+					t.Fatal("an earlier failed Secret prevented a later usable credential")
+				}
+			} else if got != source {
+				t.Fatal("an unmatched credential changed an anonymous package URL")
+			}
+		})
 	}
 }
 

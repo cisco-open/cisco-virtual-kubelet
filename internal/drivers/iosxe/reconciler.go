@@ -181,6 +181,11 @@ func (d *XEDriver) ReconcileApp(ctx context.Context, appConfig *AppHostingConfig
 				appConfig.Status.Message = fmt.Sprintf("image transfer failed: %v", err)
 				return
 			}
+			if err := d.recordStandardRecoveryImage(ctx, appConfig, localPath); err != nil {
+				appConfig.Status.Phase = AppPhaseError
+				appConfig.Status.Message = fmt.Sprintf("record image identity: %v", err)
+				return
+			}
 			appConfig.Status.Phase = AppPhaseConverging
 			appConfig.Status.Message = "Re-issuing install"
 			log.G(ctx).Debugf("ReconcileApp %s: no oper data; re-issuing install (image: %s)", appID, imageReferenceForLog(imagePath))

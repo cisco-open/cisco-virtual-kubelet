@@ -444,6 +444,34 @@ These package policies are separate from the Kubernetes image pull policy used
 to launch the CVK worker itself. Normal device mutation guards remain in effect
 after errors and worker restarts; do not clear their Leases to accelerate retries.
 
+### Updating Standard app images
+
+Changing a container's image reference replaces only that container's app when
+CVK can establish which image is installed. For newly recorded installations,
+CVK compares the exact source reference with a device-persisted binding to the
+native installed package path. An unchanged reference leaves a healthy app
+running. Changing the bytes served at an unchanged URL is not detected; use
+immutable, versioned references for updates.
+
+The binding reserves one of the device's 30 RunOpts lines and contains SHA-256
+digests of the source reference and installation path. It stores no raw URL or
+credentials and does not verify package contents. CVK checks the binding against
+native package information before using it, including after a worker restart.
+Missing, inconsistent or unsettled observations return an error and preserve
+the existing app instead of guessing its image.
+
+Older remote installations may report only a local staging path or explicit
+package destination, without a binding to the original source. CVK cannot safely
+infer their source from that filename or from Pod status. If an update reports
+that the legacy app has no source image identity, explicitly recreate the Pod
+with the intended image; a worker upgrade alone does not replace the app.
+
+!!! note "Device qualification required"
+    Qualify image updates on the target IOS-XE firmware before deployment.
+    Verify native package identity and binding persistence across unchanged-image
+    updates, changed-image replacement, worker restarts and failed-install retries.
+    Passing unit tests alone does not establish this device behavior.
+
 ### Standard staging cleanup
 
 For a new remote installation without `cisco.io/apphost-package-dest`, CVK uses a
@@ -489,8 +517,18 @@ spec:
 
 The referenced Secret should be of type `kubernetes.io/dockerconfigjson` or contain a `token` key. The VK tries the following fields in priority order: `token` key → `.dockerconfigjson` `identitytoken` → `.dockerconfigjson` `registrytoken` → `.dockerconfigjson` `username`/`password` → `.dockerconfigjson` `auth` (base64 `user:pass`).
 
+Secret and ConfigMap references are resolved only in the Pod's namespace, including
+image updates and recovery after a worker restart. Docker config credentials must
+match the package URL's host and port; a credential entry with a path applies only
+within that path. An entry for another host is never attached to the download URL.
+If no entry matches, delivery proceeds without injected credentials. Explicit URL
+credentials retain their existing behavior. Use HTTPS for authenticated downloads:
+HTTP remains supported, but does not protect credentials or package contents in
+transit. Token credentials cannot be applied because the copy RPC has no header
+field; use a supported basic-auth endpoint instead.
+
 !!! note
-    Authentication is applied to the copy RPC, where the device initiates the download. Credential resolution errors stop delivery before app installation.
+    Authentication is applied to the copy RPC, where the device initiates the download. Namespace/credential resolution errors stop an image update before removing the existing app. Transfer failures can still occur after teardown.
 
 ### Pod annotations for the copy path
 
