@@ -43,19 +43,26 @@ import (
 // attribute map would miss SDK/environment precedence and exporter wiring.
 func TestWorkerTelemetryResourceIdentity(t *testing.T) {
 	for _, tc := range []struct {
-		name, namespace, uid string
-		mode                 workerMode
-		vk, mdt, kubernetes  bool
-		overrides            bool
+		name, namespace, uid  string
+		mode                  workerMode
+		vk, mdt, kubernetes   bool
+		overrides, projection bool
 	}{
 		{name: "combined-custom-node", namespace: "blue", uid: "device-blue", mode: workerModeCombined, vk: true, mdt: true, kubernetes: true},
 		{name: "split-apphosting", namespace: "blue", uid: "device-blue", mode: workerModeAppHosting, vk: true, kubernetes: true},
 		{name: "split-network", namespace: "blue", uid: "device-blue", mode: workerModeNetworkManagement, mdt: true, kubernetes: true},
 		{name: "same-device-name-other-namespace", namespace: "green", uid: "device-green", mode: workerModeNetworkManagement, mdt: true, kubernetes: true},
 		{name: "standalone-without-object-uid", mode: workerModeCombined, vk: true, mdt: true},
+		{name: "projection-precedes-extra-attributes", namespace: "blue", uid: "legacy-blue", mode: workerModeCombined, vk: true, mdt: true, kubernetes: true, overrides: true, projection: true},
 		{name: "runtime-precedes-extra-attributes", namespace: "blue", uid: "device-blue", mode: workerModeCombined, vk: true, mdt: true, kubernetes: true, overrides: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			unsetTelemetryDeviceEnv(t)
+			if tc.projection {
+				t.Setenv(envTelemetryDeviceName, "actual-cr")
+				t.Setenv(envTelemetryDeviceNamespace, "actual-namespace")
+				t.Setenv(envTelemetryDeviceUID, "actual-object-uid")
+			}
 			capture, endpoint := newTelemetryIdentityReceiver(t)
 			t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", "http://"+endpoint)
 			t.Setenv("OTEL_EXPORTER_OTLP_INSECURE", "true")
@@ -140,6 +147,11 @@ func TestWorkerTelemetryResourceIdentity(t *testing.T) {
 				if tc.uid != "" {
 					want["cisco.device.uid"] = tc.uid
 				}
+				if tc.projection {
+					want["cisco.device.name"] = "actual-cr"
+					want["cisco.device.namespace"] = "actual-namespace"
+					want["cisco.device.uid"] = "actual-object-uid"
+				}
 				if tc.kubernetes {
 					want["k8s.node.name"], want["k8s.namespace.name"] = "physical-worker-node", "workers"
 					want["k8s.pod.name"], want["k8s.pod.uid"] = "cvk-worker", podUID
@@ -195,6 +207,10 @@ func TestWorkerTelemetryResourceIdentity(t *testing.T) {
 // base lacks device UID/namespace. These values must not escape onto datapoint
 // labels and impersonate the independently established SDK resource identity.
 func TestTelemetryIdentityOverridesDoNotBecomeDataPointAttributes(t *testing.T) {
+	unsetTelemetryDeviceEnv(t)
+	t.Setenv(envTelemetryDeviceName, "actual-cr")
+	t.Setenv(envTelemetryDeviceNamespace, "blue")
+	t.Setenv(envTelemetryDeviceUID, "device-blue")
 	capture, endpoint := newTelemetryIdentityReceiver(t)
 	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", "http://"+endpoint)
 	t.Setenv("OTEL_EXPORTER_OTLP_INSECURE", "true")
@@ -206,6 +222,7 @@ func TestTelemetryIdentityOverridesDoNotBecomeDataPointAttributes(t *testing.T) 
 	}
 	extra := map[string]string{"team": "network"}
 	identity := map[string]string{
+		"cisco.device.name":      "actual-cr",
 		"cisco.device.namespace": "blue", "cisco.device.uid": "device-blue",
 		"cvk.virtual_node.name": "virtual-custom-edge", "cvk.worker.mode": string(workerModeCombined),
 	}
