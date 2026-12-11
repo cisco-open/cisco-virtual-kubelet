@@ -40,6 +40,16 @@ The `telemetry.cisco.vk/` annotations carry `device-name`, `device-namespace`,
 actual host remains the Pod's Kubernetes Node. A managed device, its virtual
 Node, and the host running its worker are different identities.
 
+Device workers also project the three `device-*` annotations into the
+`CISCO_VK_TELEMETRY_DEVICE_NAME`, `CISCO_VK_TELEMETRY_DEVICE_NAMESPACE`, and
+`CISCO_VK_TELEMETRY_DEVICE_UID` environment variables. VK/MDT OTel resource
+builders use that projection, so pushed telemetry and discovered metrics agree
+on the CiscoDevice even when a Standard worker has a custom virtual Node name.
+This does not change operational identity, reconciliation targets, lease keys,
+or existing metric labels. Adapters project no CiscoDevice identity. See
+[process identity](observability.md#process-identity) for standalone fallback
+and upgrade behavior.
+
 Both integrations select explicit namespaces, the exact manager identity,
 Running Pods, worker containers, and named ports. Unready Running workers remain
 visible. Health ports, unrelated sidecars, and completed Pods are excluded.

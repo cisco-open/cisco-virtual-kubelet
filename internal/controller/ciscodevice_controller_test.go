@@ -260,6 +260,10 @@ func isDownwardAPIEnvName(name string) bool {
 }
 
 func isTelemetryEnvName(name string) bool {
+	switch name {
+	case envTelemetryDeviceName, envTelemetryDeviceNamespace, envTelemetryDeviceUID:
+		return true
+	}
 	for _, candidate := range telemetryEnvPropagationNames {
 		if name == candidate {
 			return true

@@ -16,20 +16,23 @@ import (
 )
 
 const (
-	envMetricsManagerNamespace = "CISCO_VK_METRICS_MANAGER_NAMESPACE"
-	envMetricsManagerName      = "CISCO_VK_METRICS_MANAGER_NAME"
-	metricsWorkerLabel         = "telemetry.cisco.vk/worker"
-	metricsWorkerModeLabel     = "telemetry.cisco.vk/worker-mode"
-	metricsManagerNamespace    = "telemetry.cisco.vk/manager-namespace"
-	metricsManagerName         = "telemetry.cisco.vk/manager-name"
-	metricsDeviceName          = "telemetry.cisco.vk/device-name"
-	metricsDeviceNamespace     = "telemetry.cisco.vk/device-namespace"
-	metricsDeviceUID           = "telemetry.cisco.vk/device-uid"
-	metricsVirtualNodeName     = "telemetry.cisco.vk/virtual-node-name"
-	metricsControllerName      = "telemetry.cisco.vk/controller-name"
-	metricsControllerNamespace = "telemetry.cisco.vk/controller-namespace"
-	metricsControllerUID       = "telemetry.cisco.vk/controller-uid"
-	metricsControllerMode      = "controller-adapter"
+	envMetricsManagerNamespace  = "CISCO_VK_METRICS_MANAGER_NAMESPACE"
+	envMetricsManagerName       = "CISCO_VK_METRICS_MANAGER_NAME"
+	envTelemetryDeviceName      = "CISCO_VK_TELEMETRY_DEVICE_NAME"
+	envTelemetryDeviceNamespace = "CISCO_VK_TELEMETRY_DEVICE_NAMESPACE"
+	envTelemetryDeviceUID       = "CISCO_VK_TELEMETRY_DEVICE_UID"
+	metricsWorkerLabel          = "telemetry.cisco.vk/worker"
+	metricsWorkerModeLabel      = "telemetry.cisco.vk/worker-mode"
+	metricsManagerNamespace     = "telemetry.cisco.vk/manager-namespace"
+	metricsManagerName          = "telemetry.cisco.vk/manager-name"
+	metricsDeviceName           = "telemetry.cisco.vk/device-name"
+	metricsDeviceNamespace      = "telemetry.cisco.vk/device-namespace"
+	metricsDeviceUID            = "telemetry.cisco.vk/device-uid"
+	metricsVirtualNodeName      = "telemetry.cisco.vk/virtual-node-name"
+	metricsControllerName       = "telemetry.cisco.vk/controller-name"
+	metricsControllerNamespace  = "telemetry.cisco.vk/controller-namespace"
+	metricsControllerUID        = "telemetry.cisco.vk/controller-uid"
+	metricsControllerMode       = "controller-adapter"
 )
 
 func configureDeviceMetricsDiscovery(template *corev1.PodTemplateSpec, device *ciskov1.CiscoDevice, mode, nodeName string, aggregator bool) error {
@@ -50,7 +53,27 @@ func configureDeviceMetricsDiscovery(template *corev1.PodTemplateSpec, device *c
 	if appHosting {
 		annotations[metricsVirtualNodeName] = nodeName
 	}
-	return configureWorkerMetricsDiscovery(template, "cisco-vk", mode, configMetrics, appHosting, annotations)
+	if err := configureWorkerMetricsDiscovery(template, "cisco-vk", mode, configMetrics, appHosting, annotations); err != nil {
+		return err
+	}
+	// These projections are consumed only by telemetry resource builders. The
+	// operational CISCO_VK_DEVICE_* variables also select reconciliation targets
+	// and coordination leases, so changing them would rekey Standard workers.
+	container := &template.Spec.Containers[0]
+	for _, projection := range []struct{ name, annotation string }{
+		{envTelemetryDeviceName, metricsDeviceName},
+		{envTelemetryDeviceNamespace, metricsDeviceNamespace},
+		{envTelemetryDeviceUID, metricsDeviceUID},
+	} {
+		container.Env = append(container.Env, corev1.EnvVar{
+			Name: projection.name,
+			ValueFrom: &corev1.EnvVarSource{FieldRef: &corev1.ObjectFieldSelector{
+				APIVersion: "v1",
+				FieldPath:  "metadata.annotations['" + projection.annotation + "']",
+			}},
+		})
+	}
+	return nil
 }
 
 func configureControllerMetricsDiscovery(template *corev1.PodTemplateSpec, controller *ciskov1.NetworkController) error {
@@ -96,6 +119,17 @@ func configureWorkerMetricsDiscovery(template *corev1.PodTemplateSpec, container
 		template.Annotations[key] = value
 	}
 	container := &template.Spec.Containers[0]
+	// Drop stale or duplicate reserved projections before the device path adds
+	// the authoritative annotation references. Controller adapters must never
+	// retain a device identity projection.
+	container.Env = slices.DeleteFunc(container.Env, func(env corev1.EnvVar) bool {
+		switch env.Name {
+		case envTelemetryDeviceName, envTelemetryDeviceNamespace, envTelemetryDeviceUID:
+			return true
+		default:
+			return false
+		}
+	})
 	container.Ports = slices.DeleteFunc(container.Ports, func(port corev1.ContainerPort) bool {
 		return port.Name == "metrics" || port.Name == "kubelet"
 	})
