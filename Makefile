@@ -58,7 +58,7 @@ PLUGIN_CMD_DIR=tools/kubectl-ciscovk
 PREFIX?=/usr/local
 INSTALL_DIR=$(PREFIX)/bin
 
-.PHONY: all build build-plugin clean install uninstall test test-envtest lint fmt deps help generate manifests crd-gen deepcopy-gen rbac-gen helm-sync-crds config-lint netascode-migrate config-docs check-config-docs requirements-lock mkdocs-licenses check-mkdocs-licenses mkdocs-build yang-sync migrate-tool parity-matrix check-parity-matrix check-nxos-oracle vendor-yang apphosting-ygot-gen ygot-validate-gen
+.PHONY: all build build-plugin clean install uninstall test test-envtest lint fmt deps help generate manifests crd-gen identity-crd-gen deepcopy-gen rbac-gen helm-sync-crds config-lint netascode-migrate config-docs check-config-docs requirements-lock mkdocs-licenses check-mkdocs-licenses mkdocs-build yang-sync migrate-tool parity-matrix check-parity-matrix check-nxos-oracle vendor-yang apphosting-ygot-gen ygot-validate-gen
 
 all: build
 
@@ -117,7 +117,8 @@ test-coverage: ## Run tests with coverage
 #
 # The KUBEBUILDER_ASSETS env var points the envtest harness at the
 # downloaded apiserver binaries.
-test-envtest: ## Run envtest real-apiserver smoke tests (requires setup-envtest in PATH)
+test-envtest: ## Run envtest real-apiserver smoke tests (requires setup-envtest and Helm in PATH)
+	@command -v helm >/dev/null 2>&1 || { echo "Helm is required to qualify the rendered Standard-worker role."; exit 1; }
 	@command -v setup-envtest >/dev/null 2>&1 || { \
 		echo "setup-envtest not found. Install with:"; \
 		echo "  $(GO_BIN) install sigs.k8s.io/controller-runtime/tools/setup-envtest@v0.25.2"; \
@@ -126,7 +127,7 @@ test-envtest: ## Run envtest real-apiserver smoke tests (requires setup-envtest 
 	@KUBEBUILDER_ASSETS="$$(setup-envtest use 1.35.0 -p path)" \
 		$(GO_BIN) test -tags envtest -count=1 -v \
 			./internal/provider/ ./internal/controller/ ./internal/topologyrollout/ \
-			./internal/controlleradapter/nexusdashboard/ \
+			./internal/controlleradapter/nexusdashboard/ ./internal/workloadidentity/qualification/ \
 			-run TestEnvtest_
 
 lint: ## Run linter
@@ -256,16 +257,24 @@ vendor-yang: ## Vendor Cisco IOS-XE YANG modules for RELEASE (default 1718)
 
 ## Code generation targets
 
-generate: crd-gen deepcopy-gen rbac-gen helm-sync-crds ygot-gen ## Run all code generators
+generate: crd-gen identity-crd-gen deepcopy-gen rbac-gen helm-sync-crds ygot-gen ## Run all code generators
 
-manifests: crd-gen rbac-gen helm-sync-crds ## Generate Kubernetes and Helm manifests
+manifests: crd-gen identity-crd-gen rbac-gen helm-sync-crds ## Generate Kubernetes and Helm manifests
 
-crd-gen: ## Generate CRDs from ./api (controller-gen)
-	@echo "Generating CRDs from ./api..."
+crd-gen: ## Generate the default installed CRDs (identity records remain optional)
+	@echo "Generating default installed CRDs..."
 	$(CONTROLLER_GEN) \
 		crd:crdVersions=v1 \
-		paths=./api/... \
+		paths=./api/v1alpha1 \
+		paths=./api/config/... \
+		paths=./api/ops/... \
 		output:crd:dir=./config/crd
+
+identity-crd-gen: ## Generate qualification-only identity CRDs, outside the default chart
+	$(CONTROLLER_GEN) \
+		crd:crdVersions=v1 \
+		paths=./api/identity/... \
+		output:crd:dir=./config/identity/crds
 
 deepcopy-gen: ## Generate DeepCopy methods for API types
 	@echo "Generating DeepCopy methods..."

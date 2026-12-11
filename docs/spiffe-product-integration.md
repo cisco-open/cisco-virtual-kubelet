@@ -1,7 +1,9 @@
 # Optional SPIFFE product integration
 
-This starts the optional SPIFFE integration with identity contracts and selection
-guards, based on main `44497a7f`. The implementation sequence and remaining gates
+The optional SPIFFE integration now includes identity contracts, selection
+guards, protected record schemas and an in-process fake authorization boundary.
+The first slice is PR #230, based on main `44497a7f`; this record/boundary slice
+depends on its tested commit `70c7d1cf`. The implementation sequence and remaining gates
 are recorded below so review does not depend on the separate feasibility branch.
 It does not issue SVIDs, deploy an authority, attest devices, or enable protected
 application startup. The existing lab implementation remains separate.
@@ -9,8 +11,10 @@ application startup. The existing lab implementation remains separate.
 ## Operator behavior in this release
 
 Ordinary Pods retain their current deployment and reconciliation behavior.
-There are no new issuer credentials, token projections, CA calls, device policy
-changes, private credential writes, CRDs, or RBAC grants.
+The default installation adds no issuer credentials, token projections, CA calls,
+device policy changes, private credential writes, CRDs or RBAC grants. Separate
+qualification-only identity CRDs, RBAC and native admission policies live in
+`config/identity/`; they are not installed by Helm or enabled by a runtime flag.
 
 `workloadIdentity.enabled: false` is the Helm default. `true` is rejected by both
 the values schema and template validation. Default rendered resources remain
@@ -33,16 +37,26 @@ Selected inventory entries cannot become Ready through a status callback.
 Deletion remains available for exact-UID cleanup. Existing app locators,
 reconciler targeting, device coordination keys and Lease families are unchanged.
 
-These are worker-local guards, not cluster admission or tenant isolation.
-An older worker can ignore these annotations; removing a selection annotation
-is not protected by an API policy yet. Before any real issuance, protected
-records, immutable selection/admission, worker capability/version fencing and
-caller authorization must be implemented and qualified. Adding a selector to an
+The default installation still uses worker-local guards, not cluster admission
+or tenant isolation. The optional qualification manifests add API policies that
+close reserved selection and the enrollment token audience, seal a test namespace
+against worker mutations/CONNECT, and restrict immutable record writers. They
+are tested against a disposable Kubernetes 1.35 API server, including workers
+with extra test-only grants. These fixtures do not authorize a production issuer.
+Adding a selector to an
 already-running ordinary Pod does not stop that application or cancel an operation
 admitted before the annotation changed. The guard clears stale Ready status but
 does not retroactively protect the workload. Until the protected lifecycle exists,
 keep all identity selection disabled. No driver advertises protected lifecycle
 support.
+
+[Protected records and fake authorization](spiffe-protected-records.md) describes
+the new records, exact caller/placement/key checks, retained generation fences,
+and the distinction between CRD observations and transaction authority. A shared
+in-memory store preserves state across fake instance recreation only; durable
+process recovery, authenticated transport and live intent resolution remain gates.
+Existing workers can read Secrets cluster-wide, so the protected test namespace
+must never be treated as isolation for issuer keys or credentials.
 
 ## Internal contract
 
@@ -67,10 +81,12 @@ not be used as evidence of entitlement.
 
 ## Next focused changes
 
-1. Add protected identity records and a fake authorization boundary. Qualify
-   admission against copied selections, Pod/ServiceAccount/Node replacement,
-   worker Pod mutation, token access and exec privileges. Persist generations,
-   revocations and uncertain issuance outcomes before enabling a real issuer.
+1. Replace the injected authentication/resolution fixtures with a protected
+   service boundary and live, coherent intent resolution. Establish durable,
+   atomic generation/revocation/uncertainty storage with crash recovery; the CRD
+   status fields alone are not this transaction protocol. Qualify worker mutation,
+   enrollment token delivery, trusted administrators and authority secret isolation
+   before opening selection or any real issuance path.
 2. Wire a complete IOS XE lifecycle using a fake authority and helper. Cover
    bootstrap-only start, cached/fallback install, status recovery, worker/runtime
    restart, Pod replacement and deletion without exposing an unprotected business
@@ -92,20 +108,24 @@ broader device-administrator trust boundary remain explicit policy decisions.
 
 ## Validation
 
-The PR records unit/race, chart, binary and device-selection checks alongside
-this document. Validation on `10.1.1.1` for this first slice means proving an
+The first PR records unit/race, chart, binary and device-selection checks alongside
+this document. Validation on `10.1.1.1` for that first slice means proving an
 explicit identity request is rejected before device mutation, with trusted CAF
 inventory readback. It is not a successful enrollment, renewal or mTLS claim.
 
 [Recorded results](evidence/spiffe-product-2026-12-09/README.md) include source hashes
-and the exact scope of the device check. To rerun offline and isolated API checks:
+and the exact scope of the device check. The protected-record slice makes no new
+physical device or enrollment claim; its [qualification results](evidence/spiffe-records-2026-12-09/README.md)
+cover the API and fake boundary. To rerun offline and isolated API checks:
 
 ```sh
-go test -race -count=1 ./internal/workloadidentity ./internal/drivers ./internal/drivers/iosxe ./internal/provider ./cmd/cisco-vk
-go vet ./internal/workloadidentity ./internal/drivers ./internal/drivers/iosxe ./internal/provider ./cmd/cisco-vk
+go test -race -count=1 ./api/identity/v1alpha1 ./internal/workloadidentity/... ./internal/drivers ./internal/drivers/iosxe ./internal/provider ./cmd/cisco-vk
+go vet ./api/identity/v1alpha1 ./internal/workloadidentity/... ./internal/drivers ./internal/drivers/iosxe ./internal/provider ./cmd/cisco-vk
 python3 charts/cisco-virtual-kubelet/tests/workload-identity-render-test.py
 USE_EXISTING_CLUSTER=false KUBEBUILDER_ASSETS="$(setup-envtest use 1.35.0 -p path)" \
   go test -race -tags envtest -count=1 ./internal/provider -run '^TestEnvtest_WorkloadIdentity'
+USE_EXISTING_CLUSTER=false KUBEBUILDER_ASSETS="$(setup-envtest use 1.35.0 -p path)" \
+  go test -race -tags envtest -count=1 ./internal/workloadidentity/qualification
 ```
 
 The read-only physical negative test is explicitly opt-in and lab-tagged:
