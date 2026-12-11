@@ -77,3 +77,48 @@ func TestUnknownPathFallsBackToGauge(t *testing.T) {
 		t.Fatalf("Classify()=%s, want gauge fallback", got)
 	}
 }
+
+func TestCuratedClassifierListKeySeparators(t *testing.T) {
+	c := CuratedClassifier()
+	for _, test := range []struct {
+		path string
+		want MetricKind
+	}{
+		{"/openconfig-interfaces:interfaces/interface[name=GigabitEthernet1/0/1]/state/counters/in-octets", MetricKindSum},
+		{"/Cisco-IOS-XE-interfaces-oper:interfaces/interface[name=Gi1/0/1]/statistics/out-octets", MetricKindSum},
+		{"/Cisco-IOS-XE-interfaces-oper:interfaces/interface[name=Gi1/0/1]/oper-status", MetricKindGauge},
+		{"/Cisco-IOS-XE-app-hosting-oper:app-hosting-oper-data/app[name=tenant/demo]/network-utils/network-util[name=eth/0]/rx-bytes", MetricKindSum},
+		{"/Cisco-IOS-XE-bgp-oper:bgp-state-data/neighbors/neighbor[id=2001:db8::1/64]/messages/sent/updates", MetricKindSum},
+		{"/Cisco-IOS-XE-app-hosting-oper:app-hosting-oper-data/app[name=tenant/demo]/details/health-status", MetricKindGauge},
+		{"/Cisco-IOS-XE-environment-oper:environment-sensors/environment-sensor[name=Slot/1:Temp]/current-reading", MetricKindGauge},
+		{"/interfaces/interface[name=Gi1/0/1]/state/counters-other/in-octets", MetricKindGauge},
+	} {
+		t.Run(test.path, func(t *testing.T) {
+			if got := c.Classify(test.path); got != test.want {
+				t.Fatalf("Classify(%q)=%s, want %s", test.path, got, test.want)
+			}
+		})
+	}
+}
+
+func TestOverrideClassifierListKeySeparators(t *testing.T) {
+	c := OverrideClassifier([]configv1alpha1.MetricTypeOverride{
+		{Prefix: "/vendor:devices/device[name=edge/1]/interfaces/interface[name=Gi1/0/1]/statistics", Type: string(MetricKindSum)},
+		{Prefix: "/vendor:devices/device/interfaces/interface/statistics/temperature", Type: string(MetricKindGauge)},
+	}, CuratedClassifier())
+	for _, test := range []struct {
+		leaf string
+		want MetricKind
+	}{
+		{"statistics/rx", MetricKindSum},
+		{"statistics/temperature", MetricKindGauge},
+		{"statistics-other/rx", MetricKindGauge},
+	} {
+		// Both configured and observed selectors are normalized. The most
+		// specific override wins, and partial segment prefixes never match.
+		path := "/vendor:devices/device[name=edge/2:west]/interfaces/interface[name=Gi2/0/1]/" + test.leaf
+		if got := c.Classify(path); got != test.want {
+			t.Fatalf("Classify(%q)=%s, want %s", path, got, test.want)
+		}
+	}
+}
