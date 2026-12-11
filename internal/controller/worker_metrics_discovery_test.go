@@ -31,6 +31,7 @@ func configureDiscoveryTestEnv(t *testing.T) {
 func assertDeviceMetricsDiscovery(t *testing.T, deployment *appsv1.Deployment, device *ciskov1.CiscoDevice, mode string, wantPorts map[string]int32) {
 	t.Helper()
 	template := deployment.Spec.Template
+	assertWorkerTelemetryDeviceIdentity(t, template)
 	for key, value := range map[string]string{metricsWorkerLabel: "true", metricsWorkerModeLabel: mode,
 		metricsManagerNamespace: "cvk-system", metricsManagerName: "cvk-controller"} {
 		if template.Labels[key] != value {
@@ -146,6 +147,7 @@ func TestWorkerMetricsDiscoveryGeneratedAdapter(t *testing.T) {
 		t.Fatal(err)
 	}
 	template := deployment.Spec.Template
+	assertNoWorkerTelemetryDeviceIdentity(t, template.Spec.Containers[0])
 	if template.Labels[metricsWorkerLabel] != "true" || template.Labels[metricsWorkerModeLabel] != metricsControllerMode ||
 		template.Labels[metricsManagerNamespace] != "cvk-system" || template.Labels[metricsManagerName] != "cvk-controller" {
 		t.Fatalf("adapter discovery labels=%v", template.Labels)
