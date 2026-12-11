@@ -46,6 +46,9 @@ nav:
 - Guides:
   - Guides overview: 'guides.md'
   - App image distribution: 'image-distribution.md'
+  - Application image lifecycle: 'app-image-lifecycle-plan.md'
+  - Verified artifact delivery: 'verified-artifact-preflight.md'
+  - Verified IOS-XE qualification: 'verified-iosxe-qualification.md'
   - Device setup:
     - Catalyst 8000V: 'configuration-cat8000v.md'
     - Catalyst 9000: 'configuration-cat9000.md'
@@ -65,6 +68,7 @@ nav:
     - Security overview: 'security.md'
     - Credentials and rotation: 'security-credentials.md'
     - TLS and transport trust: 'security-tls.md'
+    - Worker endpoint access: 'worker-endpoint-access.md'
 - Operations:
   - Operations overview: 'operator-guide.md'
   - Maintain the CVK installation: 'installation-maintenance.md'
@@ -78,6 +82,7 @@ nav:
     - Recovery and retirement: 'topology-recovery.md'
   - NX-OS configuration recovery: 'nxos-recovery.md'
   - Observability: 'observability.md'
+  - Worker metrics discovery: 'worker-metrics-discovery.md'
   - Troubleshooting: 'troubleshooting.md'
   - Telemetry:
     - MDT subscriptions: 'telemetry.md'

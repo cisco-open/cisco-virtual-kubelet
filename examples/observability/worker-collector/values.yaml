@@ -1,0 +1,55 @@
+# Explicit deployment inputs are required. See values.example.yaml.
+discovery:
+  namespaces: []
+  managerNamespace: ""
+  managerName: ""
+
+# Process metrics cover combined, network-management and controller-adapter
+# workers. App-hosting-only workers expose the optional kubelet resource path.
+kubeletResources:
+  enabled: false
+  nodeNames: []
+  # This grants metrics access to ALL Kubernetes Nodes, including physical ones.
+  # It is mutually exclusive with nodeNames; discovery still selects CVK Pods.
+  allNodesMetrics: false
+
+workerToken:
+  audience: cisco-vk-worker
+
+tls:
+  servingCASecret:
+    name: ""
+    key: ca.crt
+  # Every selected worker serving certificate must match this name.
+  serverName: ""
+
+export:
+  # Base OTLP/HTTP URL of an operator-owned gateway; HTTPS is mandatory.
+  endpoint: ""
+  caSecret:
+    name: ""
+    key: ca.crt
+  # Optional Secret key containing the complete Authorization header value.
+  # Supplied through a Secret environment reference, never literal Helm values.
+  # Restart the Collector after changing this Secret.
+  authorizationSecret:
+    name: ""
+    key: authorization
+
+# Optional known operator-supplied identity. Empty values are omitted.
+cluster:
+  name: ""
+  uid: ""
+
+image:
+  repository: otel/opentelemetry-collector-contrib
+  tag: "0.166.0"
+  pullPolicy: IfNotPresent
+
+resources:
+  requests:
+    cpu: 100m
+    memory: 256Mi
+  limits:
+    cpu: "1"
+    memory: 512Mi

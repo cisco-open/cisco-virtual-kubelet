@@ -30,7 +30,6 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/healthz"
 	"sigs.k8s.io/controller-runtime/pkg/log/zap"
-	metricsserver "sigs.k8s.io/controller-runtime/pkg/metrics/server"
 	"sigs.k8s.io/yaml"
 
 	configv1alpha1 "github.com/cisco/virtual-kubelet-cisco/api/config/v1alpha1"
@@ -128,15 +127,17 @@ func runControllerWorker(cmd *cobra.Command, _ []string) error {
 	if err != nil {
 		return fmt.Errorf("load Kubernetes REST config: %w", err)
 	}
+	metricsOptions, err := secureWorkerMetricsOptions(restConfig, controllerWorkerMetricsAddr)
+	if err != nil {
+		return fmt.Errorf("configure controller worker metrics endpoint: %w", err)
+	}
 	ctrl.SetLogger(zap.New(zap.UseDevMode(false)))
 	mgr, err := ctrl.NewManager(restConfig, ctrl.Options{
 		Scheme:                 workerScheme,
 		Cache:                  controllerWorkerCacheOptions(bootstrap),
 		LeaderElection:         false,
 		HealthProbeBindAddress: controllerWorkerProbeAddr,
-		Metrics: metricsserver.Options{
-			BindAddress: controllerWorkerMetricsAddr,
-		},
+		Metrics:                metricsOptions,
 	})
 	if err != nil {
 		return fmt.Errorf("build controller worker manager: %w", err)

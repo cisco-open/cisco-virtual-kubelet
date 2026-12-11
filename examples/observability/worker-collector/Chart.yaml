@@ -1,0 +1,6 @@
+apiVersion: v2
+name: cvk-worker-collector
+description: Opt-in authenticated CVK worker metrics reference for an operator-owned OTLP gateway
+type: application
+version: 0.1.0
+appVersion: "0.166.0"
