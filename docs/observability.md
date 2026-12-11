@@ -36,6 +36,26 @@ host. `host.name` now uses that execution host (or the local hostname outside
 Kubernetes), and `cvk.worker.mode` identifies combined, app-hosting or
 network-management workers. No object UID is fabricated when unavailable.
 
+Generated Standard and Managed device workers read the CiscoDevice identity
+from manager-owned Pod annotations through three telemetry-only Downward API
+variables: `CISCO_VK_TELEMETRY_DEVICE_NAME`,
+`CISCO_VK_TELEMETRY_DEVICE_NAMESPACE`, and `CISCO_VK_TELEMETRY_DEVICE_UID`.
+This gives pushed VK/MDT traces, metrics and logs the same device identity as
+[Pod-based metrics discovery](worker-metrics-discovery.md), including when
+`spec.nodeName` differs from the CiscoDevice name. These variables do not change
+reconciler targeting, mutation lease keys, virtual Node registration, or existing
+metric `device` labels. Controller adapters have no device projection.
+
+With all three variables absent, existing standalone workers retain their
+configured identity and may have no object UID. If any variable is present,
+all three must be nonempty and valid; otherwise worker OTel initialization
+returns an error and the existing warning/noop fallback keeps device control
+running. Generic resource overrides cannot repair an incomplete projection.
+Deploy the updated manager and worker image together: Standard workers roll
+through their Deployment, and Managed workers use their existing template
+revision and replacement fencing. Existing Pods keep their previous identity
+until replaced.
+
 These runtime identity values take precedence over `CVK_RESOURCE_ATTRIBUTES`
 and standard OTel environment attributes. Deployment/site metadata can still be
 added. Existing service names and instance-ID behavior are preserved. Update
