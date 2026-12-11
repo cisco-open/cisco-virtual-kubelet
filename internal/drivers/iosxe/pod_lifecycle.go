@@ -20,6 +20,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/cisco/virtual-kubelet-cisco/internal/appartifact"
 	"github.com/cisco/virtual-kubelet-cisco/internal/devicecoordination"
 	"github.com/cisco/virtual-kubelet-cisco/internal/drivers/common"
 	"github.com/cisco/virtual-kubelet-cisco/internal/telemetry/correlation"
@@ -36,6 +37,12 @@ import (
 
 // DeployPod creates and deploys all containers in a pod to the device
 func (d *XEDriver) DeployPod(ctx context.Context, pod *v1.Pod, secretLister corev1listers.SecretNamespaceLister, configMapLister corev1listers.ConfigMapNamespaceLister) error {
+	if d.verifiedMode() {
+		return d.deployVerified(ctx, pod, secretLister, configMapLister)
+	}
+	if err := common.RequireStandardAppArtifacts(d.config); err != nil {
+		return err
+	}
 	log.G(ctx).WithFields(log.Fields{
 		"pod_namespace": pod.Namespace,
 		"pod_name":      pod.Name,
@@ -44,8 +51,7 @@ func (d *XEDriver) DeployPod(ctx context.Context, pod *v1.Pod, secretLister core
 
 	log.G(ctx).Infof("Deploying pod: %s/%s", pod.Namespace, pod.Name)
 
-	d.secretLister = secretLister
-	d.configMapLister = configMapLister
+	d.rememberPodResourceListers(pod.Namespace, secretLister, configMapLister)
 
 	// Convert pod spec to app hosting configurations
 	appConfigs, err := d.ConvertPodToAppConfigs(pod)
@@ -73,12 +79,18 @@ func (d *XEDriver) DeployPod(ctx context.Context, pod *v1.Pod, secretLister core
 }
 
 // UpdatePod handles pod update requests.
-// Apps that are already RUNNING are left untouched (benign metadata-only change).
-// Apps in any other state (or missing) are deleted and redeployed.
+// Apps that are already RUNNING are left untouched unless their image changed.
+// Transitional apps are observed before retrying; failed apps are redeployed.
 func (d *XEDriver) UpdatePod(ctx context.Context, pod *v1.Pod) error {
 	if pod.DeletionTimestamp != nil {
 		log.G(ctx).Infof("UpdatePod: pod %s/%s is deleting; driving cleanup instead of redeploy", pod.Namespace, pod.Name)
 		return d.DeletePod(ctx, pod)
+	}
+	if d.verifiedMode() {
+		return d.deployVerified(ctx, pod, nil, nil)
+	}
+	if err := common.RequireStandardAppArtifacts(d.config); err != nil {
+		return err
 	}
 
 	discoveredContainers, err := d.GetPodContainers(ctx, pod)
@@ -87,37 +99,72 @@ func (d *XEDriver) UpdatePod(ctx context.Context, pod *v1.Pod) error {
 		if err := d.DeletePod(ctx, pod); err != nil {
 			log.G(ctx).Warnf("UpdatePod: cleanup had errors (will attempt redeploy): %v", err)
 		}
-		return d.DeployPod(ctx, pod, d.secretLister, d.configMapLister)
+		secrets, configMaps := d.podResourceListers(pod.Namespace)
+		return d.DeployPod(ctx, pod, secrets, configMaps)
 	}
 
-	allOperData, operErr := d.GetAppOperationalData(ctx)
-	if operErr != nil {
-		log.G(ctx).Warnf("UpdatePod: failed to fetch oper data for pod %s/%s: %v", pod.Namespace, pod.Name, operErr)
-		allOperData = make(map[string]*Cisco_IOS_XEAppHostingOper_AppHostingOperData_App)
+	// Hold the same per-app slots used by status recovery so a status poll
+	// cannot reinstall an app while this update is replacing it.
+	var reserved []string
+	defer func() {
+		for _, appID := range reserved {
+			d.clearInstallInFlight(appID)
+		}
+	}()
+	for _, appID := range discoveredContainers {
+		if !d.tryMarkInstallInFlight(appID) {
+			return fmt.Errorf("UpdatePod: app %s has an active lifecycle operation; retry after it completes", appID)
+		}
+		reserved = append(reserved, appID)
+		if d.hasPendingStatusOperation(appID) {
+			return fmt.Errorf("UpdatePod: app %s has an accepted lifecycle operation; retry after it completes", appID)
+		}
+	}
+
+	allOperData, err := d.GetAppOperationalData(ctx)
+	if err != nil {
+		return fmt.Errorf("UpdatePod: cannot observe installed images: %w", err)
+	}
+	configuredApps, err := d.ListAppHostingApps(ctx)
+	if err != nil {
+		return fmt.Errorf("UpdatePod: cannot observe image bindings: %w", err)
+	}
+	byAppID := make(map[string]*Cisco_IOS_XEAppHostingCfg_AppHostingCfgData_Apps_App, len(configuredApps))
+	for _, app := range configuredApps {
+		if app != nil && app.ApplicationName != nil {
+			byAppID[*app.ApplicationName] = app
+		}
 	}
 
 	var appsNeedingRedeploy []string
-	for _, appID := range discoveredContainers {
-		operData, exists := allOperData[appID]
-		if !exists {
-			// App is in config but not yet in oper data — normal during
-			// INSTALLING/DEPLOYED. The reconciler handles this case.
-			continue
+	expectedContainerNames := make(map[string]string)
+	for containerName, appID := range common.GenerateContainerAppIDs(pod) {
+		expectedContainerNames[appID] = containerName
+	}
+	for containerName, appID := range discoveredContainers {
+		if expectedName, exists := expectedContainerNames[appID]; exists {
+			containerName = expectedName
 		}
-		if operData.Details == nil || operData.Details.State == nil {
-			continue
+		operData := allOperData[appID]
+		if operData == nil || operData.Details == nil || operData.Details.State == nil || *operData.Details.State == "INSTALLING" {
+			// Returning an error keeps the image edit retryable. Reporting
+			// success here could lose an edit while an older install finishes.
+			return fmt.Errorf("UpdatePod: app %s has no settled package observation; retry after installation completes", appID)
 		}
-		// Leave the app alone if it is making normal forward progress.
-		// The reconciler in GetPodStatus advances DEPLOYED → ACTIVATED → RUNNING.
-		// Only trigger a redeploy for states the reconciler cannot recover from.
-		state := *operData.Details.State
-		switch state {
-		case "RUNNING", "ACTIVATED", "DEPLOYED", "INSTALLING":
-			continue
+		switch state := *operData.Details.State; state {
+		case "RUNNING", "ACTIVATED", "DEPLOYED":
+			changed, err := standardAppImageChanged(containerImagePath(pod, containerName), byAppID[appID], operData)
+			if err != nil {
+				return fmt.Errorf("UpdatePod: cannot establish installed image for app %s: %w", appID, err)
+			}
+			if !changed {
+				continue
+			}
+			log.G(ctx).Infof("UpdatePod: app %s image changed; scheduling redeploy", appID)
 		default:
-			log.G(ctx).Infof("UpdatePod: app %s is in state %q (not a healthy transitional state), scheduling redeploy", appID, state)
-			appsNeedingRedeploy = append(appsNeedingRedeploy, appID)
+			log.G(ctx).Infof("UpdatePod: app %s is in state %q, scheduling redeploy", appID, state)
 		}
+		appsNeedingRedeploy = append(appsNeedingRedeploy, appID)
 	}
 
 	if len(appsNeedingRedeploy) == 0 {
@@ -125,22 +172,39 @@ func (d *XEDriver) UpdatePod(ctx context.Context, pod *v1.Pod) error {
 		return nil
 	}
 
-	log.G(ctx).Infof("UpdatePod: %d app(s) not RUNNING for pod %s/%s, redeploying", len(appsNeedingRedeploy), pod.Namespace, pod.Name)
-
-	for _, appID := range appsNeedingRedeploy {
-		if err := d.DeleteApp(ctx, appID); err != nil {
-			log.G(ctx).Warnf("UpdatePod: failed to delete app %s (will attempt redeploy anyway): %v", appID, err)
-		}
-	}
-
+	// Resolve configuration before removing any working app. Conversion can
+	// fail on environment or annotations; reject invalid source policy too.
 	appConfigs, err := d.ConvertPodToAppConfigs(pod)
 	if err != nil {
 		return fmt.Errorf("failed to convert pod to app configs: %w", err)
 	}
-
 	needsRedeploy := make(map[string]bool, len(appsNeedingRedeploy))
 	for _, id := range appsNeedingRedeploy {
 		needsRedeploy[id] = true
+	}
+	for i := range appConfigs {
+		if needsRedeploy[appConfigs[i].AppName()] {
+			if _, err := validateStandardPackageSource(&appConfigs[i]); err != nil {
+				return err
+			}
+			if isHTTPURL(appConfigs[i].ImagePath()) {
+				// Resolve credentials from this Pod's namespace before teardown.
+				// This only reads informer data; staging still performs the copy.
+				if _, err := d.maybeAddAuthToURL(ctx, appConfigs[i].ImagePath(), appConfigs[i].Metadata.PodNamespace, appConfigs[i].ImagePullSecrets()); err != nil {
+					return fmt.Errorf("cannot resolve image credentials for app %s", appConfigs[i].AppName())
+				}
+			}
+			// Check the fixed-size binding's RunOpts capacity before teardown.
+			// This placeholder is never written; staging supplies the real path.
+			if _, _, err := standardImageIdentityOption(appConfigs[i].Spec.DeviceConfig.App[appConfigs[i].AppName()], appConfigs[i].ImagePath(), "flash:/image-preflight.tar"); err != nil {
+				return err
+			}
+		}
+	}
+	for _, appID := range appsNeedingRedeploy {
+		if err := d.DeleteApp(ctx, appID); err != nil {
+			return fmt.Errorf("UpdatePod: failed to remove app %s before redeploy: %w", appID, err)
+		}
 	}
 
 	containerAppIDs := common.GenerateContainerAppIDs(pod)
@@ -284,6 +348,25 @@ func (d *XEDriver) GetPodContainers(ctx context.Context, pod *v1.Pod) (map[strin
 
 // DeletePod removes all containers in a pod from the device
 func (d *XEDriver) DeletePod(ctx context.Context, pod *v1.Pod) error {
+	if d.verifiedMode() && d.verified != nil {
+		d.verified.mu.Lock()
+		defer d.verified.mu.Unlock()
+		for _, appID := range common.GenerateContainerAppIDs(pod) {
+			key := "app-" + appartifact.Digest([]byte(appID))[7:]
+			record, version, err := d.verified.Journal.Load(ctx, key)
+			if err != nil {
+				return err
+			}
+			if record.Identity == "" {
+				record.Identity = "deleted"
+			}
+			record.Phase = "deleted"
+			if err = d.verified.Journal.Save(ctx, key, version, record); err != nil {
+				return err
+			}
+		}
+	}
+
 	log.G(ctx).WithFields(log.Fields{
 		"pod_namespace": pod.Namespace,
 		"pod_name":      pod.Name,
@@ -326,6 +409,9 @@ func (d *XEDriver) DeletePod(ctx context.Context, pod *v1.Pod) error {
 
 // GetPodStatus retrieves the current status of a pod by querying the device
 func (d *XEDriver) GetPodStatus(ctx context.Context, pod *v1.Pod) (*v1.Pod, error) {
+	if d.verifiedMode() && pod.DeletionTimestamp == nil {
+		return d.verifiedPodStatus(ctx, pod)
+	}
 	log.G(ctx).Debug("GetPodStatus request received")
 
 	// While copy-recovery is in progress, return a Waiting status so the VK
@@ -364,7 +450,7 @@ func (d *XEDriver) GetPodStatus(ctx context.Context, pod *v1.Pod) (*v1.Pod, erro
 		// synthesised Pending pod so the VK framework does not loop on
 		// NotFound. The next status cycle will pick up the apps via normal
 		// discovery once installs land.
-		if pod.DeletionTimestamp == nil && d.secretLister != nil && d.configMapLister != nil {
+		if pod.DeletionTimestamp == nil && d.hasPodResourceListers(pod.Namespace) {
 			log.G(ctx).Infof("All containers missing for pod %s/%s; driving full recovery", pod.Namespace, pod.Name)
 			d.recoverMissingContainers(ctx, pod, discoveredContainers)
 			statusPod := pod.DeepCopy()
@@ -514,7 +600,7 @@ func (d *XEDriver) recoverMissingContainers(ctx context.Context, pod *v1.Pod, di
 		return
 	}
 
-	if d.secretLister == nil || d.configMapLister == nil {
+	if !d.hasPodResourceListers(pod.Namespace) {
 		log.G(ctx).Warnf("Cannot drive recovery for missing containers in pod %s/%s: secret/configmap listers not yet initialised (will retry next status cycle)",
 			pod.Namespace, pod.Name)
 		return
