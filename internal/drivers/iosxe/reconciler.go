@@ -56,6 +56,13 @@ func (d *XEDriver) ReconcileApp(ctx context.Context, appConfig *AppHostingConfig
 		}
 	}()
 	desired := appConfig.Spec.DesiredState
+	if desired == AppDesiredStateRunning {
+		if err := common.RequireStandardAppArtifacts(d.config); err != nil {
+			appConfig.Status.Phase = AppPhaseError
+			appConfig.Status.Message = err.Error()
+			return
+		}
+	}
 
 	// 1. Observe current device state.
 	obs := d.getAppObservation(ctx, appID)

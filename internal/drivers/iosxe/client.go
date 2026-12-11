@@ -45,6 +45,9 @@ func (d *XEDriver) emitEvent(appConfig *AppHostingConfig, eventType, reason, mes
 // report a URL install as DEPLOYED after a failed download and reuse stale
 // package data, so operational state alone cannot establish transfer success.
 func (d *XEDriver) CreateAppHostingApp(ctx context.Context, appConfig *AppHostingConfig) (outcome error) {
+	if err := common.RequireStandardAppArtifacts(d.config); err != nil {
+		return err
+	}
 	operation := d.beginStandardStageOperation(appConfig.AppName())
 	defer func() {
 		d.finishStandardStageOperation(operation)
@@ -370,6 +373,12 @@ func appHostingVerificationResultMatches(result string, enabled bool) bool {
 
 // appHostingRPC executes a lifecycle operation on the device.
 func (d *XEDriver) appHostingRPC(ctx context.Context, operation string, appID string, extraParams map[string]string) error {
+	switch operation {
+	case "install", "activate", "start":
+		if err := common.RequireStandardAppArtifacts(d.config); err != nil {
+			return err
+		}
+	}
 	params := map[string]string{"appid": appID}
 	maps.Copy(params, extraParams)
 	result, err := d.postAppHostingRPC(ctx, map[string]any{operation: params})

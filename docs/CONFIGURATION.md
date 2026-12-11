@@ -408,9 +408,10 @@ spec:
 
 ## Image delivery
 
-Standard application delivery uses the existing Pod image reference and requires
-no new device configuration. For remote package URLs, CVK first asks the device
-to download to an explicit flash path using the existing synchronous RESTCONF `copy` RPC. CVK
+Standard remains the default and uses the existing Pod image reference. It
+requires no user-supplied artifact descriptors, installation journal or additional
+device configuration. For remote package URLs, CVK first asks the device to
+download to an explicit flash path using the existing synchronous RESTCONF `copy` RPC. CVK
 requires its qualified completion response before configuring the app, installing
 from that local path, activating or starting it. A failed or ambiguous copy stops
 this flow; CVK does not retry installation from an unchecked cache filename.
@@ -420,8 +421,10 @@ while reusing older package data. App operational state alone cannot prove that
 the requested package was downloaded. Device-local package references retain
 their preloaded workflow. Remote delivery therefore requires device permission
 for the existing copy RPC and writable flash space. Existing apps are not
-automatically replaced when a worker is upgraded. Roll out a new Pod to replace an affected installation. Copy completion does not provide
-a package digest or signature check.
+automatically replaced when a worker is upgraded. Roll out a new Pod to replace
+an affected installation. Copy completion does not provide a package digest or
+signature check; select optional [Verified artifact delivery](verified-artifact-preflight.md)
+when package identity and durable installation evidence are required.
 
 The synchronous copy response must contain `RPC request successful`. Empty,
 malformed or unrecognized responses stop delivery, including HTTP 2xx replies.
@@ -485,6 +488,10 @@ cannot authorize cleanup of a newer attempt's package.
 Deletion uses the existing RESTCONF `delete` RPC and confirms exact-file absence.
 Automatic cleanup requires permission for that RPC; a cleanup failure retains
 the receipt/file and reports an error instead of assuming deletion succeeded.
+
+Historical [C9K staging qualification](evidence/standard-iosxe-2026-11-06-staging-cleanup/README.md)
+documents earlier upgrade, rollback and cleanup behavior. It does not qualify
+the image-binding changes described above on a target firmware.
 
 Local/preloaded paths and explicit package destinations remain caller-owned and
 are retained, including filenames that resemble CVK temporary files. An explicit

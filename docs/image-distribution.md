@@ -41,12 +41,18 @@ flowchart LR
     PT -->|"registry V2 API"| Reg["Registry<br/>Docker Hub, GHCR, private"]
 ```
 
-With **Standard** application delivery on IOS-XE, the **device** downloads the package to
+In default **Standard** mode on IOS-XE, the **device** downloads the package to
 flash through the existing synchronous RESTCONF copy RPC. CVK requires confirmed
 copy completion before configuring the app or installing from that local file.
 A failed or unconfirmed copy blocks installation; native RUNNING alone cannot
 prove that the requested release was downloaded. The passthrough must therefore
-be reachable **from the device**. The worker does not fetch the tar itself.
+be reachable **from the device**. Standard does not require the worker to fetch
+the tar itself or configure artifact descriptors or an installation journal.
+
+Optional [Verified artifact delivery](verified-artifact-preflight.md) adds signed
+package identity, worker-side package validation, on-device checksums and durable
+recovery. In that mode the worker also needs access to the configured artifact
+store. Standard remains the default, and Governed is deferred.
 
 ## Run the passthrough
 

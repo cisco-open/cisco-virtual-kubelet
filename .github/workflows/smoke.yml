@@ -63,7 +63,7 @@ jobs:
       - name: Setup Go
         uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
         with:
-          go-version: '1.26.11'
+          go-version: '1.26.12'
           cache: true
 
       - name: Setup Python for documentation checks
@@ -94,8 +94,10 @@ jobs:
         # and internal/drivers/iosxe/models.go (ygot output — reformatting it
         # by hand would drift it from the generator; see the drift check
         # below, which asserts generated artefacts match their sources).
+        # Qualification fixtures are immutable captured evidence, not runtime
+        # sources. Their SHA256SUMS bind their original bytes; do not reformat.
         run: |
-          fmt_out="$(gofmt -l . | grep -v '/configdriver/generated/' | grep -v 'internal/drivers/iosxe/models.go' || true)"
+          fmt_out="$(gofmt -l . | grep -v '/configdriver/generated/' | grep -v 'internal/drivers/iosxe/models.go' | grep -v '^docs/evidence/' || true)"
           if [ -n "$fmt_out" ]; then
             echo "gofmt violations in first-party files:"
             echo "$fmt_out"
@@ -702,7 +704,7 @@ jobs:
 
       - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
         with:
-          go-version: '1.26.11'
+          go-version: '1.26.12'
           cache: true
 
       - uses: azure/setup-helm@9bc31f4ebc9c6b171d7bfbaa5d006ae7abdb4310 # v5.0.1
@@ -778,7 +780,7 @@ jobs:
       - name: Setup Go
         uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
         with:
-          go-version: '1.26.11'
+          go-version: '1.26.12'
           cache: true
           cache-dependency-path: tools/terraform-provider-iosxeconfig/go.sum
 
@@ -860,7 +862,7 @@ jobs:
       - name: Set up pinned Go
         uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
         with:
-          go-version: '1.26.11'
+          go-version: '1.26.12'
           cache: true
           cache-dependency-path: |
             go.sum
@@ -889,7 +891,7 @@ jobs:
       - name: Setup Go
         uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
         with:
-          go-version: '1.26.11'
+          go-version: '1.26.12'
           cache: true
 
       - name: Download YANG modules
