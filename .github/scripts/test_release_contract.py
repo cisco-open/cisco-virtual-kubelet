@@ -69,8 +69,8 @@ class ReleaseContractTests(unittest.TestCase):
         lint_dockerfile = (ROOT / "Dockerfile.config-lint").read_text(encoding="utf-8")
         release = (ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8")
         pinned_builder = (
-            "golang:1.26.11-alpine@sha256:"
-            "ecb67f987aa1a57794c91d19ade7ae0209f2f0f5496aaef9e6ae85ddf92d02ab"
+            "golang:1.26.12-alpine@sha256:"
+            "d8fb4fff81351d1107e8cf6e1e542e556dcb78bb55e70631c65813e4a4e685dd"
         )
         self.assertIn(pinned_builder, dockerfile)
         self.assertIn(pinned_builder, lint_dockerfile)
@@ -80,11 +80,11 @@ class ReleaseContractTests(unittest.TestCase):
         self.assertIn("main.BuildTime=${BUILD_TIME}", dockerfile)
         self.assertIn("github.com/google/go-licenses/v2@v2.0.1", dockerfile)
         self.assertIn("github.com/moby/spdystream/spdy/PATENTS", dockerfile)
-        self.assertIn("go-version: '1.26.11'", release)
+        self.assertIn("go-version: '1.26.12'", release)
         lab_static = (ROOT / ".github/workflows/lab-ci-static.yaml").read_text()
-        self.assertIn("go-version: '1.26.11'", lab_static)
+        self.assertIn("go-version: '1.26.12'", lab_static)
         self.assertLess(
-            lab_static.index("go-version: '1.26.11'"),
+            lab_static.index("go-version: '1.26.12'"),
             lab_static.index("name: Test Lab CI scripts"),
         )
         self.assertIn("version: v3.21.4", release)
@@ -142,7 +142,7 @@ class ReleaseContractTests(unittest.TestCase):
             "tools/terraform-provider-iosxeconfig/go.mod",
         ):
             with self.subTest(module=module):
-                self.assertRegex((ROOT / module).read_text(), r"(?m)^go 1\.26\.11$")
+                self.assertRegex((ROOT / module).read_text(), r"(?m)^go 1\.26\.12$")
         for workflow in ("smoke.yml", "release.yml", "krew-index.yml", "lab-ci-static.yaml"):
             with self.subTest(workflow=workflow):
                 versions = re.findall(
@@ -150,7 +150,7 @@ class ReleaseContractTests(unittest.TestCase):
                     (ROOT / ".github/workflows" / workflow).read_text(),
                 )
                 self.assertTrue(versions)
-                self.assertEqual(set(versions), {"1.26.11"})
+                self.assertEqual(set(versions), {"1.26.12"})
 
     def test_main_ci_is_required_before_release_tagging(self) -> None:
         release = (ROOT / ".github/workflows/release.yml").read_text()
@@ -517,13 +517,13 @@ class ReleaseContractTests(unittest.TestCase):
             text=True,
         )
         text = installer.read_text(encoding="utf-8")
-        self.assertIn('PINNED_GO_VERSION="1.26.11"', text)
+        self.assertIn('PINNED_GO_VERSION="1.26.12"', text)
         for required in (
-            "9849f4e04ee35303714e34fbc3ac8ab44ea3e448a95aa182f91e3b9b79c710ec",
-            "6c2f29b458b5add0835f18b776f69c8881a6d88428f1484a6da55755e620757e",
-            "7226736c2339719cda28fbf3a54d71aa63bcefe376e98cef00034268dab24840",
-            "3392582988a273a87ab5043ee1b2c9c17a2c3c00580bf9326c47a2e0aaaeac92",
-            "go1.26.11+ or go1.27.4+",
+            "625e6b3f7170876645a980a9c5813c1bba8b3182ba2d06f002b8dcbb599b9f1f",
+            "f9d17b1a3568a74cf5ff519f43de64dd6b90460fb0fc875324b3df8aba991428",
+            "174b28eaedab04ef98bf14ee72d24122d14f66fcde618c76028b61d9f88fff91",
+            "6646f0fca41f88090aef3ebbfc2b93a80b33c329f16f8a140302809eea0ebbdb",
+            "go1.26.12+ or go1.27.5+",
         ):
             self.assertIn(required, text)
         self.assertNotIn("1.25", text)
@@ -542,7 +542,7 @@ class ReleaseContractTests(unittest.TestCase):
             fake_go.write_text(
                 "#!/bin/sh\n"
                 'if [ "$1 $2" = "env GOVERSION" ]; then\n'
-                "  printf 'go1.26.11\\n'\n"
+                "  printf 'go1.26.12\\n'\n"
                 "  exit 0\n"
                 "fi\n"
                 "exit 64\n",
@@ -553,7 +553,7 @@ class ReleaseContractTests(unittest.TestCase):
             env.pop("GO_VERSION", None)
             env["PATH"] = f"{temp_dir}{os.pathsep}{env['PATH']}"
             explicit_override = subprocess.run(
-                ["bash", str(installer), "--go-version", "1.27.4"],
+                ["bash", str(installer), "--go-version", "1.27.5"],
                 cwd=ROOT,
                 env=env,
                 check=False,
@@ -562,7 +562,7 @@ class ReleaseContractTests(unittest.TestCase):
             )
         self.assertEqual(explicit_override.returncode, 1)
         self.assertIn(
-            "exact Go 1.27.4 was requested",
+            "exact Go 1.27.5 was requested",
             explicit_override.stdout,
         )
 
@@ -593,7 +593,7 @@ class ReleaseContractTests(unittest.TestCase):
             fake_go.write_text(
                 "#!/bin/sh\n"
                 'if [ "$1 $2" = "env GOVERSION" ]; then\n'
-                "  printf 'go1.26.11\\n'\n"
+                "  printf 'go1.26.12\\n'\n"
                 "  exit 0\n"
                 "fi\n"
                 "exit 64\n",
@@ -611,7 +611,7 @@ class ReleaseContractTests(unittest.TestCase):
                     + "\n"
                     + selection_function.group(0)
                     + "\n"
-                    + "GO_VERSION=1.27.4\n"
+                    + "GO_VERSION=1.27.5\n"
                     + "GO_VERSION_EXPLICIT=true\n"
                     + "MISSING_DEPS=false\n"
                     + "NEED_GO=false\n"
@@ -626,7 +626,7 @@ class ReleaseContractTests(unittest.TestCase):
                     + 'INSTALLED_GO_VERSION=""\n'
                     + missing_handler
                     + "\n"
-                    + 'test "$INSTALLED_GO_VERSION" = "1.27.4"\n'
+                    + 'test "$INSTALLED_GO_VERSION" = "1.27.5"\n'
                     + 'printf "installed=%s\\n" "$INSTALLED_GO_VERSION"\n',
                 ],
                 cwd=ROOT,
@@ -635,7 +635,7 @@ class ReleaseContractTests(unittest.TestCase):
                 capture_output=True,
                 text=True,
             )
-        self.assertIn("installed=1.27.4", forced_install.stdout)
+        self.assertIn("installed=1.27.5", forced_install.stdout)
         # The privileged toolchain must always be replaced from the freshly
         # verified archive; an executable left by an earlier user is not a
         # trust signal. Keep the exact-target, root ownership, and no-group/
@@ -692,9 +692,10 @@ class ReleaseContractTests(unittest.TestCase):
             r"^go_version_is_supported\(\) \{.*?^\}", text, re.MULTILINE | re.DOTALL
         )
         self.assertIsNotNone(function)
-        supported_versions = ("go1.26.11", "go1.26.99", "go1.27.4", "go1.27.9")
+        supported_versions = ("go1.26.12", "go1.26.99", "go1.27.5", "go1.27.9")
         unsupported_versions = (
-            "go1.25.14", "go1.26.8", "go1.26.10", "go1.27.1", "go1.27.3",
+            "go1.25.14", "go1.26.8", "go1.26.10", "go1.26.11",
+            "go1.27.1", "go1.27.3", "go1.27.4",
             "go1.28.0", "devel",
         )
         for version in supported_versions + unsupported_versions:
@@ -1002,7 +1003,7 @@ class ReleaseContractTests(unittest.TestCase):
         self.assertNotIn("OSPO", runbook)
         self.assertIn("networkcontrollers.cisco.vk", runbook)
         self.assertIn("networkcontrollerconfigs.config.cisco.vk", runbook)
-        self.assertIn("go1.26.11", runbook)
+        self.assertIn("go1.26.12", runbook)
         self.assertNotIn("go1.25", runbook)
 
     def test_all_actions_are_commit_pinned(self) -> None:

@@ -19,7 +19,7 @@
 # multi-arch build (e.g. linux/arm64 on an amd64 runner) — emulated Go builds
 # are what pushed the release pipeline past its timeout. CGO is disabled, so the
 # cross-compile is pure-Go and needs no target-arch toolchain.
-FROM --platform=$BUILDPLATFORM golang:1.26.11-alpine@sha256:ecb67f987aa1a57794c91d19ade7ae0209f2f0f5496aaef9e6ae85ddf92d02ab AS builder
+FROM --platform=$BUILDPLATFORM golang:1.26.12-alpine@sha256:d8fb4fff81351d1107e8cf6e1e542e556dcb78bb55e70631c65813e4a4e685dd AS builder
 
 WORKDIR /app
 
