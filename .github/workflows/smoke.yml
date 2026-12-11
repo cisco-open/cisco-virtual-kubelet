@@ -133,7 +133,26 @@ jobs:
             -config-file .github/actionlint.yaml \
             .github/workflows/*.{yml,yaml}
 
+      # Run the recursive Go package pattern before npm ci creates nested
+      # node_modules directories that can themselves contain Go packages.
+      - name: Install promtool for dashboard query regression tests
+        run: |
+          set -euo pipefail
+          archive="$RUNNER_TEMP/prometheus-3.15.1.linux-amd64.tar.gz"
+          curl --fail --location --retry 3 \
+            https://github.com/prometheus/prometheus/releases/download/v3.15.1/prometheus-3.15.1.linux-amd64.tar.gz \
+            --output "$archive"
+          printf '%s  %s\n' \
+            6a726885328ad9efebbf36e876ce2fb6225468a71fd1e7ce3ba666d5f4d97a84 \
+            "$archive" | sha256sum --check
+          mkdir -p "$RUNNER_TEMP/cvk-promtool"
+          tar -xzf "$archive" --strip-components=1 -C "$RUNNER_TEMP/cvk-promtool" \
+            prometheus-3.15.1.linux-amd64/promtool
+          echo "$RUNNER_TEMP/cvk-promtool" >> "$GITHUB_PATH"
+
       - name: Unit tests
+        env:
+          CVK_REQUIRE_PROMTOOL: '1'
         run: go test -race -count=1 ./...
 
       # A nested module is not included by the root ./... pattern.
@@ -312,6 +331,9 @@ jobs:
         # the runner) but before the chart is templated against
         # the kind cluster — the lint is a static check.
         run: helm lint charts/cisco-virtual-kubelet
+
+      - name: Helm observability render regressions
+        run: go test ./internal/controller -run '^TestChartObservability' -count=1
 
       - name: Worker endpoint chart and native authorization regression
         # Run after the pinned Helm install so these checks cannot skip because
@@ -767,11 +789,17 @@ jobs:
     # (static lint + template render only — the kind install above stays on
     # the Helm 3 line until the fleet guidance moves).
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 20
     permissions:
       contents: read
     steps:
       - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+
+      - name: Setup Go for chart regression tests
+        uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
+        with:
+          go-version: '1.26.12'
+          cache: true
 
       - name: Install Helm 4
         uses: azure/setup-helm@9bc31f4ebc9c6b171d7bfbaa5d006ae7abdb4310 # v5.0.1
@@ -783,6 +811,9 @@ jobs:
           helm lint charts/cisco-virtual-kubelet
           helm lint examples/observability/worker-collector \
             -f examples/observability/worker-collector/values.example.yaml
+
+      - name: Helm observability render regressions (Helm 4)
+        run: go test ./internal/controller -run '^TestChartObservability' -count=1
 
       - name: helm template (Helm 4)
         run: |

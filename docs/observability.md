@@ -228,6 +228,20 @@ for worker discovery, namespaces and device-side checks.
 
 ## Metrics
 
+### Manager scraping and MDT dashboards
+
+The Helm chart's optional ServiceMonitor scrapes the manager's `/metrics`
+listener. Its Service and NetworkPolicy use the port configured by
+`controller.metricsBindAddress`; they do not discover per-device workers.
+See the [chart's observability settings](https://github.com/cisco-open/cisco-virtual-kubelet/blob/main/charts/cisco-virtual-kubelet/README.md#observability)
+for custom ports and scoped OTLP egress.
+
+The [Grafana MDT dashboard](telemetry.md#grafana-mdt-dashboard) instead reads
+OTLP telemetry translated into Prometheus by an external collector. Its
+queries use the mapper's current metric names and `device` label, including
+when multiple devices share app or interface names. The bundled collector
+exports debug logs only; enabling it alone does not populate that dashboard.
+
 ### Catalog
 
 Device-resource and topology metrics are gauges. Lifecycle and telemetry

@@ -1610,7 +1610,9 @@ func TestReconcile_NoPasswordNoSecretRef_NoEnvVars(t *testing.T) {
 }
 
 func TestReconcile_PropagatesTelemetryEnvVars(t *testing.T) {
-	t.Setenv(envOTELExporterOTLPEndpoint, "otelcol.observability:4317")
+	// The bundled collector lives in the chart release namespace; this device's
+	// worker lives in default and must retain the namespace-qualified endpoint.
+	t.Setenv(envOTELExporterOTLPEndpoint, "cvk-collector.observability-test.svc:4317")
 	t.Setenv(envOTELExporterOTLPInsecure, "true")
 	// OTEL_EXPORTER_OTLP_HEADERS is intentionally NOT in the literal-value
 	// propagation list (would leak collector auth tokens into per-device pod
@@ -1638,7 +1640,7 @@ func TestReconcile_PropagatesTelemetryEnvVars(t *testing.T) {
 
 	env := deploy.Spec.Template.Spec.Containers[0].Env
 	want := map[string]string{
-		envOTELExporterOTLPEndpoint: "otelcol.observability:4317",
+		envOTELExporterOTLPEndpoint: "cvk-collector.observability-test.svc:4317",
 		envOTELExporterOTLPInsecure: "true",
 		envYANGModelsDir:            "/opt/yang",
 		envCVKResourceAttributes:    `{"deployment.environment":"lab","site.id":"sjc01"}`,
