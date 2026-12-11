@@ -227,13 +227,13 @@ func TestIOSXERunOptionLengthErrorDoesNotExposeSecret(t *testing.T) {
 				Interface: &v1alpha1.XEInterfaceConfig{Type: v1alpha1.XEInterfaceTypeManagement},
 			}},
 		},
-		secretLister: &mockSecretLister{secrets: map[string]*v1.Secret{
-			"long-secret": {
-				ObjectMeta: metav1.ObjectMeta{Name: "long-secret", Namespace: "default"},
-				Data:       map[string][]byte{"token": []byte(secretValue)},
-			},
-		}},
 	}
+	driver.rememberPodResourceListers("default", &mockSecretLister{secrets: map[string]*v1.Secret{
+		"long-secret": {
+			ObjectMeta: metav1.ObjectMeta{Name: "long-secret", Namespace: "default"},
+			Data:       map[string][]byte{"token": []byte(secretValue)},
+		},
+	}}, nil)
 	pod := &v1.Pod{
 		ObjectMeta: metav1.ObjectMeta{
 			Name:      "secret-overflow",
@@ -352,9 +352,8 @@ func TestBuildEnvironmentOptions_SecretRef(t *testing.T) {
 		},
 	}
 
-	driver := &XEDriver{
-		secretLister: mockLister,
-	}
+	driver := &XEDriver{}
+	driver.rememberPodResourceListers("default", mockLister, nil)
 
 	container := &v1.Container{
 		Env: []v1.EnvVar{
@@ -412,9 +411,8 @@ func TestBuildEnvironmentOptions_ConfigMapRef(t *testing.T) {
 		},
 	}
 
-	driver := &XEDriver{
-		configMapLister: mockLister,
-	}
+	driver := &XEDriver{}
+	driver.rememberPodResourceListers("default", nil, mockLister)
 
 	container := &v1.Container{
 		Env: []v1.EnvVar{
@@ -458,9 +456,8 @@ func TestBuildEnvironmentOptions_OptionalSecretMissing(t *testing.T) {
 		secrets: map[string]*v1.Secret{},
 	}
 
-	driver := &XEDriver{
-		secretLister: mockLister,
-	}
+	driver := &XEDriver{}
+	driver.rememberPodResourceListers("default", mockLister, nil)
 
 	optionalTrue := true
 	container := &v1.Container{
@@ -501,9 +498,8 @@ func TestBuildEnvironmentOptions_RequiredSecretMissing(t *testing.T) {
 		secrets: map[string]*v1.Secret{},
 	}
 
-	driver := &XEDriver{
-		secretLister: mockLister,
-	}
+	driver := &XEDriver{}
+	driver.rememberPodResourceListers("default", mockLister, nil)
 
 	container := &v1.Container{
 		Env: []v1.EnvVar{
@@ -547,10 +543,8 @@ func TestBuildEnvironmentOptions_MixedSources(t *testing.T) {
 		configmaps: map[string]*v1.ConfigMap{"test-config": configMap},
 	}
 
-	driver := &XEDriver{
-		secretLister:    mockSecretLister,
-		configMapLister: mockConfigMapLister,
-	}
+	driver := &XEDriver{}
+	driver.rememberPodResourceListers("default", mockSecretLister, mockConfigMapLister)
 
 	container := &v1.Container{
 		Env: []v1.EnvVar{
@@ -600,9 +594,8 @@ func TestResolveSecretKeyRef_MissingKey(t *testing.T) {
 		secrets: map[string]*v1.Secret{"test-secret": secret},
 	}
 
-	driver := &XEDriver{
-		secretLister: mockLister,
-	}
+	driver := &XEDriver{}
+	driver.rememberPodResourceListers("default", mockLister, nil)
 
 	// Test missing required key
 	ref := &v1.SecretKeySelector{

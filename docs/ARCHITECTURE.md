@@ -386,6 +386,11 @@ sequenceDiagram
         Dev-->>Drv: RUNNING
     end
 
+    opt Consumed temporary package with live ownership receipt
+        Drv->>Dev: RESTCONF delete exact owned tar
+        Drv->>Dev: Confirm exact-file absence
+    end
+
     Drv->>Dev: Query oper-data for pod IP
     alt IP in oper-data
         Dev-->>Drv: IPv4
@@ -395,6 +400,27 @@ sequenceDiagram
     end
     Drv-->>VK: Pod ready
 ```
+
+### Standard staging ownership
+
+Remote copy-first delivery allocates a random flash tar and records a live-worker
+ownership receipt only after filtered filesystem metadata and an exact-key query
+establish that it did not exist. The full device mutation guard covers allocation,
+copy, lifecycle and exact-file cleanup. A consumed package (native RUNNING),
+confirmed teardown, or definitive synchronous HTTP 4xx rejection permits cleanup;
+copy/delete uncertainty quarantines the receipt. Cleanup decodes the existing
+RESTCONF delete RPC and confirms absence; a cleanup failure retains the receipt
+and reports an error. Preloaded/explicit destinations are never adopted, and an
+active staging file cannot be reused as a caller-specified path. No filename-prefix
+sweep occurs. A replacement worker has no
+receipt-based deletion authority. Unsupported ownership observations retain an
+unowned unique tar while preserving Standard copy-first deployment. See
+[staging cleanup configuration](CONFIGURATION.md#standard-staging-cleanup).
+
+Standard image updates separately persist a source-reference and installation-path
+binding in app RunOpts. Native package observations must confirm that binding
+before it can identify a changed image; it grants no staging-file ownership or
+cleanup authority. See [Standard image updates](CONFIGURATION.md#updating-standard-app-images).
 
 ### Pod deletion flow
 
@@ -664,6 +690,8 @@ out-of-band changes, or ownership across Kubernetes clusters.
 | App config (delete) | DELETE | `/restconf/data/Cisco-IOS-XE-app-hosting-cfg:app-hosting-cfg-data/apps/app={id}` |
 | App oper-data | GET | `/restconf/data/Cisco-IOS-XE-app-hosting-oper:app-hosting-oper-data/app` |
 | App-hosting lifecycle and verification RPCs | POST | `/restconf/operations/Cisco-IOS-XE-rpc:app-hosting` |
+| Standard package copy / owned staging delete | POST | `/restconf/operations/Cisco-IOS-XE-rpc:copy`, `/restconf/operations/Cisco-IOS-XE-rpc:delete` |
+| Standard staging metadata / exact file | GET | `/restconf/data/Cisco-IOS-XE-platform-software-oper:cisco-platform-software/q-filesystem` (filtered metadata and keyed child) |
 | Device version | GET | `/restconf/data/Cisco-IOS-XE-native:native/version` |
 | CDP neighbors | GET | `/restconf/data/Cisco-IOS-XE-cdp-oper:cdp-neighbor-details` |
 | OSPF neighbors | GET | `/restconf/data/Cisco-IOS-XE-ospf-oper:ospf-oper-data` |

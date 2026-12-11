@@ -51,7 +51,7 @@ sh build.sh
 docker buildx build --platform linux/arm64 --load -t cisco-ap-metrics:dev .
 ```
 
-Use the module's Go 1.26.11 toolchain or newer. `build.sh` builds the executable
+Use the module's Go 1.26.12 toolchain or newer. `build.sh` builds the executable
 and copies the repository Apache license, Go toolchain notices, and the
 `x/crypto` and `x/sys` license/patent texts into `licenses/`; the Docker image
 includes these at `/licenses`. Reassess that dependency notice list whenever
