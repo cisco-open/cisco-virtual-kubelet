@@ -1041,6 +1041,21 @@ resources, and required CEL contract fragments. It does not replace CEL
 compilation and denial probes through a Kubernetes 1.35 API server, which are
 required before declaring a cluster qualified.
 
+### Optional SPIFFE workload identity
+
+`workloadIdentity.enabled` defaults to `false`. This release reserves the
+configuration and Pod-selection contract; protected issuance is not implemented.
+Setting it to `true` fails rendering, including when Helm schema validation is
+bypassed. It creates no authority, identity CRDs, tokens, credentials or RBAC.
+The default rendered resources are unchanged.
+
+Workers reject Pods carrying any `workload-identity.cisco.vk/` annotation before
+forward deployment or status-driven recovery. The reserved profile selector is
+`workload-identity.cisco.vk/profile`; an empty value or copied annotation cannot
+bypass the guard. Deletion remains available. Do not select profiles yet, or run
+selected Pods on older workers: cluster admission and upgrade fencing are later
+integration steps. See [the product integration contract](../../docs/spiffe-product-integration.md).
+
 ### Worker endpoint access
 
 Worker kubelet and process metrics listeners require HTTPS and Kubernetes

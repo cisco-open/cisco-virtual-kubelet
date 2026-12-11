@@ -61,6 +61,7 @@ started by the central manager rather than invoked directly.`,
 }
 
 func init() {
+	addWorkloadIdentityFlag(controllerWorkerCmd)
 	controllerWorkerCmd.Flags().StringVar(&controllerWorkerConfigPath, "config", "",
 		"Path to the projected NetworkController worker bootstrap document.")
 	controllerWorkerCmd.Flags().StringVar(&controllerWorkerMetricsAddr, "metrics-bind-address", ":8080",
@@ -89,6 +90,10 @@ func init() {
 }
 
 func runControllerWorker(cmd *cobra.Command, _ []string) error {
+	if err := validateWorkloadIdentityGate(cmd); err != nil {
+		return err
+	}
+
 	if controllerWorkerGeneration < 1 {
 		return fmt.Errorf("controller generation must be greater than zero")
 	}

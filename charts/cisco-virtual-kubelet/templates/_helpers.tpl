@@ -601,6 +601,13 @@ Cross-field checks below mirror invariants that JSON Schema cannot express.
 {{- end -}}
 {{- end }}
 
+{{/* Keep the gate closed even if schema validation is explicitly bypassed. */}}
+{{- define "cisco-virtual-kubelet.validateWorkloadIdentity" -}}
+{{- if .Values.workloadIdentity.enabled -}}
+{{- fail "workloadIdentity.enabled=true is unavailable: protected SPIFFE enrollment and lifecycle are not implemented" -}}
+{{- end -}}
+{{- end -}}
+
 {{/* Resolve one metrics port for the listener, Pod, Service and policy. */}}
 {{- define "cisco-virtual-kubelet.metricsPort" -}}
 {{- $bind := .Values.controller.metricsBindAddress -}}

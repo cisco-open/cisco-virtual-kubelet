@@ -40,6 +40,11 @@ serviceAccount:
   # Name of the VK ServiceAccount created by this chart (used by VK pods).
   vkName: cisco-virtual-kubelet
 
+# Reserved optional SPIFFE contract. Product issuance is not available yet.
+# true is rejected until the authority and protected lifecycle are qualified.
+workloadIdentity:
+  enabled: false
+
 workerEndpoints:
   # Incoming scraper tokens require this audience. Workers' API tokens are unchanged.
   tokenAudience: cisco-vk-worker

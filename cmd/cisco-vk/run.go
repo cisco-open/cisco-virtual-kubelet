@@ -125,6 +125,7 @@ node in Kubernetes and manages pods on Cisco devices via AppHosting.`,
 }
 
 func init() {
+	addWorkloadIdentityFlag(runCmd)
 	runCmd.Flags().StringVarP(&cfgFile, "config", "c", "",
 		"config file (default: /etc/virtual-kubelet/config.yaml)")
 	runCmd.Flags().StringVar(&kubeconfig, "kubeconfig", "",
@@ -361,6 +362,10 @@ func GetKubeConfig(kubeconfigFlag string) (*rest.Config, error) {
 }
 
 func runVirtualKubelet(cmd *cobra.Command, args []string) error {
+	if err := validateWorkloadIdentityGate(cmd); err != nil {
+		return err
+	}
+
 	// Determine config path: flag > default
 	configPath := cfgFile
 	if configPath == "" {

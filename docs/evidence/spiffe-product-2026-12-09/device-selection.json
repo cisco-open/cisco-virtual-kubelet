@@ -1,0 +1,62 @@
+{
+  "actual_authenticated_restconf_reads": 2,
+  "annotation_variants": 4,
+  "artifact_sha256": {
+    "after-v3.json": "80e17c4a73defcb5796ca87f9ab090dd93b359094e54170096942e31b0eaa1b5",
+    "before.json": "10cf0fa2be7473f94f3c5e74321d50b6f8cc202b7067e407ab41446603f5c786",
+    "initial-product-device-result.json": "8918f33a3f831971076ac0aaf722cc85739262b9b00be9e37b3efb44808511e2",
+    "product-device-final-v2-intermediate.json": "77ed17d894a27a88b1598d0d9821c28f097d7aab987903b4630501c410e1b18e",
+    "product-device-final-v3.jsonl": "6505844415487ba57b2c3bba261cd7af75903e556217340da8e5c28ff76c379c",
+    "product-device-final-v3.stderr.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "product-source-final-v3-run.json": "093838766fc657e17a789f45b18fcede5a94f6b8663a1f59e4447103fde4610b"
+  },
+  "base_commit": "44497a7fb227d63b663a0c4d6aff3bf3e4a4c953",
+  "blocked_mutation_attempts": 0,
+  "caf_before_after": {
+    "app_count": 4,
+    "complete_inventory_bytes_equal": true,
+    "inventory_sha256": "4d92ae7c1859bf8b6986d9814ab85b22c5feecc9e949d4f7c76d53d7e3528153"
+  },
+  "command": "go test -mod=readonly -p 1 -race -count=1 -tags lab -timeout 5m -json ./internal/drivers/iosxe -run ^TestWorkloadIdentityDeviceSelectionGuard$",
+  "denied_operation_cases": 40,
+  "device_mutations": 0,
+  "exit_code": 0,
+  "final_run": "final-v3",
+  "go_version": "go1.26.11 darwin/arm64",
+  "observed_at_utc": "2026-12-09T17:17:08.515574+00:00",
+  "opt_in_environment": [
+    "CVK_RUN_WORKLOAD_IDENTITY_DEVICE=1",
+    "CVK_WORKLOAD_IDENTITY_DEVICE_PROFILE=<private-mode-0600-profile>"
+  ],
+  "passed": true,
+  "production_provider_and_driver_exercised": true,
+  "profile_deleted": true,
+  "rejected_operation_transport_calls": 0,
+  "restconf_app_count": 4,
+  "restconf_name_state_sha256": "2c69b583732475c751b82c6b260ff95e0d68d88f0df6c574e7a73092fa0e12f0",
+  "restconf_names_and_states_unchanged": true,
+  "retained_initial_attempt": "initial-product-device-result.json records an assertion-only failure for VK legacy Cause wrapper; final assertions verify fixed denial classification and status semantics.",
+  "retained_prior_runs": "Initial VK Cause-wrapper assertion failure corrected. First successful run retained; v2 tightened status-publication assertion and passed but was invalidated by a concurrent guard-source fix. Final-v3 executed after source freeze and all captured source hashes match.",
+  "schema_version": 1,
+  "scope": "Live read-only negative qualification of disabled SPIFFE selection. No app installation, SVID enrollment, authority, protected startup, renewal, TAM/KGV verification or mTLS application integration is implemented/qualified by this test. Synthetic informer fixture; no real CiscoDevice/Node/Pod was created. TLS test fixture verifies prior exact leaf, chain, time and server-auth with an explicit legacy no-SAN profile; production transport defaults are unchanged.",
+  "source_changes_after_run": {},
+  "source_files_at_run": {
+    "internal/drivers/iosxe/client.go": "4ee69927dba3d404c4d5752cf2dfc705cd6fba307232ba22e939e0a11d12da4e",
+    "internal/drivers/iosxe/pod_lifecycle.go": "7d4bdcab2920721439a3b2438f409844f15842cc569589a806098b9df1c70fbc",
+    "internal/drivers/iosxe/pod_transforms.go": "0bf35fde93c1ac84d8882b59314916ac495ad14c9c735b8d0dd9fdb4dbe83916",
+    "internal/drivers/iosxe/reconciler.go": "a68bc90f46217540372a4d0e1a79b68bd2e3176d1352f8244993710dc77518e5",
+    "internal/drivers/iosxe/workload_identity_device_test.go": "ed0833caf0e72bf3001ac860be42c2bc7e5b6452bec2ca84cfe84224b41850ae",
+    "internal/drivers/registry.go": "9fb78917540de526b4b5b0b523bf2169d9b5b84f129d6c5300875ba2cec94e0f",
+    "internal/provider/provider.go": "2853ca86b1f5d380b6e5471172be7aeab2429fe2f823c9f5a182bfeb6d7ba980",
+    "internal/provider/workload_identity.go": "8fe851f4b8afd8786644137b4333803ea3a8fe41f41c0c3427de5822828b0fd8",
+    "internal/workloadidentity/contract.go": "b2e78c68ef5f0bdc2eeae3ed67eb08df1fd8a5300fe9e19892effbd6c2c6bfc3",
+    "internal/workloadidentity/contract_test.go": "48bcf048c50599631c64f76f163c2e21553a7d60dd9277311fd7a121bd8f59f7",
+    "internal/workloadidentity/encoding.go": "2aaf8a7466854481176d3e2871cb24b035a0d067ca1f19a9723589a682cd46b9",
+    "internal/workloadidentity/selection.go": "b36b21b1374d3c3f940faa56e951ec70328e48ff34bfc0779d7648d2595d5459"
+  },
+  "target": "10.1.1.1",
+  "test_resources_created_on_device_or_kubernetes": false,
+  "test_results": {
+    "pass": 45
+  }
+}

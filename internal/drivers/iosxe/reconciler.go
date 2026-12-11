@@ -22,6 +22,7 @@ import (
 	"time"
 
 	"github.com/cisco/virtual-kubelet-cisco/internal/drivers/common"
+	"github.com/cisco/virtual-kubelet-cisco/internal/workloadidentity"
 	"github.com/virtual-kubelet/virtual-kubelet/log"
 	v1 "k8s.io/api/core/v1"
 )
@@ -46,6 +47,13 @@ import (
 //	"DEPLOYED"      → uninstall RPC              → Deleting
 //	"" (no oper)    → delete config              → Deleted
 func (d *XEDriver) ReconcileApp(ctx context.Context, appConfig *AppHostingConfig) {
+	if appConfig.Spec.DesiredState == AppDesiredStateRunning {
+		if err := workloadidentity.RejectSelection(appConfig.Metadata.Pod); err != nil {
+			appConfig.Status.Phase = AppPhaseError
+			appConfig.Status.Message = err.Error()
+			return
+		}
+	}
 	appID := appConfig.AppName()
 	operation := d.beginStandardStageOperation(appID)
 	defer func() {
