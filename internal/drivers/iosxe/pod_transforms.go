@@ -588,16 +588,20 @@ func (d *XEDriver) resolveEnvVarValueFrom(valueFrom *v1.EnvVarSource, namespace 
 
 // resolveSecretKeyRef resolves a value from a Kubernetes secret.
 func (d *XEDriver) resolveSecretKeyRef(ref *v1.SecretKeySelector, namespace string) (string, error) {
-	if d.secretLister == nil {
+	secretLister, _ := d.podResourceListers(namespace)
+	if secretLister == nil {
 		return "", fmt.Errorf("secret lister not available")
 	}
 
-	secret, err := d.secretLister.Get(ref.Name)
+	secret, err := secretLister.Get(ref.Name)
 	if err != nil {
 		if ref.Optional != nil && *ref.Optional {
 			return "", nil // Optional secret, return empty value
 		}
 		return "", fmt.Errorf("failed to get secret %s: %v", ref.Name, err)
+	}
+	if secret == nil || secret.Namespace != namespace {
+		return "", fmt.Errorf("secret %s does not belong to Pod namespace %s", ref.Name, namespace)
 	}
 
 	value, exists := secret.Data[ref.Key]
@@ -613,16 +617,20 @@ func (d *XEDriver) resolveSecretKeyRef(ref *v1.SecretKeySelector, namespace stri
 
 // resolveConfigMapKeyRef resolves a value from a Kubernetes configmap.
 func (d *XEDriver) resolveConfigMapKeyRef(ref *v1.ConfigMapKeySelector, namespace string) (string, error) {
-	if d.configMapLister == nil {
+	_, configMapLister := d.podResourceListers(namespace)
+	if configMapLister == nil {
 		return "", fmt.Errorf("configmap lister not available")
 	}
 
-	configMap, err := d.configMapLister.Get(ref.Name)
+	configMap, err := configMapLister.Get(ref.Name)
 	if err != nil {
 		if ref.Optional != nil && *ref.Optional {
 			return "", nil // Optional configmap, return empty value
 		}
 		return "", fmt.Errorf("failed to get configmap %s: %v", ref.Name, err)
+	}
+	if configMap == nil || configMap.Namespace != namespace {
+		return "", fmt.Errorf("configmap %s does not belong to Pod namespace %s", ref.Name, namespace)
 	}
 
 	value, exists := configMap.Data[ref.Key]

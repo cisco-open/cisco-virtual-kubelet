@@ -1,6 +1,6 @@
 module github.com/cisco/virtual-kubelet-cisco/examples/ap-metrics
 
-go 1.26.11
+go 1.26.12
 
 require golang.org/x/crypto v0.57.0
 

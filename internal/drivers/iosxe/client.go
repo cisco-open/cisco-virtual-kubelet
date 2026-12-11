@@ -18,10 +18,12 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"net/http"
 	"net/url"
+	"sort"
 	"strings"
 	"time"
 
@@ -38,129 +40,124 @@ func (d *XEDriver) emitEvent(appConfig *AppHostingConfig, eventType, reason, mes
 	d.eventRecorder.Eventf(appConfig.Metadata.Pod, eventType, reason, messageFmt, args...)
 }
 
-// CreateAppHostingApp creates a single IOS-XE AppHosting app from an AppHostingConfig.
-//
-// Pull policy is honoured as follows:
-//
-//	Never           – image must already be on flash; HTTP URLs are rejected before any RPC.
-//	IfNotPresent    – primary device-native pull attempted first; on timeout, tries to install
-//	                  from the cached flash destination before downloading again.
-//	Always (default)– primary device-native pull attempted first; on timeout, always re-downloads
-//	                  via the copy RPC regardless of what is on flash.
-func (d *XEDriver) CreateAppHostingApp(ctx context.Context, appConfig *AppHostingConfig) error {
-	log.G(ctx).Infof("Creating AppHosting app: %s for container: %s", appConfig.AppName(), appConfig.ContainerName())
-
+// CreateAppHostingApp deploys Standard apps. Remote packages are copied to an
+// explicit device path before app configuration or installation. IOS-XE may
+// report a URL install as DEPLOYED after a failed download and reuse stale
+// package data, so operational state alone cannot establish transfer success.
+func (d *XEDriver) CreateAppHostingApp(ctx context.Context, appConfig *AppHostingConfig) (outcome error) {
+	if err := common.RequireStandardAppArtifacts(d.config); err != nil {
+		return err
+	}
+	operation := d.beginStandardStageOperation(appConfig.AppName())
+	defer func() {
+		d.finishStandardStageOperation(operation)
+		outcome = errors.Join(outcome, d.cleanupStandardStages(ctx, appConfig.AppName()))
+	}()
 	timeout := appConfig.PackageTimeout()
 	if timeout == 0 {
 		timeout = defaultPackageTimeout
 	}
-	policy := appConfig.ImagePullPolicy()
-
-	// Never + HTTP URL: the image must already be on flash. Fail before touching the device.
-	if policy == v1.PullNever && isHTTPURL(appConfig.ImagePath()) {
-		return fmt.Errorf("app %s: imagePullPolicy is Never but image is an HTTP URL — image must be pre-loaded on flash",
-			appConfig.AppName())
+	packagePath, err := d.stageStandardPackage(ctx, appConfig, operation)
+	if err != nil {
+		return err
 	}
-
+	if err := addStandardImageIdentity(appConfig, packagePath); err != nil {
+		return err
+	}
 	cfgPath := "/restconf/data/Cisco-IOS-XE-app-hosting-cfg:app-hosting-cfg-data/apps"
-
 	if err := d.client.Post(ctx, cfgPath, appConfig.Spec.DeviceConfig, d.marshaller); err != nil {
-		if isRESTCONFDataExists(err) {
-			log.G(ctx).Infof("AppHosting config for app %s already exists; reconciling existing app", appConfig.AppName())
-			if handled, convergeErr := d.convergeExistingApp(ctx, appConfig, timeout); handled {
-				return convergeErr
-			}
-		} else {
+		if !isRESTCONFDataExists(err) {
 			return fmt.Errorf("AppHosting config failed for app %s: %w", appConfig.AppName(), err)
 		}
+		if handled, convergeErr := d.convergeExistingApp(ctx, appConfig, timeout); handled {
+			return convergeErr
+		}
+		// Existing config without an installed app needs the same durable
+		// source/path binding as a fresh deployment before recovery installs.
+		if err := d.recordStandardRecoveryImage(ctx, appConfig, packagePath); err != nil {
+			return err
+		}
 	}
-
-	// For all paths (local and HTTP), call InstallApp
-	if err := d.InstallApp(ctx, appConfig.AppName(), appConfig.ImagePath()); !acceptedOrAmbiguousAppHostingRPC(ctx, appConfig.AppName(), "install", err) {
+	d.standardStageInstallPending(packagePath)
+	if err := d.InstallApp(ctx, appConfig.AppName(), packagePath); !acceptedOrAmbiguousAppHostingRPC(ctx, appConfig.AppName(), "install", err) {
 		return fmt.Errorf("failed to install app %s: %w", appConfig.AppName(), err)
 	}
-
-	// Handle two-phase deployment for DockerResource apps
 	if appConfig.Spec.RequiresTwoPhaseStart {
-		// For non-HTTP (flash) images, just wait DEPLOYED then activate and start.
-		if !isHTTPURL(appConfig.ImagePath()) {
-			if err := d.WaitForAppStatus(ctx, appConfig.AppName(), "DEPLOYED", timeout); err != nil {
-				return fmt.Errorf("app %s did not reach DEPLOYED state for phase 2: %w", appConfig.AppName(), err)
-			}
-			if err := d.activateAndStart(ctx, appConfig, timeout); err != nil {
-				return err
-			}
-			log.G(ctx).Infof("Successfully installed app %s (two-phase, local path)", appConfig.AppName())
-			return nil
-		}
-
-		// HTTP image + DockerResource: try device-native pull, fall back to copy.
-		d.emitEvent(appConfig, v1.EventTypeNormal, "Pulling", "Pulling image %s", imageReferenceForLog(appConfig.ImagePath()))
-		deployErr := d.WaitForAppStatus(ctx, appConfig.AppName(), "DEPLOYED", timeout)
-		if deployErr == nil {
-			if err := d.activateAndStart(ctx, appConfig, timeout); err != nil {
-				return err
-			}
-			log.G(ctx).Infof("Successfully installed app %s (two-phase)", appConfig.AppName())
-			return nil
-		}
-
-		log.G(ctx).Warnf("App %s did not reach DEPLOYED after install: %v", appConfig.AppName(), deployErr)
-		d.emitEvent(appConfig, v1.EventTypeWarning, "ImagePullFallback", "Device-native pull timed out after %s; falling back to copy-then-install", timeout)
-
-		if err := d.copyFallbackToFlash(ctx, appConfig, cfgPath, policy, timeout); err != nil {
-			return err
+		if err := d.WaitForAppStatus(ctx, appConfig.AppName(), "DEPLOYED", timeout); err != nil {
+			return fmt.Errorf("app %s did not reach DEPLOYED state: %w", appConfig.AppName(), err)
 		}
 		if err := d.activateAndStart(ctx, appConfig, timeout); err != nil {
-			d.clearPodRecovering(appConfig.PodUID())
 			return err
 		}
-		d.clearPodRecovering(appConfig.PodUID())
-		d.emitEvent(appConfig, v1.EventTypeNormal, "Started", "App %s is running", appConfig.AppName())
-		log.G(ctx).Infof("Successfully installed app %s via two-phase copy fallback", appConfig.AppName())
-		return nil
+	} else if err := d.WaitForAppStatus(ctx, appConfig.AppName(), "RUNNING", timeout); err != nil {
+		return fmt.Errorf("app %s did not reach RUNNING after local install: %w", appConfig.AppName(), err)
 	}
-
-	// For non-HTTP image paths (flash, bootflash, etc.) without DockerResource,
-	// the device auto-advances from DEPLOYED to RUNNING because Start=true is set.
-	// Wait for RUNNING directly; no explicit activate/start RPCs are needed.
-	if !isHTTPURL(appConfig.ImagePath()) {
-		if err := d.WaitForAppStatus(ctx, appConfig.AppName(), "RUNNING", timeout); err != nil {
-			return fmt.Errorf("app %s did not reach RUNNING after flash install: %w", appConfig.AppName(), err)
-		}
-		log.G(ctx).Infof("Successfully installed app %s (single-phase local path)", appConfig.AppName())
-		return nil
-	}
-
-	// ── PRIMARY PATH (HTTP image, non-DockerResource) ────────────────────────
-	// The device can pull and activate the image itself (Start=true). Wait for RUNNING.
-	d.emitEvent(appConfig, v1.EventTypeNormal, "Pulling", "Pulling image %s", imageReferenceForLog(appConfig.ImagePath()))
-	waitErr := d.WaitForAppStatus(ctx, appConfig.AppName(), "RUNNING", timeout)
-	if waitErr == nil {
-		log.G(ctx).Infof("Successfully created and installed app %s", appConfig.AppName())
-		return nil
-	}
-
-	log.G(ctx).Warnf("App %s did not reach RUNNING state after install: %v", appConfig.AppName(), waitErr)
-	d.emitEvent(appConfig, v1.EventTypeWarning, "ImagePullFallback", "Device-native pull timed out after %s; falling back to copy-then-install", timeout)
-
-	if err := d.copyFallbackToFlash(ctx, appConfig, cfgPath, policy, timeout); err != nil {
-		return err
-	}
-
-	if err := d.activateAndStart(ctx, appConfig, timeout); err != nil {
-		d.clearPodRecovering(appConfig.PodUID())
-		return err
-	}
-
-	d.clearPodRecovering(appConfig.PodUID())
-	d.emitEvent(appConfig, v1.EventTypeNormal, "Started", "App %s is running", appConfig.AppName())
-	log.G(ctx).Infof("Successfully installed app %s via copy fallback", appConfig.AppName())
+	d.standardStagesConsumed(operation)
+	log.G(ctx).Infof("Successfully installed app %s from device-local package", appConfig.AppName())
 	return nil
 }
 
+// stageStandardPackage reuses the synchronous RESTCONF copy RPC. A new remote
+// install (Always or IfNotPresent) must complete a copy; installing an unchecked
+// cache filename is unsafe because IOS-XE can reuse stale data even if it is
+// missing. Existing running apps remain handled by lifecycle reconciliation.
+// Local paths, including Never, retain their existing offline workflow.
+func (d *XEDriver) stageStandardPackage(ctx context.Context, appConfig *AppHostingConfig, operation *standardStageOperation) (string, error) {
+	source := appConfig.ImagePath()
+	remote, err := validateStandardPackageSource(appConfig)
+	if err != nil {
+		return "", err
+	}
+	if !remote {
+		if err := d.preserveStandardPath(source); err != nil {
+			return "", err
+		}
+		return source, nil
+	}
+
+	authenticated := source
+	if isHTTPURL(source) {
+		authenticated, err = d.maybeAddAuthToURL(ctx, source, appConfig.Metadata.PodNamespace, appConfig.ImagePullSecrets())
+	}
+	if err != nil {
+		return "", fmt.Errorf("cannot resolve image credentials for app %s", appConfig.AppName())
+	}
+	dest := appConfig.PackageDest()
+	if dest == "" {
+		dest, err = d.allocateStandardStage(ctx, operation)
+		if err != nil {
+			return "", err
+		}
+	} else if err := d.preserveStandardPath(dest); err != nil {
+		return "", err
+	}
+	d.emitEvent(appConfig, v1.EventTypeNormal, "Pulling", "Pulling image %s", imageReferenceForLog(source))
+	err = d.copyRPC(ctx, authenticated, dest)
+	d.standardStageCopyResult(dest, err)
+	if err != nil {
+		return "", fmt.Errorf("copy failed for app %s: %w", appConfig.AppName(), err)
+	}
+	d.emitEvent(appConfig, v1.EventTypeNormal, "Pulled", "Image copied to %s", dest)
+	return dest, nil
+}
+
+// validateStandardPackageSource performs the deterministic source/policy checks
+// before an image update removes a healthy app. Transfer/authentication still
+// run in stageStandardPackage under the normal deployment mutation guard.
+func validateStandardPackageSource(appConfig *AppHostingConfig) (bool, error) {
+	_, remote, valid := standardPackageReference(appConfig.ImagePath())
+	if !valid {
+		return false, fmt.Errorf("unsupported package location for app %s", appConfig.AppName())
+	}
+
+	if remote && appConfig.ImagePullPolicy() == v1.PullNever {
+		return false, fmt.Errorf("app %s: imagePullPolicy is Never but image is a remote URL — image must be pre-loaded on flash", appConfig.AppName())
+	}
+	return remote, nil
+}
+
 // activateAndStart performs the activate → wait ACTIVATED → start → wait RUNNING sequence
-// required for all DockerResource (two-phase) apps and copy-fallback paths.
+// required for all DockerResource (two-phase) apps.
 func (d *XEDriver) activateAndStart(ctx context.Context, appConfig *AppHostingConfig, timeout time.Duration) error {
 	if err := d.ActivateApp(ctx, appConfig.AppName()); !acceptedOrAmbiguousAppHostingRPC(ctx, appConfig.AppName(), "activate", err) {
 		return fmt.Errorf("failed to activate app %s: %w", appConfig.AppName(), err)
@@ -232,91 +229,6 @@ func isRESTCONFDataExists(err error) bool {
 	}
 	msg := err.Error()
 	return strings.Contains(msg, "409 Conflict") && strings.Contains(msg, "data-exists")
-}
-
-// copyFallbackToFlash performs the HTTP-to-flash copy fallback sequence:
-// DeleteApp → re-POST (Start=false) → optional IfNotPresent cache check → copyRPC → InstallApp → wait DEPLOYED.
-// On return the app is in DEPLOYED state; the caller is responsible for starting it.
-func (d *XEDriver) copyFallbackToFlash(ctx context.Context, appConfig *AppHostingConfig, cfgPath string, policy v1.PullPolicy, timeout time.Duration) error {
-	dest := appConfig.PackageDest()
-	if dest == "" {
-		dest = fmt.Sprintf("flash:/virtual-kubelet/%s.tar", appConfig.AppName())
-	}
-	log.G(ctx).Infof("Falling back to copy-then-install for app %s (dest: %s)", appConfig.AppName(), dest)
-
-	d.markPodRecovering(appConfig.PodUID())
-
-	src, authErr := d.maybeAddAuthToURL(ctx, appConfig.ImagePath(), appConfig.ImagePullSecrets())
-	if authErr != nil {
-		log.G(ctx).Warnf("Failed to resolve auth for app %s: %v (continuing without credentials)", appConfig.AppName(), authErr)
-		src = appConfig.ImagePath()
-	}
-
-	if delErr := d.DeleteApp(ctx, appConfig.AppName()); delErr != nil {
-		log.G(ctx).Warnf("Failed to delete app %s before copy recovery (continuing): %v", appConfig.AppName(), delErr)
-	}
-
-	gapp := appConfig.Spec.DeviceConfig.App[appConfig.AppName()]
-	origStart := gapp.Start
-	falseVal := false
-	gapp.Start = &falseVal
-	postErr := d.client.Post(ctx, cfgPath, appConfig.Spec.DeviceConfig, d.marshaller)
-	gapp.Start = origStart
-	if postErr != nil {
-		d.clearPodRecovering(appConfig.PodUID())
-		return fmt.Errorf("failed to re-post config (Start=false) for app %s: %w", appConfig.AppName(), postErr)
-	}
-
-	installedFromCache := false
-	if policy == v1.PullIfNotPresent {
-		log.G(ctx).Infof("imagePullPolicy=IfNotPresent: checking for cached image at %s", dest)
-		d.emitEvent(appConfig, v1.EventTypeNormal, "Pulling", "Checking for cached image at %s", dest)
-		installErr := d.InstallApp(ctx, appConfig.AppName(), dest)
-		if acceptedOrAmbiguousAppHostingRPC(ctx, appConfig.AppName(), "install", installErr) {
-			if cacheWaitErr := d.WaitForAppStatus(ctx, appConfig.AppName(), "DEPLOYED", timeout); cacheWaitErr == nil {
-				installedFromCache = true
-				log.G(ctx).Infof("App %s: using cached image at %s (skipping download)", appConfig.AppName(), dest)
-				d.emitEvent(appConfig, v1.EventTypeNormal, "Pulled", "Using cached image from %s", dest)
-			} else {
-				d.clearPodRecovering(appConfig.PodUID())
-				return fmt.Errorf("accepted cached install did not converge for app %s; refusing destructive fallback: %w", appConfig.AppName(), cacheWaitErr)
-			}
-		}
-		if !installedFromCache {
-			log.G(ctx).Infof("App %s: no usable cached image at %s, downloading", appConfig.AppName(), dest)
-			if delErr := d.DeleteApp(ctx, appConfig.AppName()); delErr != nil {
-				log.G(ctx).Warnf("Failed to delete app %s after failed cache attempt (continuing): %v", appConfig.AppName(), delErr)
-			}
-			gapp.Start = &falseVal
-			if repostErr := d.client.Post(ctx, cfgPath, appConfig.Spec.DeviceConfig, d.marshaller); repostErr != nil {
-				gapp.Start = origStart
-				d.clearPodRecovering(appConfig.PodUID())
-				return fmt.Errorf("failed to re-post config after cache miss for app %s: %w", appConfig.AppName(), repostErr)
-			}
-			gapp.Start = origStart
-		}
-	}
-
-	if !installedFromCache {
-		d.emitEvent(appConfig, v1.EventTypeNormal, "Copying", "Copying image %s to %s (may take several minutes)", imageReferenceForLog(appConfig.ImagePath()), dest)
-		if err := d.copyRPC(ctx, src, dest); err != nil {
-			d.clearPodRecovering(appConfig.PodUID())
-			return fmt.Errorf("copy failed for app %s: %w", appConfig.AppName(), err)
-		}
-		d.emitEvent(appConfig, v1.EventTypeNormal, "Pulled", "Image successfully copied to %s", dest)
-
-		if err := d.InstallApp(ctx, appConfig.AppName(), dest); !acceptedOrAmbiguousAppHostingRPC(ctx, appConfig.AppName(), "install", err) {
-			d.clearPodRecovering(appConfig.PodUID())
-			return fmt.Errorf("failed to reinstall app %s from flash: %w", appConfig.AppName(), err)
-		}
-
-		if err := d.WaitForAppStatus(ctx, appConfig.AppName(), "DEPLOYED", timeout); err != nil {
-			d.clearPodRecovering(appConfig.PodUID())
-			return fmt.Errorf("app %s did not reach DEPLOYED after flash install: %w", appConfig.AppName(), err)
-		}
-	}
-
-	return nil
 }
 
 const appHostingRPCPath = "/restconf/operations/Cisco-IOS-XE-rpc:app-hosting"
@@ -461,6 +373,12 @@ func appHostingVerificationResultMatches(result string, enabled bool) bool {
 
 // appHostingRPC executes a lifecycle operation on the device.
 func (d *XEDriver) appHostingRPC(ctx context.Context, operation string, appID string, extraParams map[string]string) error {
+	switch operation {
+	case "install", "activate", "start":
+		if err := common.RequireStandardAppArtifacts(d.config); err != nil {
+			return err
+		}
+	}
 	params := map[string]string{"appid": appID}
 	maps.Copy(params, extraParams)
 	result, err := d.postAppHostingRPC(ctx, map[string]any{operation: params})
@@ -856,9 +774,19 @@ func (d *XEDriver) copyRPC(ctx context.Context, source, destination string) erro
 	path := "/restconf/operations/Cisco-IOS-XE-rpc:copy"
 	jsonMarshaller := func(v any) ([]byte, error) { return json.Marshal(v) }
 
-	if err := d.client.Post(ctx, path, payload, jsonMarshaller); err != nil {
+	client, ok := d.client.(postWithResultClient)
+	if !ok {
+		return fmt.Errorf("copy RPC requires response decoding")
+	}
+	var response appHostingRPCOutput
+	if err := client.PostWithResult(ctx, path, payload, &response, jsonMarshaller, decodeAppHostingRPCOutput); err != nil {
 		log.G(ctx).Errorf("Copy RPC failed - source: %s, destination: %s, error: %v", safeSource, safeDestination, err)
 		return fmt.Errorf("copy RPC failed (%s -> %s): %w", safeSource, safeDestination, err)
+	}
+	// Qualified synchronous copy contract on IOS-XE 17.18. A 2xx envelope
+	// alone, an empty reply, or arbitrary device text is not completion.
+	if !response.Present || strings.TrimSpace(response.Result) != "RPC request successful" {
+		return fmt.Errorf("copy RPC did not confirm completion (%s -> %s)", safeSource, safeDestination)
 	}
 
 	log.G(ctx).Infof("Copy operation completed successfully: %s -> %s", safeSource, safeDestination)
@@ -910,9 +838,53 @@ type registryAuth struct {
 	Token    string
 }
 
-// authFromSecret extracts registry credentials from a Kubernetes Secret.
-// Returns nil, nil when no usable credentials are found.
-func authFromSecret(secret *v1.Secret) (*registryAuth, error) {
+// pullAuthScope matches a dockerconfig key to an HTTP package destination.
+// Explicit schemes and ports constrain credentials; a scheme-less host key
+// retains support for either HTTP or HTTPS. Path scopes never match siblings.
+func pullAuthScope(key string, source *url.URL) (int, bool) {
+	explicitScheme := strings.Contains(key, "://")
+	if !explicitScheme {
+		key = "https://" + key
+	}
+	scope, err := url.Parse(key)
+	if err != nil || scope.Hostname() == "" || scope.User != nil || scope.RawQuery != "" || scope.ForceQuery || scope.Fragment != "" {
+		return 0, false
+	}
+	if !strings.EqualFold(scope.Scheme, "http") && !strings.EqualFold(scope.Scheme, "https") {
+		return 0, false
+	}
+	if explicitScheme && !strings.EqualFold(scope.Scheme, source.Scheme) {
+		return 0, false
+	}
+	if !strings.EqualFold(scope.Hostname(), source.Hostname()) || scope.Port() != source.Port() || strings.HasSuffix(scope.Host, ":") || strings.HasSuffix(source.Host, ":") {
+		return 0, false
+	}
+	if scope.Path == "" || scope.Path == "/" {
+		return 0, true
+	}
+	// Do not guess how a device, proxy or server will normalize an escaped or
+	// traversing path. Such paths cannot establish a restricted credential scope.
+	for _, candidate := range []*url.URL{scope, source} {
+		if candidate.RawPath != "" || strings.Contains(candidate.EscapedPath(), "%") || strings.Contains(candidate.Path, "\\") || strings.Contains(candidate.Path, "//") {
+			return 0, false
+		}
+		for _, segment := range strings.Split(candidate.Path, "/") {
+			if segment == "." || segment == ".." {
+				return 0, false
+			}
+		}
+	}
+	prefix := strings.TrimSuffix(scope.Path, "/")
+	if source.Path != prefix && !strings.HasPrefix(source.Path, prefix+"/") {
+		return 0, false
+	}
+	return len(prefix), true
+}
+
+// authFromSecret extracts credentials scoped to the requested package URL.
+// Matching entries use the most specific path first, with stable key ordering
+// for equivalent scopes. Returns nil, nil when no usable credentials match.
+func authFromSecret(secret *v1.Secret, srcURL string) (*registryAuth, error) {
 	if token, ok := secret.Data["token"]; ok && len(token) > 0 {
 		return &registryAuth{Token: string(token)}, nil
 	}
@@ -920,6 +892,10 @@ func authFromSecret(secret *v1.Secret) (*registryAuth, error) {
 	dcj, ok := secret.Data[".dockerconfigjson"]
 	if !ok {
 		return nil, nil
+	}
+	source, err := url.Parse(srcURL)
+	if err != nil || source.Hostname() == "" || (!strings.EqualFold(source.Scheme, "http") && !strings.EqualFold(source.Scheme, "https")) {
+		return nil, fmt.Errorf("invalid package URL for imagePullSecrets")
 	}
 
 	var cfg struct {
@@ -935,7 +911,24 @@ func authFromSecret(secret *v1.Secret) (*registryAuth, error) {
 		return nil, fmt.Errorf("failed to parse .dockerconfigjson: %w", err)
 	}
 
-	for _, entry := range cfg.Auths {
+	type matchedScope struct {
+		key    string
+		length int
+	}
+	var matches []matchedScope
+	for key := range cfg.Auths {
+		if length, matchesSource := pullAuthScope(key, source); matchesSource {
+			matches = append(matches, matchedScope{key: key, length: length})
+		}
+	}
+	sort.Slice(matches, func(i, j int) bool {
+		if matches[i].length != matches[j].length {
+			return matches[i].length > matches[j].length
+		}
+		return matches[i].key < matches[j].key
+	})
+	for _, match := range matches {
+		entry := cfg.Auths[match.key]
 		if entry.IdentityToken != "" {
 			return &registryAuth{Token: entry.IdentityToken}, nil
 		}
@@ -960,24 +953,40 @@ func authFromSecret(secret *v1.Secret) (*registryAuth, error) {
 }
 
 // resolveAuthFromPullSecrets iterates pull secrets and returns the first usable auth.
-func (d *XEDriver) resolveAuthFromPullSecrets(ctx context.Context, refs []v1.LocalObjectReference) (*registryAuth, error) {
-	if d.secretLister == nil {
+func (d *XEDriver) resolveAuthFromPullSecrets(ctx context.Context, namespace, srcURL string, refs []v1.LocalObjectReference) (*registryAuth, error) {
+	if len(refs) == 0 {
 		return nil, nil
 	}
+	if namespace == "" {
+		return nil, fmt.Errorf("Pod namespace is required to resolve imagePullSecrets")
+	}
+	secretLister, _ := d.podResourceListers(namespace)
+	if secretLister == nil {
+		return nil, fmt.Errorf("secret lister not available for Pod namespace %s", namespace)
+	}
+	resolutionFailed := false
 	for _, ref := range refs {
-		secret, err := d.secretLister.Get(ref.Name)
+		secret, err := secretLister.Get(ref.Name)
 		if err != nil {
 			log.G(ctx).Warnf("Failed to get imagePullSecret %q: %v", ref.Name, err)
+			resolutionFailed = true
 			continue
 		}
-		auth, err := authFromSecret(secret)
+		if secret == nil || secret.Namespace != namespace {
+			return nil, fmt.Errorf("imagePullSecret %s does not belong to Pod namespace %s", ref.Name, namespace)
+		}
+		auth, err := authFromSecret(secret, srcURL)
 		if err != nil {
 			log.G(ctx).Warnf("Failed to parse imagePullSecret %q: %v", ref.Name, err)
+			resolutionFailed = true
 			continue
 		}
 		if auth != nil {
 			return auth, nil
 		}
+	}
+	if resolutionFailed {
+		return nil, fmt.Errorf("unable to resolve imagePullSecrets")
 	}
 	return nil, nil
 }
@@ -985,20 +994,20 @@ func (d *XEDriver) resolveAuthFromPullSecrets(ctx context.Context, refs []v1.Loc
 // maybeAddAuthToURL embeds basic-auth credentials into srcURL if pull secrets provide them
 // and the URL does not already carry credentials.
 // Token auth is resolved but not applied (copy RPC payload does not support headers).
-func (d *XEDriver) maybeAddAuthToURL(ctx context.Context, srcURL string, refs []v1.LocalObjectReference) (string, error) {
-	auth, err := d.resolveAuthFromPullSecrets(ctx, refs)
-	if err != nil || auth == nil {
-		return srcURL, err
-	}
-	if auth.Username == "" {
-		return srcURL, nil // token auth — cannot be embedded in URL
-	}
+func (d *XEDriver) maybeAddAuthToURL(ctx context.Context, srcURL, namespace string, refs []v1.LocalObjectReference) (string, error) {
 	u, parseErr := url.Parse(srcURL)
 	if parseErr != nil {
 		return srcURL, parseErr
 	}
 	if u.User != nil {
-		return srcURL, nil // URL already has credentials
+		return srcURL, nil // Explicit URL credentials do not use pull Secrets.
+	}
+	auth, err := d.resolveAuthFromPullSecrets(ctx, namespace, srcURL, refs)
+	if err != nil || auth == nil {
+		return srcURL, err
+	}
+	if auth.Username == "" {
+		return srcURL, nil // token auth — cannot be embedded in URL
 	}
 	u.User = url.UserPassword(auth.Username, auth.Password)
 	return u.String(), nil

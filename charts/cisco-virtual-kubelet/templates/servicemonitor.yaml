@@ -20,6 +20,8 @@ limitations under the License.
 #
 # This template covers only the controller manager. Per-device workers need
 # separate scrape configuration; the controller does not create ServiceMonitors.
+# This template only covers the controller manager. Optional authenticated
+# worker discovery is configured separately under workerMetrics.podMonitor.
 #
 # Requires the Prometheus Operator CRDs (monitoring.coreos.com).
 # Disabled by default — enable in environments running Prometheus

@@ -32,6 +32,8 @@ func WorkerClusterRoleContracts() map[string][]rbacv1.PolicyRule {
 		AppHostingReadOnlyClusterRole: {
 			policyRule([]string{""}, []string{"nodes"}, "get", "list", "watch"),
 			policyRule([]string{""}, []string{"pods"}, "get", "list", "watch"),
+			policyRule([]string{"authentication.k8s.io"}, []string{"tokenreviews"}, "create"),
+			policyRule([]string{"authorization.k8s.io"}, []string{"subjectaccessreviews"}, "create"),
 		},
 		AppHostingReadWriteClusterRole: {
 			policyRule([]string{""}, []string{"nodes"}, "get", "list", "watch"),
@@ -42,6 +44,8 @@ func WorkerClusterRoleContracts() map[string][]rbacv1.PolicyRule {
 			policyRule([]string{""}, []string{"events"}, "create", "patch"),
 			policyRule([]string{"coordination.k8s.io"}, []string{"leases"}, "get", "list", "watch", "update", "patch"),
 			policyRule([]string{"authentication.k8s.io"}, []string{"selfsubjectreviews"}, "create"),
+			policyRule([]string{"authentication.k8s.io"}, []string{"tokenreviews"}, "create"),
+			policyRule([]string{"authorization.k8s.io"}, []string{"subjectaccessreviews"}, "create"),
 		},
 		AppHostingDeviceReadClusterRole: {
 			policyRule([]string{"cisco.vk"}, []string{"ciscodevices"}, "get"),
@@ -53,6 +57,12 @@ func WorkerClusterRoleContracts() map[string][]rbacv1.PolicyRule {
 			policyRule([]string{""}, []string{"pods"}, "get", "list", "watch"),
 			policyRule([]string{"config.cisco.vk"}, []string{"iosxeconfigdefaults"}, "get", "list", "watch"),
 			policyRule([]string{"authentication.k8s.io"}, []string{"selfsubjectreviews"}, "create"),
+			policyRule([]string{"authentication.k8s.io"}, []string{"tokenreviews"}, "create"),
+			policyRule([]string{"authorization.k8s.io"}, []string{"subjectaccessreviews"}, "create"),
+		},
+		WorkerEndpointAuthClusterRole: {
+			policyRule([]string{"authentication.k8s.io"}, []string{"tokenreviews"}, "create"),
+			policyRule([]string{"authorization.k8s.io"}, []string{"subjectaccessreviews"}, "create"),
 		},
 		NetworkManagementLeaseReadOnlyClusterRole: {
 			policyRule([]string{"coordination.k8s.io"}, []string{"leases"}, "get", "list", "watch"),
