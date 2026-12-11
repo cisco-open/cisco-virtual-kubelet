@@ -576,6 +576,8 @@ app; it does not treat an unchecked flash filename as proof of a successful pull
 
 Preload the desired package and use a device-local reference with
 `imagePullPolicy: Never`, for example `flash:/virtual-kubelet/my-app.tar`.
+Optional Verified adds package identity checks and a durable installation journal;
+Standard does not require that configuration.
 
 See also [Image Distribution](image-distribution.md) for serving registry images over HTTP.
 
@@ -590,7 +592,7 @@ Pod immediately goes to `Failed` with:
 ```
 status:
   phase: Failed
-  message: "app ...: imagePullPolicy is Never but image is an HTTP URL ..."
+  message: "app ...: imagePullPolicy is Never but image is a remote URL ..."
 ```
 
 ### Why
@@ -684,3 +686,18 @@ kubectl -n <ns> rollout restart deploy/<device-name>-vk
   - `kubectl describe ciscodevice` output
   - VK pod logs (`--tail=200`)
   - `show app-hosting detail appid <id>` from the device
+
+## Standard staging tar remains on flash
+
+Check worker logs for `Standard staging cleanup confirmed absent`, cleanup
+failure, or ownership-unavailable warnings. Automatic cleanup only covers fresh
+files with a live ownership receipt; preloaded/explicit destinations, legacy
+files and restart or uncertain-operation orphans are deliberately retained.
+Never delete files just because their names begin with `cvk-` or `cvk-stage-`.
+Inspect the exact file, active app/install state, worker diagnostics and normal
+mutation fence before operator-directed removal. A consumed temporary tar can be
+removed while its app runs, but an unconsumed installation may still need it.
+Verify RESTCONF filesystem-read and exact `delete` RPC permissions if cleanup
+fails. Do not clear a Lease or journal to accelerate cleanup or rollback. Keep
+prior versioned upstream packages or caller-owned local packages for rollback.
+See [Standard staging cleanup](CONFIGURATION.md#standard-staging-cleanup).

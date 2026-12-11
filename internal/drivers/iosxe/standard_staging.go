@@ -261,6 +261,9 @@ func (d *XEDriver) hasStandardStageCleanup(appID string) bool {
 }
 
 func (d *XEDriver) cleanupStandardStages(ctx context.Context, appID string) error {
+	if d.verifiedMode() {
+		return nil
+	}
 	d.standardStagingMu.Lock()
 	var pending []*standardStageReceipt
 	for _, r := range d.standardStaging {
