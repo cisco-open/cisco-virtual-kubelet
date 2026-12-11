@@ -205,6 +205,25 @@ func startConfigReconciler(ctx context.Context, cfg *rest.Config, deviceName str
 	return starter(ctx, cfg, deviceName, opts)
 }
 
+// configTelemetryProviders preserves a provider already built by the worker.
+// A malformed telemetry-only identity disables this signal stack without
+// preventing the device-management controllers from starting. Other provider
+// errors retain their existing bootstrap failure behavior.
+func configTelemetryProviders(ctx context.Context, deviceName string, opts configReconcilerOptions) (*otelproviders.Providers, func(context.Context) error, error) {
+	if opts.TelemetryProviders != nil {
+		return opts.TelemetryProviders, nil, nil
+	}
+	providers, shutdown, err := buildTelemetryProviders(ctx, deviceName, opts)
+	if errors.Is(err, errInvalidTelemetryDeviceIdentity) {
+		log.G(ctx).WithError(err).Warn("telemetry device identity unavailable; continuing device management with telemetry disabled")
+		return nil, nil, nil
+	}
+	if err != nil {
+		return nil, nil, fmt.Errorf("telemetry OTel providers: %w", err)
+	}
+	return providers, shutdown, nil
+}
+
 func startIOSXEConfigReconciler(ctx context.Context, cfg *rest.Config, deviceName string, opts configReconcilerOptions) error {
 	if cfg == nil {
 		return fmt.Errorf("nil rest.Config")
@@ -665,14 +684,9 @@ func startIOSXEConfigReconciler(ctx context.Context, cfg *rest.Config, deviceNam
 	if err != nil {
 		return fmt.Errorf("telemetry subscriber factory: %w", err)
 	}
-	otelProviders := opts.TelemetryProviders
-	var otelShutdown func(context.Context) error
-	if otelProviders == nil {
-		var err error
-		otelProviders, otelShutdown, err = buildTelemetryProviders(ctx, deviceName, opts)
-		if err != nil {
-			return fmt.Errorf("telemetry OTel providers: %w", err)
-		}
+	otelProviders, otelShutdown, err := configTelemetryProviders(ctx, deviceName, opts)
+	if err != nil {
+		return err
 	}
 	if otelShutdown != nil {
 		go func() {
