@@ -1,0 +1,86 @@
+# Copyright 2026 Cisco Systems Inc.
+# SPDX-License-Identifier: Apache-2.0
+# Optional qualification fixtures only. No Deployment, issuer Secret, token
+# projection, TokenReview grant, webhook or production authority is installed.
+# Apply with the optional native admission policy and CRDs in an isolated test
+# cluster. Do not treat namespace isolation as isolation from broad Secret reads.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: cvk-identity-system
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: cvk-identity-admin
+  namespace: cvk-identity-system
+automountServiceAccountToken: false
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: cvk-identity-fake-authority
+  namespace: cvk-identity-system
+automountServiceAccountToken: false
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: cvk-identity-record-admin
+rules:
+  - apiGroups: [identity.cisco.vk]
+    resources: [deviceidentityenrollments, workloadidentityprofiles, workloadidentitybindings, workloadidentitygenerations]
+    verbs: [get, list, watch]
+  - apiGroups: [identity.cisco.vk]
+    resources: [deviceidentityenrollments, workloadidentityprofiles]
+    verbs: [create]
+  - apiGroups: [identity.cisco.vk]
+    resources: [deviceidentityenrollments/status, workloadidentityprofiles/status]
+    verbs: [get, update, patch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: cvk-identity-record-admin
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: cvk-identity-record-admin
+subjects:
+  - kind: ServiceAccount
+    name: cvk-identity-admin
+    namespace: cvk-identity-system
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: cvk-identity-fake-authority
+rules:
+  - apiGroups: [identity.cisco.vk]
+    resources: [deviceidentityenrollments, workloadidentityprofiles, workloadidentitybindings, workloadidentitygenerations]
+    verbs: [get, list, watch]
+  - apiGroups: [identity.cisco.vk]
+    resources: [workloadidentitybindings, workloadidentitygenerations]
+    verbs: [create]
+  - apiGroups: [identity.cisco.vk]
+    resources: [workloadidentitybindings/status, workloadidentitygenerations/status]
+    verbs: [get, update, patch]
+  - apiGroups: ['']
+    resources: [namespaces, serviceaccounts, pods, nodes]
+    verbs: [get, list, watch]
+  - apiGroups: [cisco.vk]
+    resources: [ciscodevices]
+    verbs: [get, list, watch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: cvk-identity-fake-authority
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: cvk-identity-fake-authority
+subjects:
+  - kind: ServiceAccount
+    name: cvk-identity-fake-authority
+    namespace: cvk-identity-system
