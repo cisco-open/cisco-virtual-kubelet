@@ -52,7 +52,7 @@ spec:
         {{- end }}
       ports:
         - protocol: TCP
-          port: 8080
+          port: {{ include "cisco-virtual-kubelet.metricsPort" . }}
     {{- end }}
     # Allow kube-apiserver to reach health probes if needed.
     - ports:
@@ -80,6 +80,27 @@ spec:
           port: 53
         - protocol: UDP
           port: 53
+    {{- if .Values.networkPolicy.otlpEgress.enabled }}
+    # OTLP export from the controller manager only.
+    - to:
+        {{- if and .Values.collector.enabled (not .Values.telemetry.otlp.endpoint) }}
+        - podSelector:
+            matchLabels:
+              {{- include "collector.selectorLabels" .Subcharts.collector | nindent 14 }}
+        {{- else }}
+        {{- toYaml .Values.networkPolicy.otlpEgress.peers | nindent 8 }}
+        {{- end }}
+      ports:
+        {{- if and .Values.collector.enabled (not .Values.telemetry.otlp.endpoint) }}
+        - protocol: TCP
+          port: 4317
+        {{- else }}
+        {{- range .Values.networkPolicy.otlpEgress.ports }}
+        - protocol: TCP
+          port: {{ . }}
+        {{- end }}
+        {{- end }}
+    {{- end }}
     {{- if .Values.networkPolicy.deviceCIDRs }}
     # Device-management subnets.
     - to:

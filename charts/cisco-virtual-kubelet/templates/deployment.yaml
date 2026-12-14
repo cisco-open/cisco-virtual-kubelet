@@ -14,6 +14,8 @@ See the License for the specific language governing permissions and
 limitations under the License.
 */}}
 {{- include "cisco-virtual-kubelet.validateWorkloadIdentity" . -}}
+{{- $metricsPort := include "cisco-virtual-kubelet.metricsPort" . -}}
+{{- include "cisco-virtual-kubelet.validateOtlpEgress" . -}}
 {{- include "cisco-virtual-kubelet.validateLeaderElection" . -}}
 {{- include "cisco-virtual-kubelet.validateManagedTopology" . -}}
 {{- include "cisco-virtual-kubelet.validateTopologyRetirement" . -}}
@@ -204,9 +206,11 @@ spec:
               value: {{ .Values.config.leaseNamespace | quote }}
             {{- end }}
           ports:
+            {{- if $metricsPort }}
             - name: metrics
-              containerPort: 8080
+              containerPort: {{ $metricsPort }}
               protocol: TCP
+            {{- end }}
             - name: health
               containerPort: 8081
               protocol: TCP

@@ -109,8 +109,27 @@ func normalizePath(path string) string {
 	if path == "/" {
 		return "/"
 	}
-	path = strings.TrimPrefix(path, "/")
-	parts := strings.Split(path, "/")
+	// List-key values can contain path separators (for example Gi1/0/1) or
+	// colons (IPv6 addresses). Remove the entire selector before interpreting
+	// either as path/module syntax, so physical interfaces still match the
+	// same curated and override rules as interfaces without slashes.
+	var withoutKeys strings.Builder
+	depth := 0
+	for _, r := range path {
+		switch r {
+		case '[':
+			depth++
+		case ']':
+			if depth > 0 {
+				depth--
+			}
+		default:
+			if depth == 0 {
+				withoutKeys.WriteRune(r)
+			}
+		}
+	}
+	parts := strings.Split(strings.TrimPrefix(withoutKeys.String(), "/"), "/")
 	normalized := make([]string, 0, len(parts))
 	for _, part := range parts {
 		part = strings.TrimSpace(part)
@@ -119,9 +138,6 @@ func normalizePath(path string) string {
 		}
 		if idx := strings.IndexByte(part, ':'); idx >= 0 {
 			part = part[idx+1:]
-		}
-		if idx := strings.IndexByte(part, '['); idx >= 0 {
-			part = part[:idx]
 		}
 		if part != "" {
 			normalized = append(normalized, part)

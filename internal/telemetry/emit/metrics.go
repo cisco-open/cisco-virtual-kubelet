@@ -123,7 +123,7 @@ func (e *MetricsEmitter) Emit(ctx context.Context, events []mapper.MappedEvent) 
 		if kind == "" {
 			kind = classifier.MetricKindGauge
 		}
-		attrs := attributeSet(event.Resource, event.Attributes)
+		attrs := metricAttributeSet(event.Resource, event.Attributes)
 		switch kind {
 		case classifier.MetricKindSum:
 			if e.emitSum(ctx, event, attrs) {
@@ -356,21 +356,34 @@ func utf8FirstRune(s string) (rune, bool) {
 	return 0, false
 }
 
-func attributeSet(resource []mapper.KeyValue, attrs []mapper.KeyValue) attribute.Set {
+func metricAttributeSet(resource []mapper.KeyValue, attrs []mapper.KeyValue) attribute.Set {
 	kvs := make([]attribute.KeyValue, 0, len(resource)+len(attrs))
 	for _, attr := range resource {
-		if mapper.IsForbiddenDataPointAttribute(attr.Key) {
+		if !isMetricDimension(attr.Key) {
 			continue
 		}
 		kvs = append(kvs, attribute.String(attr.Key, attr.Value))
 	}
 	for _, attr := range attrs {
-		if mapper.IsForbiddenDataPointAttribute(attr.Key) {
+		if !isMetricDimension(attr.Key) {
 			continue
 		}
 		kvs = append(kvs, attribute.String(attr.Key, attr.Value))
 	}
 	return attribute.NewSet(kvs...)
+}
+
+func isMetricDimension(key string) bool {
+	// Device sample timestamps change with each notification. As dimensions,
+	// they split a counter's delta updates across new SDK time series and leave
+	// stale gauge series behind. Keep them on mapped events for other signals,
+	// but exclude both the native and Prometheus spellings from metric labels.
+	switch key {
+	case "cisco.device.timestamp", "cisco_device_timestamp":
+		return false
+	default:
+		return !mapper.IsForbiddenDataPointAttribute(key)
+	}
 }
 
 func attrValue(attrs []mapper.KeyValue, key string) string {

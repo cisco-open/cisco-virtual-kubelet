@@ -128,7 +128,7 @@ their Deployments.
 {{- if .Values.telemetry.otlp.endpoint -}}
 {{- .Values.telemetry.otlp.endpoint -}}
 {{- else if and $collector (index $collector "enabled") -}}
-{{- printf "%s-collector:4317" .Release.Name -}}
+{{- printf "%s.%s.svc:4317" (include "collector.fullname" .Subcharts.collector) .Release.Namespace -}}
 {{- end -}}
 {{- end }}
 
@@ -289,10 +289,10 @@ this one-time transition.
 
 {{/*
 Resolve the effective OTLP insecure flag. The bundled collector listens on
-plaintext gRPC, so enabling it forces insecure export.
+plaintext gRPC; force insecure export only when it is the selected endpoint.
 */}}
 {{- define "cisco-virtual-kubelet.telemetryOtlpInsecure" -}}
-{{- if .Values.collector.enabled -}}true{{- else -}}{{- .Values.telemetry.otlp.insecure -}}{{- end -}}
+{{- if and .Values.collector.enabled (not .Values.telemetry.otlp.endpoint) -}}true{{- else -}}{{- .Values.telemetry.otlp.insecure -}}{{- end -}}
 {{- end }}
 
 {{/*
@@ -605,5 +605,40 @@ Cross-field checks below mirror invariants that JSON Schema cannot express.
 {{- define "cisco-virtual-kubelet.validateWorkloadIdentity" -}}
 {{- if .Values.workloadIdentity.enabled -}}
 {{- fail "workloadIdentity.enabled=true is unavailable: protected SPIFFE enrollment and lifecycle are not implemented" -}}
+{{- end -}}
+{{- end -}}
+
+{{/* Resolve one metrics port for the listener, Pod, Service and policy. */}}
+{{- define "cisco-virtual-kubelet.metricsPort" -}}
+{{- $bind := .Values.controller.metricsBindAddress -}}
+{{- $scraping := or .Values.serviceMonitor.enabled (and .Values.networkPolicy.enabled (not (empty .Values.networkPolicy.scraperCIDRs))) -}}
+{{- if eq $bind "0" -}}
+  {{- if $scraping -}}{{- fail "controller.metricsBindAddress=0 disables metrics; disable serviceMonitor and networkPolicy.scraperCIDRs" -}}{{- end -}}
+{{- else -}}
+  {{- if not (regexMatch "^([a-zA-Z0-9.-]*|\\[[0-9a-fA-F:]+\\]):[0-9]+$" $bind) -}}{{- fail "controller.metricsBindAddress must be host:port, [IPv6]:port, or 0 to disable metrics" -}}{{- end -}}
+  {{- $port := regexFind "[0-9]+$" $bind | int -}}
+  {{- if or (lt $port 1) (gt $port 65535) -}}{{- fail "controller.metricsBindAddress port must be between 1 and 65535" -}}{{- end -}}
+  {{- if and $scraping (regexMatch "^(localhost|127\\.[0-9.]+|\\[::1\\]):" (lower $bind)) -}}{{- fail "chart metrics scraping requires a non-loopback controller.metricsBindAddress" -}}{{- end -}}
+  {{- $port -}}
+{{- end -}}
+{{- end -}}
+
+{{/* Explicit external endpoints require an operator-declared bounded egress rule. */}}
+{{- define "cisco-virtual-kubelet.validateOtlpEgress" -}}
+{{- if .Values.networkPolicy.otlpEgress.enabled -}}
+  {{- if not .Values.networkPolicy.enabled -}}{{- fail "networkPolicy.otlpEgress.enabled requires networkPolicy.enabled" -}}{{- end -}}
+  {{- $endpoint := include "cisco-virtual-kubelet.telemetryOtlpEndpoint" . -}}
+  {{- if not $endpoint -}}{{- fail "networkPolicy.otlpEgress requires a telemetry.otlp.endpoint or bundled collector" -}}{{- end -}}
+  {{- if and .Values.collector.enabled (not .Values.telemetry.otlp.endpoint) -}}
+    {{- if or .Values.networkPolicy.otlpEgress.peers .Values.networkPolicy.otlpEgress.ports -}}{{- fail "bundled collector OTLP egress selects its exact Pods and port automatically; leave peers and ports empty" -}}{{- end -}}
+  {{- else -}}
+    {{- if or (empty .Values.networkPolicy.otlpEgress.peers) (empty .Values.networkPolicy.otlpEgress.ports) -}}{{- fail "external OTLP egress requires nonempty networkPolicy.otlpEgress.peers and ports" -}}{{- end -}}
+    {{- $address := regexReplaceAll "^https?://" $endpoint "" | trimSuffix "/" -}}
+    {{- if not (regexMatch "^([a-zA-Z0-9.-]+|\\[[0-9a-fA-F:]+\\]):[0-9]+$" $address) -}}{{- fail "external OTLP egress requires an endpoint with an explicit host:port (optional http:// or https://)" -}}{{- end -}}
+    {{- $port := regexFind "[0-9]+$" $address | int -}}
+    {{- $allowed := false -}}
+    {{- range .Values.networkPolicy.otlpEgress.ports -}}{{- if eq (int .) $port -}}{{- $allowed = true -}}{{- end -}}{{- end -}}
+    {{- if not $allowed -}}{{- fail "networkPolicy.otlpEgress.ports must include the configured OTLP endpoint port" -}}{{- end -}}
+  {{- end -}}
 {{- end -}}
 {{- end -}}
