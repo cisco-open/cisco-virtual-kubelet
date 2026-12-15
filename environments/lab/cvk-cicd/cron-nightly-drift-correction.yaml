@@ -1,0 +1,238 @@
+# Nightly drift-correction smoke against upstream main on Cat8kv.
+#
+# Exercises the IOSXEConfig reconciler's out-of-band drift response:
+# the operator applies an intent (Loopback) and the controller
+# converges; an external actor (this workflow) then mutates the
+# device config behind the controller's back; the controller must
+# detect drift and restore intent within the drift interval.
+#
+# Triggers nightly at 03:00 UTC so it doesn't overlap with the
+# 02:00 cat8kv smoke (Forbid concurrency would otherwise queue).
+#
+# Skipped behavior: if the helm release isn't yet installed on
+# ubuntu12 (e.g. lab outage during the day), the workflow tries
+# helm install before driving the scenario.
+apiVersion: argoproj.io/v1alpha1
+kind: CronWorkflow
+metadata:
+  name: nightly-drift-correction
+  namespace: virtual-kubelet-ci
+spec:
+  # Keep scheduled mutations paused until the lab owner explicitly confirms
+  # the native CI baseline and current device credentials.
+  suspend: true
+  schedules:
+    - "0 3 * * *"
+  timezone: "UTC"
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 3600
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  workflowSpec:
+    entrypoint: drift
+    serviceAccountName: vk-ci-executor
+    podSpecPatch: |
+      containers:
+        - name: main
+          env:
+            - name: ARGO_WORKFLOW_NAME
+              value: {{=toJson(workflow.name)}}
+            - name: CVK_LIFECYCLE_ID
+              value: {{=toJson(workflow.parameters.cvk_lifecycle_id)}}
+            - name: CVK_UPSTREAM_TRACEPARENT
+              value: {{=toJson(workflow.parameters.cvk_upstream_traceparent)}}
+            - name: CVK_TRACE_WINDOW_SECONDS
+              value: "900"
+            - name: PATH
+              value: "/opt/cvk-lifecycle:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+          volumeMounts:
+            - name: lifecycle-trace-helper
+              mountPath: /opt/cvk-lifecycle
+              readOnly: true
+      volumes:
+        - name: lifecycle-trace-helper
+          configMap:
+            name: lifecycle-trace-helper
+            defaultMode: 0555
+    arguments:
+      parameters:
+        # Scheduled/manual runs use the Argo workflow name by default. A
+        # trusted caller may supply the same validated carriers as PR tests.
+        - name: cvk_lifecycle_id
+          value: ""
+        - name: cvk_upstream_traceparent
+          value: ""
+    ttlStrategy:
+      secondsAfterCompletion: 604800
+    # Protect both the Cat8kv device pool and the cvk release shared with
+    # Cat9k and release-upgrade tests.
+    synchronization:
+      semaphores:
+        - configMapKeyRef:
+            name: device-semaphore
+            key: cvk-release
+        - configMapKeyRef:
+            name: device-semaphore
+            key: cat8kv-test
+    activeDeadlineSeconds: 1500
+    volumes:
+      - name: ssh-key
+        secret:
+          secretName: ubuntu12-ssh-key
+          defaultMode: 0600
+      - name: lifecycle-trace-helper
+        configMap:
+          name: lifecycle-trace-helper
+          defaultMode: 0555
+    templates:
+      - name: drift
+        steps:
+          - - name: trace-lifecycle
+              template: emit-lifecycle-bridge
+          - - name: run
+              template: drift-correction-scenario
+
+      - name: emit-lifecycle-bridge
+        container:
+          image: python:3.12-alpine
+          command: [python3, /opt/cvk-lifecycle/emit-lifecycle-bridge.py]
+
+      # The scenario assumes the cvk helm release is already
+      # installed on ubuntu12 from a recent PR test. If it isn't,
+      # the script bails with a clear message (the Argo log
+      # carries the diagnostic).
+      - name: drift-correction-scenario
+        script:
+          image: alpine:3.19
+          volumeMounts:
+            - { name: ssh-key, mountPath: /keys, readOnly: true }
+          command: [sh]
+          source: |
+            set -euo pipefail
+            apk add -q openssh-client
+            CR_NAME="nightly-drift"
+            CFG_NAME="cvk-drift-nightly"
+            LOOPBACK_ID=997
+            DESC_INTENT="cvk-drift-nightly-intent"
+            DESC_DRIFTED="cvk-drift-nightly-drifted"
+            ssh -i /keys/id_ed25519 -o StrictHostKeyChecking=accept-new \
+                cisco@192.0.2.39 "bash -s" <<REMOTE
+            set -euo pipefail
+            DEVICE_PASSWORD=\$(kubectl -n cvk-system get secret cat8kv-20-creds \
+              -o jsonpath='{.data.password}' | base64 -d)
+
+            # Pre-flight: make sure the controller is up.
+            if ! kubectl -n cvk-system rollout status deploy/cvk-cisco-virtual-kubelet-controller --timeout=30s; then
+              echo "FAIL: controller is not running; previous PR-test cycle has not installed the chart"
+              exit 1
+            fi
+
+            # CiscoDevice for the drift scenario. Reuse the same device
+            # IP as the PR test (192.0.2.60) but with a dedicated CR.
+            kubectl apply -n cvk-system -f - <<'YAML'
+            apiVersion: cisco.vk/v1alpha1
+            kind: CiscoDevice
+            metadata:
+              name: nightly-drift
+              namespace: cvk-system
+            spec:
+              driver: XE
+              address: "192.0.2.60"
+              port: 443
+              username: cisco
+              # Pre-provisioned in ubuntu12/cvk-system. The CVK controller
+              # projects its password key into the VK pod via secretKeyRef.
+              credentialSecretRef:
+                name: cat8kv-20-creds
+              tls: { enabled: true, insecureSkipVerify: true }
+              allowUnsignedApps: true
+              xe:
+                networking:
+                  interface:
+                    type: VirtualPortGroup
+                    virtualPortGroup:
+                      dhcp: true
+                      interface: "0"
+                      guestInterface: 0
+            YAML
+
+            echo "=== apply intent (Loopback ${LOOPBACK_ID} + ${DESC_INTENT}) ==="
+            kubectl apply -n cvk-system -f - <<'YAML'
+            apiVersion: config.cisco.vk/v1alpha1
+            kind: IOSXEConfig
+            metadata:
+              name: cvk-drift-nightly
+              namespace: cvk-system
+            spec:
+              deviceRef: { name: nightly-drift }
+              managedFamilies: [interface_loopback]
+              # Aggressive interval so the test doesn't sit waiting for
+              # 5 minutes; floor is 30s. driftPolicy must be revert so
+              # the controller actually overwrites the drifted value.
+              driftDetectInterval: 30s
+              driftPolicy: revert
+              source:
+                inline:
+                  interface_loopback:
+                    interfaces:
+                      - name: ${LOOPBACK_ID}
+                        description: "${DESC_INTENT}"
+                        ipv4_address: 10.255.97.1
+                        ipv4_address_mask: 255.255.255.255
+            YAML
+
+            for i in \$(seq 1 60); do
+              PHASE=\$(kubectl -n cvk-system get iosxeconfig cvk-drift-nightly -o jsonpath='{.status.phase}' 2>/dev/null || true)
+              echo "intent phase=\$PHASE (\$i/60)"
+              [ "\$PHASE" = "InSync" ] && break
+              sleep 5
+            done
+            [ "\$PHASE" = "InSync" ] || { kubectl -n cvk-system describe iosxeconfig cvk-drift-nightly; exit 1; }
+
+            echo "=== drift device behind controller's back ==="
+            curl -k -sS -u "cisco:\${DEVICE_PASSWORD}" -X PATCH \
+              "https://192.0.2.60/restconf/data/Cisco-IOS-XE-native:native/interface/Loopback=${LOOPBACK_ID}" \
+              -H "Content-Type: application/yang-data+json" \
+              -d "{\"Cisco-IOS-XE-native:Loopback\":{\"name\":${LOOPBACK_ID},\"description\":\"${DESC_DRIFTED}\"}}" >/dev/null
+            sleep 2
+            DESC=\$(curl -k -sS -u "cisco:\${DEVICE_PASSWORD}" \
+              "https://192.0.2.60/restconf/data/Cisco-IOS-XE-native:native/interface/Loopback=${LOOPBACK_ID}/description" \
+              -H "Accept: application/yang-data+json" 2>/dev/null \
+              | python3 -c 'import json,sys
+            try:
+                d=json.load(sys.stdin)
+                for k,v in d.items():
+                    print(v if isinstance(v,str) else "")
+            except Exception:
+                print("")
+            ' || true)
+            echo "device after drift: \$DESC"
+            echo "\$DESC" | grep -q "${DESC_DRIFTED}" || { echo "FAIL: drift injection did not take"; exit 1; }
+
+            echo "=== wait for controller to detect + revert (up to 2m) ==="
+            for i in \$(seq 1 24); do
+              DESC=\$(curl -k -sS -u "cisco:\${DEVICE_PASSWORD}" \
+                "https://192.0.2.60/restconf/data/Cisco-IOS-XE-native:native/interface/Loopback=${LOOPBACK_ID}/description" \
+                -H "Accept: application/yang-data+json" 2>/dev/null \
+                | python3 -c 'import json,sys
+            try:
+                d=json.load(sys.stdin)
+                for k,v in d.items():
+                    print(v if isinstance(v,str) else "")
+            except Exception:
+                print("")
+            ' || true)
+              echo "drift-correct wait (\$i/24): desc=\$DESC"
+              echo "\$DESC" | grep -q "${DESC_INTENT}" && { echo "drift correction OK"; break; }
+              sleep 5
+            done
+            echo "\$DESC" | grep -q "${DESC_INTENT}" || { echo "FAIL: controller did not restore intent"; exit 1; }
+
+            echo "=== cleanup ==="
+            kubectl -n cvk-system delete iosxeconfig cvk-drift-nightly --ignore-not-found --wait=false
+            kubectl -n cvk-system delete iosxeconfigrevision -l config.cisco.vk/source-name=cvk-drift-nightly --ignore-not-found --wait=false
+            kubectl -n cvk-system delete ciscodevice nightly-drift --ignore-not-found --wait=false
+            curl -k -sS -u "cisco:\${DEVICE_PASSWORD}" -X DELETE \
+              "https://192.0.2.60/restconf/data/Cisco-IOS-XE-native:native/interface/Loopback=${LOOPBACK_ID}" \
+              -H "Accept: application/yang-data+json" >/dev/null || true
+            REMOTE

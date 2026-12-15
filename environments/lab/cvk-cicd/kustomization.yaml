@@ -1,0 +1,36 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+# Steady-state lab-CI resources on svr-xl. One-shot Workflows, test
+# Pods, and ubuntu12-side CiscoDevice CRs are intentionally excluded —
+# those are either ephemeral (run via `argo submit` or workflow_dispatch)
+# or live on a different cluster.
+namespace: virtual-kubelet-ci
+
+resources:
+  - namespace.yaml
+  - vk-ci-rbac.yaml
+  - device-semaphore.yaml
+  - device-configmaps.yaml
+  - ubuntu12-kubectl-template.yaml
+  - cron-nightly-cat8kv.yaml
+  - cron-nightly-drift-correction.yaml
+  - cat8kv-pr-test-template.yaml
+  - cat9k-pr-test-template.yaml
+  - nxos-pr-test-template.yaml
+  - upgrade-in-place-template.yaml
+  - otel-trace-canary-template.yaml
+  - chaos-otel-collector-down-template.yaml
+
+generatorOptions:
+  disableNameSuffixHash: true
+  labels:
+    app.kubernetes.io/managed-by: kustomize
+
+configMapGenerator:
+  - name: lifecycle-trace-helper
+    files:
+      - ssh=files/ssh
+      - trace-context.sh=files/trace-context.sh
+      - remote-bootstrap.sh=files/remote-bootstrap.sh
+      - emit-lifecycle-bridge.py=files/emit-lifecycle-bridge.py

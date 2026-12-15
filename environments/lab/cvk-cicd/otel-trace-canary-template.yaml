@@ -1,0 +1,37 @@
+# Manual canary for the native Argo 4.1 OpenTelemetry path. The workload does
+# not contain an ad-hoc trace client: workflow-controller and argoexec create
+# the real workflow/node spans and send them to the local Splunk OTel agent.
+apiVersion: argoproj.io/v1alpha1
+kind: WorkflowTemplate
+metadata:
+  name: otel-trace-canary
+  namespace: virtual-kubelet-ci
+  annotations:
+    cvk.observability/purpose: argo-native-otel-validation
+spec:
+  entrypoint: canary
+  serviceAccountName: vk-ci-executor
+  activeDeadlineSeconds: 120
+  ttlStrategy:
+    secondsAfterCompletion: 86400
+  templates:
+    - name: canary
+      metrics:
+        prometheus:
+          - name: cvk_validation_otel_canary_total
+            help: Completed native Argo OpenTelemetry validation canaries.
+            labels:
+              - key: status
+                value: "{{status}}"
+            counter:
+              value: "1"
+      container:
+        image: alpine:3.20
+        command: [sh, -c]
+        args:
+          - >-
+            printf 'native Argo OpenTelemetry canary: workflow=%s\n'
+            "$ARGO_WORKFLOW_NAME"
+        env:
+          - name: ARGO_WORKFLOW_NAME
+            value: "{{workflow.name}}"

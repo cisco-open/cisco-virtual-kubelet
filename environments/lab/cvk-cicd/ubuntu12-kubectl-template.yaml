@@ -1,0 +1,65 @@
+apiVersion: argoproj.io/v1alpha1
+kind: WorkflowTemplate
+metadata:
+  name: ubuntu12-kubectl-template
+  namespace: virtual-kubelet-ci
+spec:
+  entrypoint: run
+  serviceAccountName: vk-ci-executor
+  ttlStrategy:
+    secondsAfterCompletion: 604800
+  arguments:
+    parameters:
+      - name: cmd
+        value: "get nodes -o wide"
+
+  templates:
+    - name: run
+      inputs:
+        parameters:
+          - name: cmd
+      container:
+        image: alpine/k8s:1.34.4
+        command: [sh, -c]
+        args:
+          - |
+            set -e
+            apk add --no-cache openssh-client >/dev/null
+
+            # Stage SSH key with tight perms (Secret mount is 0644).
+            install -m 700 -d /root/.ssh
+            install -m 600 /ssh/id_ed25519 /root/.ssh/id_ed25519
+
+            # Background tunnel: local :6443 -> ubuntu12's k3s API (10.0.2.2:6443).
+            ssh -i /root/.ssh/id_ed25519 \
+                -o StrictHostKeyChecking=accept-new \
+                -o ExitOnForwardFailure=yes \
+                -o ServerAliveInterval=30 \
+                -f -N -L 6443:10.0.2.2:6443 \
+                cisco@192.0.2.39
+
+            # Wait for the forward to be established (short).
+            for i in 1 2 3 4 5; do
+              nc -z 127.0.0.1 6443 && break
+              sleep 1
+            done
+
+            # k3s cert includes 127.0.0.1 as a SAN, so the stock kubeconfig
+            # (server: https://127.0.0.1:6443) validates through the tunnel.
+            export KUBECONFIG=/kube/kubeconfig
+            kubectl {{inputs.parameters.cmd}}
+        volumeMounts:
+          - name: kubeconfig
+            mountPath: /kube
+            readOnly: true
+          - name: ssh-key
+            mountPath: /ssh
+            readOnly: true
+      volumes:
+        - name: kubeconfig
+          secret:
+            secretName: ubuntu12-kubeconfig
+        - name: ssh-key
+          secret:
+            secretName: ubuntu12-ssh-key
+            defaultMode: 0400

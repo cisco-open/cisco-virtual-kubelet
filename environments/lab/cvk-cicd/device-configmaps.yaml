@@ -1,0 +1,104 @@
+apiVersion: v1
+data:
+  host: 192.0.2.60
+  port: '443'
+kind: ConfigMap
+metadata:
+  name: cat8kv-device
+  namespace: virtual-kubelet-ci
+---
+apiVersion: v1
+data:
+  host: 192.0.2.55
+  port: '443'
+kind: ConfigMap
+metadata:
+  name: cat8kv-15-device
+  namespace: virtual-kubelet-ci
+---
+apiVersion: v1
+data:
+  host: 192.0.2.56
+  port: '443'
+kind: ConfigMap
+metadata:
+  name: cat8kv-16-device
+  namespace: virtual-kubelet-ci
+---
+apiVersion: v1
+data:
+  host: 192.0.2.57
+  port: '443'
+kind: ConfigMap
+metadata:
+  name: cat8kv-17-device
+  namespace: virtual-kubelet-ci
+---
+apiVersion: v1
+data:
+  host: 192.0.2.58
+  port: '443'
+kind: ConfigMap
+metadata:
+  name: cat8kv-18-device
+  namespace: virtual-kubelet-ci
+---
+apiVersion: v1
+data:
+  host: 192.0.2.59
+  port: '443'
+kind: ConfigMap
+metadata:
+  name: cat8kv-19-device
+  namespace: virtual-kubelet-ci
+---
+apiVersion: v1
+data:
+  host: 192.0.2.60
+  port: '443'
+kind: ConfigMap
+metadata:
+  name: cat8kv-20-device
+  namespace: virtual-kubelet-ci
+---
+apiVersion: v1
+data:
+  host: 198.51.100.102
+  port: '443'
+kind: ConfigMap
+metadata:
+  name: cat9k-device
+  namespace: virtual-kubelet-ci
+---
+# NX-OS inventory discovered from ubuntu17 and revalidated from ubuntu12.
+# Execution remains fail-closed until a sanctioned ubuntu12 Secret exists.
+# Mutations are a second, independent opt-in because the currently proven
+# account is broader than the least-privilege role required for CI.
+apiVersion: v1
+data:
+  enabled: "false"
+  allow-mutations: "false"
+  host: 192.0.2.64
+  port: "443"
+  tls-enabled: "true"
+  # Temporary lab exception: the device certificate expired 2026-06-09.
+  # Replace the certificate and set this to false before calling the tier mature.
+  insecure-skip-verify: "true"
+  disposable-vlan-id: "3903"
+  app-image: bootflash:/hello-app.iosxe.tar
+  allow-experimental-release: "false"
+kind: ConfigMap
+metadata:
+  name: nxos-device
+  namespace: virtual-kubelet-ci
+---
+# Public host identity pinned from two independently matching observations:
+# the operator's existing trust store and ubuntu12's live ED25519 public key.
+apiVersion: v1
+data:
+  known_hosts: |
+    192.0.2.39 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJ8xbelaSNM20Xfxd9rskETvNTiJzsWOaJibGzrgfvYQ
+kind: ConfigMap
+metadata:
+  name: ubuntu12-known-hosts
+  namespace: virtual-kubelet-ci
