@@ -1,0 +1,292 @@
+# Upgrade-in-place WorkflowTemplate.
+#
+# Validates that an existing IOSXEConfig in steady-state survives a
+# controller image bump without re-applying everything. Directly
+# regression-tests the rollback short-circuit fix
+# (adversarial-review #2): a controller upgrade must not look like
+# a fresh apply just because the binary rolled.
+#
+# Triggered manually before cutting releases:
+#   argo submit --from WorkflowTemplate/upgrade-in-place \
+#     -p baseline_sha=<old> -p target_sha=<new> \
+#     -p repo=cisco-open/cisco-virtual-kubelet
+#
+# Sequence:
+#   1. helm-install baseline_sha
+#   2. apply IOSXEConfig, wait InSync, snapshot LastAppliedHash +
+#      ObservedGeneration + revision count
+#   3. helm-upgrade to target_sha
+#   4. wait for controller rollout
+#   5. assert hash/generation/revision-count UNCHANGED for 60s
+#   6. cleanup
+apiVersion: argoproj.io/v1alpha1
+kind: WorkflowTemplate
+metadata:
+  name: upgrade-in-place
+  namespace: virtual-kubelet-ci
+spec:
+  entrypoint: run
+  serviceAccountName: vk-ci-executor
+  # Argo 4.1 injects TRACEPARENT/TRACESTATE into each main container. The
+  # helper safely forwards that current step context over SSH and annotates
+  # Kubernetes manifests applied on ubuntu12.
+  podSpecPatch: |
+    containers:
+      - name: main
+        env:
+          - name: ARGO_WORKFLOW_NAME
+            value: {{=toJson(workflow.name)}}
+          - name: CVK_LIFECYCLE_ID
+            value: {{=toJson(workflow.parameters.cvk_lifecycle_id)}}
+          - name: CVK_UPSTREAM_TRACEPARENT
+            value: {{=toJson(workflow.parameters.cvk_upstream_traceparent)}}
+          - name: CVK_TRACE_WINDOW_SECONDS
+            value: "900"
+          - name: PATH
+            value: "/opt/cvk-lifecycle:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+        volumeMounts:
+          - name: lifecycle-trace-helper
+            mountPath: /opt/cvk-lifecycle
+            readOnly: true
+    volumes:
+      - name: lifecycle-trace-helper
+        configMap:
+          name: lifecycle-trace-helper
+          defaultMode: 0555
+  activeDeadlineSeconds: 2400
+
+  ttlStrategy:
+    secondsAfterCompletion: 604800
+
+  synchronization:
+    semaphores:
+      - configMapKeyRef:
+          name: device-semaphore
+          key: cvk-release
+      - configMapKeyRef:
+          name: device-semaphore
+          key: cat8kv-test
+
+  arguments:
+    parameters:
+      - name: repo
+        value: cisco-open/cisco-virtual-kubelet
+      - name: baseline_sha
+      - name: target_sha
+      - name: cvk_lifecycle_id
+        value: ""
+      - name: cvk_upstream_traceparent
+        value: ""
+
+  volumes:
+    - name: ssh-key
+      secret:
+        secretName: ubuntu12-ssh-key
+        defaultMode: 0600
+    - name: lifecycle-trace-helper
+      configMap:
+        name: lifecycle-trace-helper
+        defaultMode: 0555
+
+  templates:
+    - name: run
+      steps:
+        - - name: trace-lifecycle
+            template: emit-lifecycle-bridge
+        - - name: install-baseline
+            template: helm-install
+            arguments:
+              parameters:
+                - name: sha
+                  value: "{{workflow.parameters.baseline_sha}}"
+        - - name: apply-intent
+            template: apply-intent
+        - - name: upgrade-to-target
+            template: helm-install
+            arguments:
+              parameters:
+                - name: sha
+                  value: "{{workflow.parameters.target_sha}}"
+        - - name: assert-no-rework
+            template: assert-no-rework
+        - - name: cleanup
+            template: cleanup-scenario
+
+    - name: emit-lifecycle-bridge
+      container:
+        image: python:3.12-alpine
+        command: [python3, /opt/cvk-lifecycle/emit-lifecycle-bridge.py]
+
+    - name: helm-install
+      inputs:
+        parameters:
+          - name: sha
+      script:
+        image: alpine:3.19
+        volumeMounts:
+          - { name: ssh-key, mountPath: /keys, readOnly: true }
+        command: [sh]
+        source: |
+          set -euo pipefail
+          apk add -q openssh-client
+          SHA="{{inputs.parameters.sha}}"
+          REPO="{{workflow.parameters.repo}}"
+          TAG="upg-${SHA:0:12}"
+          WORKDIR="~/cvk-upg-${SHA:0:12}"
+          ssh -i /keys/id_ed25519 -o StrictHostKeyChecking=accept-new \
+              cisco@192.0.2.39 "
+            set -eu
+            rm -rf $WORKDIR
+            git clone --depth 1 https://github.com/${REPO}.git $WORKDIR
+            cd $WORKDIR && git fetch --depth 1 origin ${SHA} && git checkout FETCH_HEAD
+            docker build -t localhost:5000/cisco-vk:$TAG .
+            docker push localhost:5000/cisco-vk:$TAG
+            kubectl apply --server-side --force-conflicts \
+              -f charts/cisco-virtual-kubelet/crds/
+            helm upgrade --install cvk ./charts/cisco-virtual-kubelet \
+              --namespace cvk-system --create-namespace \
+              --set image.repository=localhost:5000/cisco-vk \
+              --set image.tag=$TAG \
+              --set image.pullPolicy=IfNotPresent \
+              --set-string telemetry.otlp.endpoint=splunk-otel-collector-agent.default.svc.cluster.local:4317 \
+              --set telemetry.otlp.insecure=true \
+              --set-string telemetry.resourceAttributes.deployment_environment=validation \
+              --set-string telemetry.resourceAttributes.cvk_validation_cluster=ubuntu12 \
+              --wait --timeout 3m
+            kubectl -n cvk-system rollout status \
+              deploy/cvk-cisco-virtual-kubelet-controller --timeout=2m
+          "
+
+    - name: apply-intent
+      script:
+        image: alpine:3.19
+        volumeMounts:
+          - { name: ssh-key, mountPath: /keys, readOnly: true }
+        command: [sh]
+        source: |
+          set -euo pipefail
+          apk add -q openssh-client
+          ssh -i /keys/id_ed25519 -o StrictHostKeyChecking=accept-new \
+              cisco@192.0.2.39 "bash -s" <<'REMOTE'
+          set -euo pipefail
+          kubectl apply -n cvk-system -f - <<'YAML'
+          apiVersion: cisco.vk/v1alpha1
+          kind: CiscoDevice
+          metadata:
+            name: upgrade-in-place
+            namespace: cvk-system
+          spec:
+            driver: XE
+            address: "192.0.2.60"
+            port: 443
+            username: cisco
+            # Pre-provisioned in ubuntu12/cvk-system. The CVK controller
+            # projects its password key into the VK pod via secretKeyRef.
+            credentialSecretRef:
+              name: cat8kv-20-creds
+            tls: { enabled: true, insecureSkipVerify: true }
+            allowUnsignedApps: true
+            xe:
+              networking:
+                interface:
+                  type: VirtualPortGroup
+                  virtualPortGroup:
+                    dhcp: true
+                    interface: "0"
+                    guestInterface: 0
+          YAML
+
+          kubectl apply -n cvk-system -f - <<'YAML'
+          apiVersion: config.cisco.vk/v1alpha1
+          kind: IOSXEConfig
+          metadata:
+            name: cvk-upgrade-intent
+            namespace: cvk-system
+          spec:
+            deviceRef: { name: upgrade-in-place }
+            managedFamilies: [interface_loopback]
+            driftDetectInterval: 5m
+            driftPolicy: revert
+            source:
+              inline:
+                interface_loopback:
+                  interfaces:
+                    - name: 996
+                      description: cvk-upgrade-intent-baseline
+                      ipv4_address: 10.255.96.1
+                      ipv4_address_mask: 255.255.255.255
+          YAML
+
+          for i in $(seq 1 60); do
+            PHASE=$(kubectl -n cvk-system get iosxeconfig cvk-upgrade-intent -o jsonpath='{.status.phase}' 2>/dev/null || true)
+            echo "phase=$PHASE ($i/60)"
+            [ "$PHASE" = "InSync" ] && break
+            sleep 5
+          done
+          [ "$PHASE" = "InSync" ] || { kubectl -n cvk-system describe iosxeconfig cvk-upgrade-intent; exit 1; }
+
+          # Snapshot for the post-upgrade check. Stash on a ConfigMap
+          # so the next step (separate pod) can read it.
+          HASH=$(kubectl -n cvk-system get iosxeconfig cvk-upgrade-intent -o jsonpath='{.status.lastAppliedHash}')
+          GEN=$(kubectl -n cvk-system get iosxeconfig cvk-upgrade-intent -o jsonpath='{.status.observedGeneration}')
+          REVS=$(kubectl -n cvk-system get iosxeconfigrevision -l config.cisco.vk/source-name=cvk-upgrade-intent --no-headers | wc -l | tr -d ' ')
+          kubectl create configmap cvk-upgrade-snapshot -n cvk-system \
+            --from-literal=hash="$HASH" \
+            --from-literal=gen="$GEN" \
+            --from-literal=revs="$REVS" \
+            --dry-run=client -o yaml | kubectl apply -f -
+          echo "baseline snapshot: hash=$HASH gen=$GEN revs=$REVS"
+          REMOTE
+
+    - name: assert-no-rework
+      script:
+        image: alpine:3.19
+        volumeMounts:
+          - { name: ssh-key, mountPath: /keys, readOnly: true }
+        command: [sh]
+        source: |
+          set -euo pipefail
+          apk add -q openssh-client
+          ssh -i /keys/id_ed25519 -o StrictHostKeyChecking=accept-new \
+              cisco@192.0.2.39 "bash -s" <<'REMOTE'
+          set -euo pipefail
+          BASE_HASH=$(kubectl -n cvk-system get cm cvk-upgrade-snapshot -o jsonpath='{.data.hash}')
+          BASE_GEN=$(kubectl -n cvk-system get cm cvk-upgrade-snapshot -o jsonpath='{.data.gen}')
+          BASE_REVS=$(kubectl -n cvk-system get cm cvk-upgrade-snapshot -o jsonpath='{.data.revs}')
+          echo "baseline: hash=$BASE_HASH gen=$BASE_GEN revs=$BASE_REVS"
+
+          # Allow up to 60s for the upgraded controller to reconcile;
+          # the steady state must remain unchanged.
+          sleep 60
+          HASH=$(kubectl -n cvk-system get iosxeconfig cvk-upgrade-intent -o jsonpath='{.status.lastAppliedHash}')
+          GEN=$(kubectl -n cvk-system get iosxeconfig cvk-upgrade-intent -o jsonpath='{.status.observedGeneration}')
+          REVS=$(kubectl -n cvk-system get iosxeconfigrevision -l config.cisco.vk/source-name=cvk-upgrade-intent --no-headers | wc -l | tr -d ' ')
+          echo "post-upgrade: hash=$HASH gen=$GEN revs=$REVS"
+
+          [ "$BASE_HASH" = "$HASH" ] || { echo "FAIL: LastAppliedHash changed across controller upgrade"; exit 1; }
+          [ "$BASE_GEN" = "$GEN" ] || { echo "FAIL: ObservedGeneration changed across controller upgrade"; exit 1; }
+          [ "$BASE_REVS" = "$REVS" ] || { echo "FAIL: revision history grew across controller upgrade"; exit 1; }
+          echo "upgrade-in-place OK: no re-apply, no new revisions"
+          REMOTE
+
+    - name: cleanup-scenario
+      script:
+        image: alpine:3.19
+        volumeMounts:
+          - { name: ssh-key, mountPath: /keys, readOnly: true }
+        command: [sh]
+        source: |
+          apk add -q openssh-client
+          ssh -i /keys/id_ed25519 -o StrictHostKeyChecking=accept-new \
+              cisco@192.0.2.39 "bash -s" <<'REMOTE'
+            set -eu
+            DEVICE_PASSWORD=$(kubectl -n cvk-system get secret cat8kv-20-creds \
+              -o jsonpath='{.data.password}' | base64 -d)
+            kubectl -n cvk-system delete iosxeconfig cvk-upgrade-intent --ignore-not-found --wait=false
+            kubectl -n cvk-system delete iosxeconfigrevision -l config.cisco.vk/source-name=cvk-upgrade-intent --ignore-not-found --wait=false
+            kubectl -n cvk-system delete ciscodevice upgrade-in-place --ignore-not-found --wait=false
+            kubectl -n cvk-system delete configmap cvk-upgrade-snapshot --ignore-not-found
+            curl -k -sS -u "cisco:${DEVICE_PASSWORD}" -X DELETE \
+              'https://192.0.2.60/restconf/data/Cisco-IOS-XE-native:native/interface/Loopback=996' \
+              -H 'Accept: application/yang-data+json' >/dev/null || true
+          REMOTE

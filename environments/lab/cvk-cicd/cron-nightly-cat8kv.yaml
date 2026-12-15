@@ -1,0 +1,175 @@
+# Nightly Cat8kv PR-test smoke against upstream main.
+#
+# Runs the same cat8kv-pr-test WorkflowTemplate that PRs exercise, so
+# "did anything regress overnight?" uses exactly the same test logic
+# as "does this PR pass?". Single source of truth — no parallel
+# nightly-specific flow.
+#
+# Schedule: 02:00 UTC. On failure it surfaces in the Argo UI and via
+# cluster events; there's no external alerting wired yet (future work).
+apiVersion: argoproj.io/v1alpha1
+kind: CronWorkflow
+metadata:
+  name: nightly-cat8kv-smoke
+  namespace: virtual-kubelet-ci
+spec:
+  # Keep scheduled mutations paused until the lab owner explicitly confirms
+  # the native CI baseline and current device credentials.
+  suspend: true
+  schedules:
+    - "0 2 * * *"
+  timezone: "UTC"
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 3600
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  workflowSpec:
+    entrypoint: nightly
+    serviceAccountName: vk-ci-nightly-submitter
+    arguments:
+      parameters:
+        # Scheduled runs derive this from the parent Workflow name. A manual,
+        # trusted caller may supply a validated shared lifecycle ID instead.
+        - name: cvk_lifecycle_id
+          value: ""
+    podSpecPatch: |
+      containers:
+        - name: main
+          env:
+            - name: ARGO_WORKFLOW_NAME
+              value: {{=toJson(workflow.name)}}
+            - name: CVK_LIFECYCLE_ID
+              value: {{=toJson(workflow.parameters.cvk_lifecycle_id)}}
+            - name: CVK_TRACE_WINDOW_SECONDS
+              value: "900"
+          volumeMounts:
+            - name: lifecycle-trace-helper
+              mountPath: /opt/cvk-lifecycle
+              readOnly: true
+      volumes:
+        - name: lifecycle-trace-helper
+          configMap:
+            name: lifecycle-trace-helper
+            defaultMode: 0555
+    ttlStrategy:
+      secondsAfterCompletion: 604800
+    volumes:
+      - name: lifecycle-trace-helper
+        configMap:
+          name: lifecycle-trace-helper
+          defaultMode: 0555
+    templates:
+      - name: nightly
+        steps:
+          - - name: trace-lifecycle
+              template: emit-lifecycle-anchor
+          - - name: resolve-sha
+              template: get-main-sha
+          - - name: submit-pr-test
+              template: submit-pr-test
+              arguments:
+                parameters:
+                  - name: sha
+                    value: "{{steps.resolve-sha.outputs.result}}"
+
+      - name: emit-lifecycle-anchor
+        container:
+          image: python:3.12-alpine
+          command: [python3, /opt/cvk-lifecycle/emit-lifecycle-bridge.py]
+
+      # Fetch upstream main's HEAD SHA from GitHub's public API. Trimmed
+      # to exactly the SHA so downstream parameter substitution is
+      # clean.
+      - name: get-main-sha
+        script:
+          image: alpine:3.19
+          command: [sh]
+          source: |
+            apk add -q curl jq
+            curl -sSL https://api.github.com/repos/cisco-open/cisco-virtual-kubelet/commits/main \
+              | jq -r .sha \
+              | tr -d '\n'
+
+      # Submit cat8kv-pr-test as a child Workflow from a traced script so the
+      # child can link back to this exact submission step. workflowTemplateRef
+      # still keeps the device workflow spec in one place. The bounded poll
+      # makes the parent status mirror the child terminal phase.
+      - name: submit-pr-test
+        inputs:
+          parameters:
+            - name: sha
+        script:
+          image: alpine/k8s:1.34.4
+          command: [sh]
+          source: |
+            set -eu
+            . /opt/cvk-lifecycle/trace-context.sh
+            cvk_trace_init "${CVK_TRACE_WINDOW_SECONDS}"
+
+            SHA="{{inputs.parameters.sha}}"
+            printf '%s' "$SHA" | grep -Eq '^[0-9a-f]{40}$'
+            CHILD_NAME="cat8kv-nightly-{{workflow.uid}}"
+            cleanup_child() {
+              STATUS="$1"
+              trap - INT TERM
+              if [ -n "$CHILD_NAME" ]; then
+                timeout 15s kubectl --request-timeout=10s \
+                  -n virtual-kubelet-ci delete workflow "$CHILD_NAME" \
+                  --ignore-not-found --wait=false >/dev/null 2>&1 || true
+              fi
+              exit "$STATUS"
+            }
+            trap 'cleanup_child 130' INT
+            trap 'cleanup_child 143' TERM
+
+            kubectl create -f - >/dev/null <<YAML
+            apiVersion: argoproj.io/v1alpha1
+            kind: Workflow
+            metadata:
+              name: "${CHILD_NAME}"
+              namespace: virtual-kubelet-ci
+              ownerReferences:
+                - apiVersion: argoproj.io/v1alpha1
+                  kind: Workflow
+                  name: "{{workflow.name}}"
+                  uid: "{{workflow.uid}}"
+                  controller: true
+                  blockOwnerDeletion: true
+            spec:
+              serviceAccountName: vk-ci-executor
+              workflowTemplateRef:
+                name: cat8kv-pr-test
+              arguments:
+                parameters:
+                  - name: upstream_repo
+                    value: cisco-open/cisco-virtual-kubelet
+                  - name: upstream_sha
+                    value: "{{inputs.parameters.sha}}"
+                  - name: upstream_pr
+                    value: nightly
+                  - name: cvk_lifecycle_id
+                    value: "${CVK_LIFECYCLE_ID}"
+                  - name: cvk_upstream_traceparent
+                    value: "${TRACEPARENT}"
+            YAML
+            printf 'submitted traced child Workflow %s\n' "$CHILD_NAME"
+
+            DEADLINE=$(( $(date +%s) + 3900 ))
+            while :; do
+              PHASE=$(kubectl -n virtual-kubelet-ci get workflow "$CHILD_NAME" \
+                -o jsonpath='{.status.phase}')
+              case "$PHASE" in
+                Succeeded)
+                  exit 0
+                  ;;
+                Failed|Error)
+                  printf 'child Workflow %s ended in %s\n' "$CHILD_NAME" "$PHASE" >&2
+                  exit 1
+                  ;;
+              esac
+              if [ "$(date +%s)" -ge "$DEADLINE" ]; then
+                printf 'timed out waiting for child Workflow %s\n' "$CHILD_NAME" >&2
+                exit 1
+              fi
+              sleep 10
+            done

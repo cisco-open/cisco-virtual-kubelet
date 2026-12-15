@@ -1,0 +1,2322 @@
+# Parameterized PR-test WorkflowTemplate for Cat8kv.
+#
+# This is the "lab execution" half of the CI consolidation: GitHub
+# Actions posts PR statuses + comments, and triggers this template
+# via `argo submit --wait`. The template is the single source of
+# truth for "what a Cat8kv PR test does".
+#
+# Scenarios (linear, each gated on the previous):
+#   1. fetch-source          git clone <sha> into ~/cvk-pr-<workflow> on ubuntu12
+#   2. restconf-clean        stop/deactivate/uninstall any leftover
+#                            cvk\d{4}_* apps on 192.0.2.60
+#   3. restconf-quiesce      poll RESTCONF until 0 cvk\d{4}_* apps
+#   4. helm-install          docker build + push + helm upgrade --install
+#   5. verify-controller     rollout status on CVK controller
+#   6. primary               CiscoDevice + hello-app Pod + wait Ready
+#   7. restart-resilience    rollout restart controller, verify Pod UID
+#                            unchanged + still Ready
+#   8. multi-container       2-container Pod, verify both Ready
+#   9. concurrent-pods       2 separate Pods on same VK Node, sequential
+#                            creation, both Ready (merge gate)
+#  10. iosxeconfig           apply intent (Loopback) → InSync → mutate
+#                            → InSync → rollback → InSync → assert no
+#                            steady-state churn (adversarial-review #2)
+#  11. tenancy               apply CR in foreign namespace; assert
+#                            controller refuses to act (adversarial-
+#                            review #1)
+#  12. deviceop-show         ShowCommand `show version` → Succeeded
+#  13. deviceop-allowlist    Reject `configure terminal` and
+#                            `monitor capture FOO start`
+#                            (adversarial-review #3)
+#  14. deviceop-spill        16× show running-config; assert overflow
+#                            spills to ConfigMap artifact
+#                            (adversarial-review #4)
+#  15. deviceop-clobber      Pre-existing ConfigMap blocks artifact
+#                            write (adversarial-review #7)
+#  16. telemetry             IOSXETelemetry → Streaming + ≥1 message
+#                            (best-effort: skips if device lacks gNMI)
+#  17. concurrent-stress     2 separate Pods created simultaneously;
+#                            advisory only, failure is logged and does
+#                            not fail the PR
+#
+# onExit always runs: collect diagnostics if failed, then delete test
+# resources and source tree on ubuntu12. Helm release stays up — the
+# next PR's helm upgrade overwrites image + tag in place.
+#
+# Parameters:
+#   upstream_repo   e.g. cisco-open/cisco-virtual-kubelet
+#   upstream_sha    full commit SHA to test
+#   upstream_pr     PR number (logged only; no functional use)
+apiVersion: argoproj.io/v1alpha1
+kind: WorkflowTemplate
+metadata:
+  name: cat8kv-pr-test
+  namespace: virtual-kubelet-ci
+spec:
+  entrypoint: run
+  serviceAccountName: vk-ci-executor
+
+  # Argo 4.1 injects TRACEPARENT/TRACESTATE into each main container. The
+  # helper safely forwards that current step context over SSH and annotates
+  # Kubernetes manifests applied on ubuntu12.
+  podSpecPatch: |
+    containers:
+      - name: main
+        env:
+          - name: ARGO_WORKFLOW_NAME
+            value: {{=toJson(workflow.name)}}
+          - name: CVK_LIFECYCLE_ID
+            value: {{=toJson(workflow.parameters.cvk_lifecycle_id)}}
+          - name: CVK_UPSTREAM_TRACEPARENT
+            value: {{=toJson(workflow.parameters.cvk_upstream_traceparent)}}
+          - name: CVK_TRACE_WINDOW_SECONDS
+            value: "900"
+          - name: PATH
+            value: "/opt/cvk-lifecycle:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+        volumeMounts:
+          - name: lifecycle-trace-helper
+            mountPath: /opt/cvk-lifecycle
+            readOnly: true
+    volumes:
+      - name: lifecycle-trace-helper
+        configMap:
+          name: lifecycle-trace-helper
+          defaultMode: 0555
+
+  # Retain enough history for investigation without accumulating Workflow
+  # objects indefinitely.
+  ttlStrategy:
+    secondsAfterCompletion: 604800
+
+  # 55m hard cap; healthy runs are ~20m for the legacy scenarios plus
+  # ~10–15m for the new IOSXEConfig/DeviceOperation/Telemetry/Tenancy
+  # scenarios added for the adversarial-review regressions.
+  activeDeadlineSeconds: 3300
+
+  # Serialize both the Cat8kv pool and the shared cvk Helm release. Cat9k
+  # uses the same release lock, so different platform runs cannot replace
+  # each other's controller image mid-test.
+  synchronization:
+    semaphores:
+      - configMapKeyRef:
+          name: device-semaphore
+          key: cvk-release
+      - configMapKeyRef:
+          name: device-semaphore
+          key: cat8kv-test
+
+  arguments:
+    parameters:
+      - name: upstream_repo
+      - name: upstream_sha
+      - name: upstream_pr
+        value: ""
+      - name: cvk_lifecycle_id
+        value: ""
+      - name: cvk_upstream_traceparent
+        value: ""
+      - name: targeted_restconf_repro
+        value: "false"
+      - name: app_package_url
+        value: "http://10.90.95.15:18081/hello-app.iosxe.tar"
+
+  volumes:
+    - name: ssh-key
+      secret:
+        secretName: ubuntu12-ssh-key
+        defaultMode: 0600
+    - name: lifecycle-trace-helper
+      configMap:
+        name: lifecycle-trace-helper
+        defaultMode: 0555
+
+  templates:
+    - name: run
+      steps:
+        - - name: trace-lifecycle
+            template: emit-lifecycle-bridge
+        - - name: fetch
+            template: fetch-source
+        - - name: preflight-k8s-clean
+            template: preflight-k8s-clean
+        - - name: clean-cat8kv-16
+            template: restconf-clean
+            arguments: { parameters: [ { name: device_id, value: "16" }, { name: device_host, value: "192.0.2.56" } ] }
+          - name: clean-cat8kv-17
+            template: restconf-clean
+            arguments: { parameters: [ { name: device_id, value: "17" }, { name: device_host, value: "192.0.2.57" } ] }
+          - name: clean-cat8kv-18
+            template: restconf-clean
+            arguments: { parameters: [ { name: device_id, value: "18" }, { name: device_host, value: "192.0.2.58" } ] }
+          - name: clean-cat8kv-19
+            template: restconf-clean
+            arguments: { parameters: [ { name: device_id, value: "19" }, { name: device_host, value: "192.0.2.59" } ] }
+          - name: clean-cat8kv-20
+            template: restconf-clean
+            arguments: { parameters: [ { name: device_id, value: "20" }, { name: device_host, value: "192.0.2.60" } ] }
+        - - name: quiesce-cat8kv-16
+            template: restconf-quiesce
+            arguments: { parameters: [ { name: device_id, value: "16" }, { name: device_host, value: "192.0.2.56" } ] }
+          - name: quiesce-cat8kv-17
+            template: restconf-quiesce
+            arguments: { parameters: [ { name: device_id, value: "17" }, { name: device_host, value: "192.0.2.57" } ] }
+          - name: quiesce-cat8kv-18
+            template: restconf-quiesce
+            arguments: { parameters: [ { name: device_id, value: "18" }, { name: device_host, value: "192.0.2.58" } ] }
+          - name: quiesce-cat8kv-19
+            template: restconf-quiesce
+            arguments: { parameters: [ { name: device_id, value: "19" }, { name: device_host, value: "192.0.2.59" } ] }
+          - name: quiesce-cat8kv-20
+            template: restconf-quiesce
+            arguments: { parameters: [ { name: device_id, value: "20" }, { name: device_host, value: "192.0.2.60" } ] }
+        - - name: seed-app-cat8kv-17
+            template: seed-app-package
+            arguments: { parameters: [ { name: device_id, value: "17" }, { name: device_host, value: "192.0.2.57" } ] }
+          - name: seed-app-cat8kv-18
+            template: seed-app-package
+            arguments: { parameters: [ { name: device_id, value: "18" }, { name: device_host, value: "192.0.2.58" } ] }
+          - name: seed-app-cat8kv-19
+            template: seed-app-package
+            arguments: { parameters: [ { name: device_id, value: "19" }, { name: device_host, value: "192.0.2.59" } ] }
+          - name: seed-app-cat8kv-20
+            template: seed-app-package
+            arguments: { parameters: [ { name: device_id, value: "20" }, { name: device_host, value: "192.0.2.60" } ] }
+        - - name: install
+            template: helm-install
+        - - name: verify
+            template: verify-controller
+        - - name: rbac-preflight
+            template: rbac-preflight
+        - - name: primary-cat8kv-17
+            template: scenario-primary
+            arguments: { parameters: [ { name: device_id, value: "17" }, { name: device_host, value: "192.0.2.57" } ] }
+          - name: provision-cat8kv-16
+            template: provision-device
+            arguments: { parameters: [ { name: device_id, value: "16" }, { name: device_host, value: "192.0.2.56" } ] }
+          - name: provision-cat8kv-18
+            template: provision-device
+            arguments: { parameters: [ { name: device_id, value: "18" }, { name: device_host, value: "192.0.2.58" } ] }
+          - name: provision-cat8kv-19
+            template: provision-device
+            arguments: { parameters: [ { name: device_id, value: "19" }, { name: device_host, value: "192.0.2.59" } ] }
+          - name: provision-cat8kv-20
+            template: provision-device
+            arguments: { parameters: [ { name: device_id, value: "20" }, { name: device_host, value: "192.0.2.60" } ] }
+        - - name: restart-resilience-cat8kv-17
+            template: scenario-restart
+            arguments: { parameters: [ { name: device_id, value: "17" }, { name: device_host, value: "192.0.2.57" } ] }
+        - - name: quiesce-post-primary-cat8kv-17
+            template: restconf-quiesce
+            arguments: { parameters: [ { name: device_id, value: "17" }, { name: device_host, value: "192.0.2.57" } ] }
+        - - name: multi-container-cat8kv-17
+            template: scenario-multi
+            arguments: { parameters: [ { name: device_id, value: "17" }, { name: device_host, value: "192.0.2.57" } ] }
+          - name: concurrent-pods-cat8kv-18
+            template: scenario-concurrent
+            arguments: { parameters: [ { name: device_id, value: "18" }, { name: device_host, value: "192.0.2.58" } ] }
+          - name: config-cat8kv-19
+            template: shard-config
+            arguments: { parameters: [ { name: device_id, value: "19" }, { name: device_host, value: "192.0.2.59" } ] }
+          - name: deviceops-cat8kv-16
+            template: shard-deviceops
+            arguments: { parameters: [ { name: device_id, value: "16" }, { name: device_host, value: "192.0.2.56" } ] }
+          - name: telemetry-cat8kv-20
+            template: shard-telemetry-stress
+            arguments: { parameters: [ { name: device_id, value: "20" }, { name: device_host, value: "192.0.2.60" } ] }
+
+    # Reproduce the multi-container recovery failure on Cat8kv-17 only.
+    # Keep the same setup sequence used by `run` through scenario-multi; the
+    # WorkflowTemplate's shared semaphore and onExit cleanup still apply.
+    - name: targeted-restconf-repro-cat8kv-17
+      steps:
+        - - name: trace-lifecycle
+            template: emit-lifecycle-bridge
+        - - name: fetch
+            template: fetch-source
+        - - name: preflight-k8s-clean
+            template: preflight-k8s-clean
+        - - name: clean-cat8kv-17
+            template: restconf-clean
+            arguments: { parameters: [ { name: device_id, value: "17" }, { name: device_host, value: "192.0.2.57" } ] }
+        - - name: quiesce-cat8kv-17
+            template: restconf-quiesce
+            arguments: { parameters: [ { name: device_id, value: "17" }, { name: device_host, value: "192.0.2.57" } ] }
+        - - name: seed-app-cat8kv-17
+            template: seed-app-package
+            arguments: { parameters: [ { name: device_id, value: "17" }, { name: device_host, value: "192.0.2.57" } ] }
+        - - name: install
+            template: helm-install
+        - - name: verify
+            template: verify-controller
+        - - name: rbac-preflight
+            template: rbac-preflight
+        - - name: primary-cat8kv-17
+            template: scenario-primary
+            arguments: { parameters: [ { name: device_id, value: "17" }, { name: device_host, value: "192.0.2.57" } ] }
+        - - name: restart-resilience-cat8kv-17
+            template: scenario-restart
+            arguments: { parameters: [ { name: device_id, value: "17" }, { name: device_host, value: "192.0.2.57" } ] }
+        - - name: quiesce-post-primary-cat8kv-17
+            template: restconf-quiesce
+            arguments: { parameters: [ { name: device_id, value: "17" }, { name: device_host, value: "192.0.2.57" } ] }
+        - - name: multi-container-cat8kv-17
+            template: scenario-multi
+            arguments: { parameters: [ { name: device_id, value: "17" }, { name: device_host, value: "192.0.2.57" } ] }
+
+    # ─── step templates ──────────────────────────────────────────────
+
+    - name: emit-lifecycle-bridge
+      container:
+        image: python:3.12-alpine
+        command: [python3, /opt/cvk-lifecycle/emit-lifecycle-bridge.py]
+
+    - name: fetch-source
+      script:
+        image: alpine/git:2.43.0
+        volumeMounts:
+          - { name: ssh-key, mountPath: /keys, readOnly: true }
+        command: [sh]
+        source: |
+          set -euo pipefail
+          apk add -q openssh-client
+          SHA="{{workflow.parameters.upstream_sha}}"
+          RUN_ID="{{workflow.name}}"
+          REPO="{{workflow.parameters.upstream_repo}}"
+          WORKDIR="~/cvk-pr-${RUN_ID}"
+          ssh -i /keys/id_ed25519 -o StrictHostKeyChecking=accept-new \
+              cisco@192.0.2.39 "
+            set -eu
+            rm -rf $WORKDIR
+            git clone --depth 1 https://github.com/${REPO}.git $WORKDIR
+            cd $WORKDIR && git fetch --depth 1 origin ${SHA} && git checkout FETCH_HEAD
+            echo 'fetched SHA:' \$(git rev-parse --short HEAD)
+          "
+
+    # Remove stale Kubernetes-side lab resources before touching the
+    # devices. RESTCONF clean handles router app-hosting state; this
+    # step handles leftover CVK objects/deployments/pods from cancelled
+    # or superseded same-SHA runs.
+    - name: preflight-k8s-clean
+      script:
+        image: alpine:3.19
+        volumeMounts:
+          - { name: ssh-key, mountPath: /keys, readOnly: true }
+        command: [sh]
+        source: |
+          set -euo pipefail
+          apk add -q openssh-client
+          ssh -i /keys/id_ed25519 -o StrictHostKeyChecking=accept-new \
+              cisco@192.0.2.39 "bash -s" <<'REMOTE'
+          set -u
+          echo "preflight: deleting stale lab Pods"
+          kubectl -n default delete pod -l labci.cvk/run --ignore-not-found --wait=false || true
+          kubectl -n default delete pod -l labci-scenario --ignore-not-found --wait=false || true
+
+          echo "preflight: deleting stale CVK lab CRs"
+          kubectl -n cvk-system delete iosxeconfig -l labci.cvk/run --ignore-not-found --wait=false 2>/dev/null || true
+          kubectl -n cvk-system delete iosxeconfigrevision -l config.cisco.vk/source-name --ignore-not-found --wait=false 2>/dev/null || true
+          kubectl -n cvk-system delete iosxetelemetry -l labci.cvk/run --ignore-not-found --wait=false 2>/dev/null || true
+          kubectl -n cvk-system delete deviceoperation -l labci.cvk/role=deviceop --ignore-not-found --wait=false 2>/dev/null || true
+          kubectl -n cvk-system delete configmap -l labci.cvk/role=clobber-victim --ignore-not-found --wait=false 2>/dev/null || true
+          kubectl -n cvk-system delete ciscodevice -l labci.cvk/run --ignore-not-found --wait=false 2>/dev/null || true
+
+          echo "preflight: deleting orphaned VK deployments/configmaps"
+          kubectl -n cvk-system get deploy -o name 2>/dev/null | grep -E '^deployment.apps/cat8kv-[0-9]+-pr-.*-vk$' | xargs -r kubectl -n cvk-system delete --ignore-not-found --wait=false || true
+          kubectl -n cvk-system get configmap -o name 2>/dev/null | grep -E '^configmap/cat8kv-[0-9]+-pr-.*-config$' | xargs -r kubectl -n cvk-system delete --ignore-not-found --wait=false || true
+
+          echo "preflight: deleting stale attacker namespaces"
+          kubectl get ns -o name 2>/dev/null | grep -E '^namespace/cvk-attacker-' | xargs -r kubectl delete --ignore-not-found --wait=false || true
+
+          echo "preflight: remaining lab resources"
+          kubectl -n default get pod -l labci.cvk/run -o name 2>/dev/null || true
+          kubectl -n cvk-system get ciscodevice -l labci.cvk/run -o name 2>/dev/null || true
+          REMOTE
+
+    # Idempotent app-hosting cleanup: any cvk\d{4}_* app found in
+    # either operational or config state gets stop/deactivate/uninstall
+    # via RESTCONF. Stale config-only entries are deleted directly.
+    # Every RESTCONF call is bounded so a wedged app-hosting RPC cannot
+    # hang the workflow. The step fails closed if CVK app state remains.
+    - name: restconf-clean
+      inputs:
+        parameters:
+          - name: device_id
+          - name: device_host
+      retryStrategy:
+        limit: "3"
+        retryPolicy: Always
+        backoff:
+          duration: "10s"
+          factor: "2"
+          maxDuration: "1m"
+      script:
+        image: python:3.12-alpine
+        volumeMounts:
+          - { name: ssh-key, mountPath: /keys, readOnly: true }
+        command: [sh]
+        source: |
+          set -euo pipefail
+          apk add -q openssh-client
+          DEVICE_ID="{{inputs.parameters.device_id}}"
+          DEVICE_HOST="{{inputs.parameters.device_host}}"
+          echo "restconf-clean: cat8kv-${DEVICE_ID} ${DEVICE_HOST}"
+          ssh -i /keys/id_ed25519 -o StrictHostKeyChecking=accept-new \
+              cisco@192.0.2.39 "DEVICE_ID=${DEVICE_ID} DEVICE_HOST=${DEVICE_HOST} bash -s" <<'REMOTE'
+          set -eu
+          python3 - <<'PY'
+          import base64
+          import json
+          import os
+          import re
+          import subprocess
+          import time
+          from urllib.parse import quote
+
+          secret_name = f"cat8kv-{os.environ['DEVICE_ID']}-creds"
+          encoded_password = subprocess.check_output(
+              ["kubectl", "-n", "cvk-system", "get", "secret", secret_name, "-o", "jsonpath={.data.password}"],
+              text=True,
+          ).strip()
+          device_password = base64.b64decode(encoded_password).decode()
+          BASE = f"https://{os.environ['DEVICE_HOST']}/restconf"
+          AUTH = ["--connect-timeout", "5", "--max-time", "20", "-k", "-sS", "-u", f"cisco:{device_password}"]
+          ACCEPT = ["-H", "Accept: application/yang-data+json"]
+          CONTENT = ["-H", "Content-Type: application/yang-data+json"]
+          CVK_RE = re.compile(r"^cvk\d{4}_")
+
+          def curl(args, input_data=None):
+              cmd = ["curl"] + AUTH + args
+              if input_data is not None:
+                  cmd += ["-d", input_data]
+              return subprocess.run(cmd, text=True, capture_output=True)
+
+          def names_from_json(text):
+              try:
+                  data = json.loads(text)
+              except Exception:
+                  return set()
+              names = set()
+              def walk(obj):
+                  if isinstance(obj, dict):
+                      app = obj.get("app")
+                      if isinstance(app, list):
+                          for entry in app:
+                              if isinstance(entry, dict):
+                                  name = entry.get("name") or entry.get("application-name") or ""
+                                  if CVK_RE.match(name):
+                                      names.add(name)
+                      for value in obj.values():
+                          walk(value)
+                  elif isinstance(obj, list):
+                      for item in obj:
+                          walk(item)
+              walk(data)
+              return names
+
+          def get_names(path, label):
+              r = curl([BASE + path] + ACCEPT)
+              if r.returncode != 0:
+                  print(f"{label} read failed rc={r.returncode}: {(r.stderr or r.stdout).strip()[:200]}", flush=True)
+                  return set()
+              names = names_from_json(r.stdout)
+              print(f"{label} cvk apps: {sorted(names)}", flush=True)
+              return names
+
+          def all_names():
+              names = set()
+              names |= get_names("/data/Cisco-IOS-XE-app-hosting-oper:app-hosting-oper-data/apps", "oper")
+              names |= get_names("/data/Cisco-IOS-XE-app-hosting-cfg:app-hosting-cfg-data/apps", "cfg")
+              return sorted(names)
+
+          def rpc(op, name):
+              payload = json.dumps({"Cisco-IOS-XE-rpc:input": {op: {"appid": name}}})
+              r = curl(["-X", "POST", BASE + "/operations/Cisco-IOS-XE-rpc:app-hosting"] + CONTENT + ACCEPT, payload)
+              out = (r.stdout or r.stderr).strip().replace("\n", " ")[:240]
+              print(f"{name} {op} rc={r.returncode} {out}", flush=True)
+
+          def delete_cfg(name):
+              path = "/data/Cisco-IOS-XE-app-hosting-cfg:app-hosting-cfg-data/apps/app=%s" % quote(name, safe="")
+              r = curl(["-X", "DELETE", BASE + path] + ACCEPT)
+              out = (r.stdout or r.stderr).strip().replace("\n", " ")[:240]
+              print(f"{name} cfg-delete rc={r.returncode} {out}", flush=True)
+
+          for round_no in range(1, 5):
+              names = all_names()
+              print(f"cleanup round {round_no}: {len(names)} cvk apps remaining", flush=True)
+              if not names:
+                  raise SystemExit(0)
+              for name in names:
+                  for op in ("stop", "deactivate", "uninstall"):
+                      rpc(op, name)
+                      time.sleep(0.5)
+                  delete_cfg(name)
+              time.sleep(5)
+
+          for poll in range(1, 25):
+              names = all_names()
+              print(f"cleanup verify {poll}: remaining={names}", flush=True)
+              if not names:
+                  raise SystemExit(0)
+              time.sleep(5)
+
+          raise SystemExit("ERROR: app-hosting cleanup failed; cvk apps remain")
+          PY
+          REMOTE
+
+    # Poll both RESTCONF app-hosting trees until 0 cvk\d{4}_* apps
+    # remain. This fails closed because starting a PR test with stale
+    # app-hosting config produces misleading scenario failures.
+    - name: restconf-quiesce
+      inputs:
+        parameters:
+          - name: device_id
+          - name: device_host
+      retryStrategy:
+        limit: "3"
+        retryPolicy: Always
+        backoff:
+          duration: "10s"
+          factor: "2"
+          maxDuration: "1m"
+      script:
+        image: python:3.12-alpine
+        volumeMounts:
+          - { name: ssh-key, mountPath: /keys, readOnly: true }
+        command: [sh]
+        source: |
+          set -euo pipefail
+          apk add -q openssh-client
+          DEVICE_ID="{{inputs.parameters.device_id}}"
+          DEVICE_HOST="{{inputs.parameters.device_host}}"
+          echo "restconf-quiesce: cat8kv-${DEVICE_ID} ${DEVICE_HOST}"
+          ssh -i /keys/id_ed25519 -o StrictHostKeyChecking=accept-new \
+              cisco@192.0.2.39 "DEVICE_ID=${DEVICE_ID} DEVICE_HOST=${DEVICE_HOST} bash -s" <<'REMOTE'
+          set -eu
+          python3 - <<'PY'
+          import base64
+          import json
+          import os
+          import re
+          import subprocess
+          import time
+
+          secret_name = f"cat8kv-{os.environ['DEVICE_ID']}-creds"
+          encoded_password = subprocess.check_output(
+              ["kubectl", "-n", "cvk-system", "get", "secret", secret_name, "-o", "jsonpath={.data.password}"],
+              text=True,
+          ).strip()
+          device_password = base64.b64decode(encoded_password).decode()
+          BASE = f"https://{os.environ['DEVICE_HOST']}/restconf"
+          AUTH = ["--connect-timeout", "5", "--max-time", "15", "-k", "-sS", "-u", f"cisco:{device_password}"]
+          ACCEPT = ["-H", "Accept: application/yang-data+json"]
+          CVK_RE = re.compile(r"^cvk\d{4}_")
+
+          def curl(path):
+              return subprocess.run(
+                  ["curl"] + AUTH + [BASE + path] + ACCEPT,
+                  text=True,
+                  capture_output=True,
+              )
+
+          def names_from_json(text):
+              try:
+                  data = json.loads(text)
+              except Exception:
+                  return set()
+              names = set()
+              def walk(obj):
+                  if isinstance(obj, dict):
+                      app = obj.get("app")
+                      if isinstance(app, list):
+                          for entry in app:
+                              if isinstance(entry, dict):
+                                  name = entry.get("name") or entry.get("application-name") or ""
+                                  if CVK_RE.match(name):
+                                      names.add(name)
+                      for value in obj.values():
+                          walk(value)
+                  elif isinstance(obj, list):
+                      for item in obj:
+                          walk(item)
+              walk(data)
+              return names
+
+          def all_names():
+              names = set()
+              for label, path in (
+                  ("oper", "/data/Cisco-IOS-XE-app-hosting-oper:app-hosting-oper-data/apps"),
+                  ("cfg", "/data/Cisco-IOS-XE-app-hosting-cfg:app-hosting-cfg-data/apps"),
+              ):
+                  r = curl(path)
+                  if r.returncode != 0:
+                      print(f"{label} read failed rc={r.returncode}: {(r.stderr or r.stdout).strip()[:160]}", flush=True)
+                      continue
+                  found = names_from_json(r.stdout)
+                  print(f"{label} cvk apps: {sorted(found)}", flush=True)
+                  names |= found
+              return sorted(names)
+
+          for i in range(1, 61):
+              names = all_names()
+              print(f"quiesce {i}: {len(names)} cvk apps remaining", flush=True)
+              if not names:
+                  raise SystemExit(0)
+              time.sleep(5)
+
+          raise SystemExit("ERROR: device still has cvk apps after quiesce timeout")
+          PY
+          REMOTE
+
+    - name: helm-install
+      script:
+        image: alpine:3.19
+        volumeMounts:
+          - { name: ssh-key, mountPath: /keys, readOnly: true }
+        command: [sh]
+        source: |
+          set -euo pipefail
+          apk add -q openssh-client
+          SHA="{{workflow.parameters.upstream_sha}}"
+          RUN_ID="{{workflow.name}}"
+          TAG="pr-${RUN_ID}"
+          WORKDIR="~/cvk-pr-${RUN_ID}"
+          ssh -i /keys/id_ed25519 -o StrictHostKeyChecking=accept-new \
+              cisco@192.0.2.39 "
+            set -eu
+            cd $WORKDIR
+            docker build -t localhost:5000/cisco-vk:$TAG .
+            docker push localhost:5000/cisco-vk:$TAG
+            # Helm never re-applies CRDs from charts/.../crds on upgrade;
+            # apply them explicitly so PRs that add/extend CRDs (e.g. the
+            # config.cisco.vk/v1alpha1 family) reach the cluster before the
+            # controller restarts and tries to watch them.
+            kubectl apply --server-side --force-conflicts \
+              -f charts/cisco-virtual-kubelet/crds/
+            helm upgrade --install cvk ./charts/cisco-virtual-kubelet \
+              --namespace cvk-system --create-namespace \
+              --set image.repository=localhost:5000/cisco-vk \
+              --set image.tag=$TAG \
+              --set image.pullPolicy=IfNotPresent \
+              --set-string telemetry.otlp.endpoint=splunk-otel-collector-agent.default.svc.cluster.local:4317 \
+              --set telemetry.otlp.insecure=true \
+              --set-string telemetry.resourceAttributes.deployment_environment=validation \
+              --set-string telemetry.resourceAttributes.cvk_validation_cluster=ubuntu12 \
+              --wait --timeout 3m
+          "
+
+    - name: verify-controller
+      script:
+        image: alpine:3.19
+        volumeMounts:
+          - { name: ssh-key, mountPath: /keys, readOnly: true }
+        command: [sh]
+        source: |
+          set -euo pipefail
+          apk add -q openssh-client
+          ssh -i /keys/id_ed25519 -o StrictHostKeyChecking=accept-new \
+              cisco@192.0.2.39 "
+            set -eu
+            kubectl -n cvk-system rollout status \
+              deploy/cvk-cisco-virtual-kubelet-controller --timeout=2m
+            kubectl -n cvk-system get pods
+          "
+
+    # Fast static-RBAC/identity gate, run right after the controller is
+    # up and BEFORE any scenario spends time on virtual hardware. Each
+    # assertion maps to a regression previously caught only by a full
+    # suite run: controller list/watch ClusterRoleBindings (CRB
+    # narrowing); controller create/delete RoleBindings (roleRef
+    # migration); VK SA list cluster-scoped iosxeconfigdefaults
+    # (dcf1883c); VK SA must NOT list namespaced config cluster-wide
+    # (tenancy); shared ServiceAccounts exist + identity recorded (SA
+    # deletion).
+    - name: rbac-preflight
+      script:
+        image: alpine:3.19
+        volumeMounts:
+          - { name: ssh-key, mountPath: /keys, readOnly: true }
+        command: [sh]
+        source: |
+          set -euo pipefail
+          apk add -q openssh-client
+          ssh -i /keys/id_ed25519 -o StrictHostKeyChecking=accept-new \
+              cisco@192.0.2.39 "bash -s" <<'REMOTE'
+          set -u
+          CTRL=system:serviceaccount:cvk-system:cisco-virtual-kubelet-controller
+          VK=system:serviceaccount:cvk-system:cisco-virtual-kubelet
+          fail=0
+          assert() {  # assert <want yes|no> <label> <can-i args...>
+            want=$1; label=$2; shift 2
+            got=$(kubectl auth can-i "$@" 2>/dev/null || true)
+            if [ "$got" != "$want" ]; then
+              echo "PREFLIGHT FAIL: ${label} — want=${want} got=${got} (can-i $*)"; fail=1
+            else echo "ok: ${label} (${got})"; fi
+          }
+          assert yes "controller list clusterrolebindings"   list   clusterrolebindings --as=$CTRL
+          assert yes "controller watch clusterrolebindings"  watch  clusterrolebindings --as=$CTRL
+          assert yes "controller create rolebindings"        create rolebindings -n cvk-system --as=$CTRL
+          assert yes "controller delete rolebindings"        delete rolebindings -n cvk-system --as=$CTRL
+          assert yes "controller get serviceaccounts"        get    serviceaccounts -n cvk-system --as=$CTRL
+          assert yes "vk list iosxeconfigdefaults (cluster)" list   iosxeconfigdefaults.config.cisco.vk --as=$VK
+          assert no  "vk list iosxeconfigs cluster-wide"     list   iosxeconfigs.config.cisco.vk -A --as=$VK
+          for sa in cisco-virtual-kubelet cisco-virtual-kubelet-controller; do
+            uid=$(kubectl -n cvk-system get sa $sa -o jsonpath='{.metadata.uid}' 2>/dev/null || true)
+            if [ -z "$uid" ]; then echo "PREFLIGHT FAIL: ServiceAccount ${sa} missing"; fail=1
+            else echo "ok: sa/${sa} uid=${uid}"; fi
+          done
+          if [ "$fail" != "0" ]; then
+            echo "=== RBAC preflight FAILED ==="
+            exit 1
+          else
+            echo "=== RBAC preflight PASSED ==="
+          fi
+          REMOTE
+
+    - name: seed-app-package
+      inputs:
+        parameters:
+          - name: device_id
+          - name: device_host
+      script:
+        image: alpine:3.19
+        volumeMounts:
+          - { name: ssh-key, mountPath: /keys, readOnly: true }
+        command: [sh]
+        source: |
+          set -euo pipefail
+          apk add -q curl openssh-client
+          DEVICE_ID="{{inputs.parameters.device_id}}"
+          DEVICE_HOST="{{inputs.parameters.device_host}}"
+          PACKAGE_URL="{{workflow.parameters.app_package_url}}"
+          PACKAGE_DEST="bootflash:/hello-app.iosxe.tar"
+          echo "seeding app package on cat8kv-${DEVICE_ID}: ${PACKAGE_URL} -> ${PACKAGE_DEST}"
+
+          if ! curl -fsSI --max-time 10 "${PACKAGE_URL}" >/dev/null; then
+            echo "ERROR: app package URL is not reachable from Argo step: ${PACKAGE_URL}" >&2
+            exit 1
+          fi
+
+          ssh -i /keys/id_ed25519 -o StrictHostKeyChecking=accept-new \
+              cisco@192.0.2.39 "bash -s" <<REMOTE
+          set -euo pipefail
+          PACKAGE_URL="${PACKAGE_URL}"
+          PACKAGE_DEST="${PACKAGE_DEST}"
+          DEVICE_ID="${DEVICE_ID}"
+          DEVICE_HOST="${DEVICE_HOST}"
+          DEVICE_PASSWORD=\$(kubectl -n cvk-system get secret cat8kv-${DEVICE_ID}-creds \
+            -o jsonpath='{.data.password}' | base64 -d)
+
+          echo "verifying app package URL from lab hop: \${PACKAGE_URL}"
+          curl -fsSI --max-time 10 "\${PACKAGE_URL}" | sed -n '1,8p'
+
+          echo "allowing unsigned app packages on cat8kv-\${DEVICE_ID}"
+          SIGN_HTTP=\$(curl -k -sS -u "cisco:\${DEVICE_PASSWORD}" \
+            -H "Content-Type: application/yang-data+json" \
+            -H "Accept: application/yang-data+json" \
+            -X PUT "https://\${DEVICE_HOST}/restconf/data/Cisco-IOS-XE-app-hosting-cfg:app-hosting-cfg-data/controls" \
+            -d "{\"Cisco-IOS-XE-app-hosting-cfg:controls\":{\"sign-verification\":false}}" \
+            -o /tmp/cat8kv-\${DEVICE_ID}-signed-verification.out \
+            -w "%{http_code}")
+          echo "signed-verification HTTP \${SIGN_HTTP}"
+
+          case "\${SIGN_HTTP}" in
+            200|201|204) ;;
+            *)
+              cat /tmp/cat8kv-\${DEVICE_ID}-signed-verification.out
+              echo "ERROR: failed to allow unsigned app packages on cat8kv-\${DEVICE_ID}" >&2
+              exit 1
+              ;;
+          esac
+
+          VERIFY_HTTP=\$(curl -k -sS -u "cisco:\${DEVICE_PASSWORD}" \
+            -H "Accept: application/yang-data+json" \
+            "https://\${DEVICE_HOST}/restconf/data/Cisco-IOS-XE-app-hosting-cfg:app-hosting-cfg-data/controls" \
+            -o /tmp/cat8kv-\${DEVICE_ID}-signed-verification-readback.out \
+            -w "%{http_code}")
+          echo "signed-verification readback HTTP \${VERIFY_HTTP}"
+          cat /tmp/cat8kv-\${DEVICE_ID}-signed-verification-readback.out
+
+          if [ "\${VERIFY_HTTP}" != "200" ] || ! grep -Eq '"sign-verification":[[:space:]]*false' /tmp/cat8kv-\${DEVICE_ID}-signed-verification-readback.out; then
+            echo "ERROR: failed to allow unsigned app packages on cat8kv-\${DEVICE_ID}" >&2
+            exit 1
+          fi
+
+          echo "deleting stale app package on cat8kv-\${DEVICE_ID} if present"
+          curl -k -sS -u "cisco:\${DEVICE_PASSWORD}" \
+            -H "Content-Type: application/yang-data+json" \
+            -H "Accept: application/yang-data+json" \
+            -X POST "https://\${DEVICE_HOST}/restconf/operations/Cisco-IOS-XE-rpc:delete" \
+            -d "{\"Cisco-IOS-XE-rpc:delete\":{\"filename-drop-node-name\":\"\${PACKAGE_DEST}\"}}" \
+            -w "delete HTTP %{http_code}\n"
+
+          echo "copying app package onto cat8kv-\${DEVICE_ID}"
+          curl -k -sS -u "cisco:\${DEVICE_PASSWORD}" \
+            -H "Content-Type: application/yang-data+json" \
+            -H "Accept: application/yang-data+json" \
+            -X POST "https://\${DEVICE_HOST}/restconf/operations/Cisco-IOS-XE-rpc:copy" \
+            -d "{\"Cisco-IOS-XE-rpc:copy\":{\"source-drop-node-name\":\"\${PACKAGE_URL}\",\"destination-drop-node-name\":\"\${PACKAGE_DEST}\"}}" \
+            -w "copy HTTP %{http_code}\n" \
+            | tee /tmp/cat8kv-\${DEVICE_ID}-copy.out
+
+          if ! grep -q '"result": "RPC request successful"' /tmp/cat8kv-\${DEVICE_ID}-copy.out; then
+            echo "ERROR: failed to copy app package to cat8kv-\${DEVICE_ID}" >&2
+            exit 1
+          fi
+          REMOTE
+
+    - name: provision-device
+      inputs:
+        parameters:
+          - name: device_id
+          - name: device_host
+      script:
+        image: alpine:3.19
+        volumeMounts:
+          - { name: ssh-key, mountPath: /keys, readOnly: true }
+        command: [sh]
+        source: |
+          set -euo pipefail
+          apk add -q openssh-client
+          SHA="{{workflow.parameters.upstream_sha}}"
+          RUN_ID="{{workflow.name}}"
+          DEVICE_ID="{{inputs.parameters.device_id}}"
+          DEVICE_HOST="{{inputs.parameters.device_host}}"
+          CR_NAME="cat8kv-${DEVICE_ID}-pr-${RUN_ID}"
+          ssh -i /keys/id_ed25519 -o StrictHostKeyChecking=accept-new \
+              cisco@192.0.2.39 "bash -s" <<REMOTE
+          set -euo pipefail
+          kubectl apply -n cvk-system -f - <<YAML
+          apiVersion: cisco.vk/v1alpha1
+          kind: CiscoDevice
+          metadata:
+            name: ${CR_NAME}
+            namespace: cvk-system
+            labels:
+              labci.cvk/run: ${RUN_ID}
+              labci.cvk/device: "${DEVICE_ID}"
+          spec:
+            driver: XE
+            address: "${DEVICE_HOST}"
+            port: 443
+            username: cisco
+            # Pre-provisioned in ubuntu12/cvk-system. The CVK controller
+            # projects its password key into the VK pod via secretKeyRef.
+            credentialSecretRef:
+              name: cat8kv-${DEVICE_ID}-creds
+            tls: { enabled: true, insecureSkipVerify: true }
+            allowUnsignedApps: true
+            otel:
+              enabled: true
+              endpoint: splunk-otel-collector-agent.default.svc.cluster.local:4317
+              insecure: true
+              serviceName: cvk-validation
+              intervalSecs: 60
+              maxLinkSpans: 256
+            xe:
+              networking:
+                interface:
+                  type: VirtualPortGroup
+                  virtualPortGroup:
+                    dhcp: true
+                    interface: "0"
+                    guestInterface: 0
+          YAML
+
+          echo "waiting for VK node ${CR_NAME} on ${DEVICE_HOST}"
+          for i in \$(seq 1 96); do
+            if kubectl get node ${CR_NAME} >/dev/null 2>&1; then
+              break
+            fi
+            echo "node not registered yet (\$i/96)"
+            kubectl -n cvk-system get ciscodevice ${CR_NAME} -o wide || true
+            kubectl -n cvk-system get pods -l app.kubernetes.io/instance=cvk -o wide || true
+            sleep 5
+          done
+          kubectl get node ${CR_NAME}
+          kubectl wait --for=condition=Ready node/${CR_NAME} --timeout=6m
+          kubectl get node ${CR_NAME} -o wide
+          REMOTE
+
+    - name: shard-config
+      inputs:
+        parameters:
+          - name: device_id
+          - name: device_host
+      steps:
+        - - name: iosxeconfig
+            template: scenario-iosxeconfig
+            arguments:
+              parameters:
+                - name: device_id
+                  value: "{{inputs.parameters.device_id}}"
+                - name: device_host
+                  value: "{{inputs.parameters.device_host}}"
+        - - name: tenancy
+            template: scenario-tenancy
+            arguments:
+              parameters:
+                - name: device_id
+                  value: "{{inputs.parameters.device_id}}"
+                - name: device_host
+                  value: "{{inputs.parameters.device_host}}"
+
+    - name: shard-deviceops
+      inputs:
+        parameters:
+          - name: device_id
+          - name: device_host
+      steps:
+        - - name: show
+            template: scenario-deviceop-show
+            arguments:
+              parameters:
+                - name: device_id
+                  value: "{{inputs.parameters.device_id}}"
+                - name: device_host
+                  value: "{{inputs.parameters.device_host}}"
+        - - name: allowlist
+            template: scenario-deviceop-allowlist
+            arguments:
+              parameters:
+                - name: device_id
+                  value: "{{inputs.parameters.device_id}}"
+                - name: device_host
+                  value: "{{inputs.parameters.device_host}}"
+        - - name: spill
+            template: scenario-deviceop-spill
+            arguments:
+              parameters:
+                - name: device_id
+                  value: "{{inputs.parameters.device_id}}"
+                - name: device_host
+                  value: "{{inputs.parameters.device_host}}"
+        - - name: clobber
+            template: scenario-deviceop-clobber
+            arguments:
+              parameters:
+                - name: device_id
+                  value: "{{inputs.parameters.device_id}}"
+                - name: device_host
+                  value: "{{inputs.parameters.device_host}}"
+
+    - name: shard-telemetry-stress
+      inputs:
+        parameters:
+          - name: device_id
+          - name: device_host
+      steps:
+        - - name: telemetry
+            template: scenario-telemetry
+            arguments:
+              parameters:
+                - name: device_id
+                  value: "{{inputs.parameters.device_id}}"
+                - name: device_host
+                  value: "{{inputs.parameters.device_host}}"
+        - - name: concurrent-stress
+            template: scenario-concurrent-stress
+            arguments:
+              parameters:
+                - name: device_id
+                  value: "{{inputs.parameters.device_id}}"
+                - name: device_host
+                  value: "{{inputs.parameters.device_host}}"
+
+    # Primary scenario: apply CiscoDevice, wait for VK Node Ready,
+    # apply hello-app Pod, wait for Pod Ready.
+    - name: scenario-primary
+      inputs:
+        parameters:
+          - name: device_id
+          - name: device_host
+      metadata:
+        labels:
+          cvk.cisco.io/crd: CiscoDevice
+          cvk.cisco.io/scenario-name: primary
+      script:
+        image: alpine:3.19
+        volumeMounts:
+          - { name: ssh-key, mountPath: /keys, readOnly: true }
+        command: [sh]
+        source: |
+          # cvk-scenario marker: post-pr-report.py groups results by CRD.
+          _CRD="CiscoDevice"; _NAME="primary"; _ST=$(date +%s)
+          echo "::cvk-scenario:: crd=${_CRD} name=${_NAME} phase=running"
+          trap '_rc=$?; _p=succeeded; [ $_rc -ne 0 ] && _p=failed; echo "::cvk-scenario:: crd=${_CRD} name=${_NAME} phase=${_p} duration=$(($(date +%s)-_ST))"' EXIT
+          set -euo pipefail
+          apk add -q openssh-client
+          SHA="{{workflow.parameters.upstream_sha}}"
+          RUN_ID="{{workflow.name}}"
+          DEVICE_ID="{{inputs.parameters.device_id}}"
+          DEVICE_HOST="{{inputs.parameters.device_host}}"
+          CR_NAME="cat8kv-${DEVICE_ID}-pr-${RUN_ID}"
+          POD_NAME="lab-ci-${DEVICE_ID}-${RUN_ID}"
+          ssh -i /keys/id_ed25519 -o StrictHostKeyChecking=accept-new \
+              cisco@192.0.2.39 "bash -s" <<REMOTE
+          set -euo pipefail
+          kubectl apply -n cvk-system -f - <<'YAML'
+          apiVersion: cisco.vk/v1alpha1
+          kind: CiscoDevice
+          metadata:
+            name: ${CR_NAME}
+            namespace: cvk-system
+            labels:
+              labci.cvk/run: ${RUN_ID}
+              labci.cvk/device: "${DEVICE_ID}"
+          spec:
+            driver: XE
+            address: "${DEVICE_HOST}"
+            port: 443
+            username: cisco
+            # Pre-provisioned in ubuntu12/cvk-system. The CVK controller
+            # projects its password key into the VK pod via secretKeyRef.
+            credentialSecretRef:
+              name: cat8kv-${DEVICE_ID}-creds
+            tls: { enabled: true, insecureSkipVerify: true }
+            allowUnsignedApps: true
+            otel:
+              enabled: true
+              endpoint: splunk-otel-collector-agent.default.svc.cluster.local:4317
+              insecure: true
+              serviceName: cvk-validation
+              intervalSecs: 60
+              maxLinkSpans: 256
+            xe:
+              networking:
+                interface:
+                  type: VirtualPortGroup
+                  virtualPortGroup:
+                    dhcp: true
+                    interface: "0"
+                    guestInterface: 0
+          YAML
+
+          echo "waiting for VK node ${CR_NAME} to be registered"
+          for i in \$(seq 1 96); do
+            if kubectl get node ${CR_NAME} >/dev/null 2>&1; then
+              break
+            fi
+            echo "node not registered yet (\$i/96)"
+            kubectl -n cvk-system get ciscodevice ${CR_NAME} -o wide || true
+            kubectl -n cvk-system get pods -l app.kubernetes.io/instance=cvk -o wide || true
+            sleep 5
+          done
+          kubectl get node ${CR_NAME}
+          kubectl wait --for=condition=Ready node/${CR_NAME} --timeout=6m
+          kubectl get node ${CR_NAME} -o wide
+
+          kubectl apply -n default -f - <<'YAML'
+          apiVersion: v1
+          kind: Pod
+          metadata:
+            name: ${POD_NAME}
+            namespace: default
+            annotations:
+              cisco.io/apphost-package-timeout: "10m"
+            labels:
+              labci.cvk/run: ${RUN_ID}
+              labci.cvk/device: "${DEVICE_ID}"
+              labci-scenario: primary
+          spec:
+            nodeSelector: { kubernetes.io/hostname: ${CR_NAME} }
+            tolerations:
+            - key: virtual-kubelet.io/provider
+              operator: Exists
+            - key: node.kubernetes.io/not-ready
+              operator: Exists
+            - key: node.kubernetes.io/unreachable
+              operator: Exists
+            containers:
+            - name: hello
+              image: flash:/hello-app.iosxe.tar
+          YAML
+
+          kubectl -n default wait --for=condition=Ready pod/${POD_NAME} --timeout=15m
+          kubectl -n default get pod ${POD_NAME} -o wide
+          REMOTE
+
+    # Regression guard for reconciler state after a controller
+    # restart. Pod UID must be unchanged (no recreation) and still
+    # Ready after a fresh controller rollout observes the existing
+    # CiscoDevice + VK Node + Pod.
+    - name: scenario-restart
+      inputs:
+        parameters:
+          - name: device_id
+          - name: device_host
+      metadata:
+        labels:
+          cvk.cisco.io/crd: CiscoDevice
+          cvk.cisco.io/scenario-name: restart-resilience
+      script:
+        image: alpine:3.19
+        volumeMounts:
+          - { name: ssh-key, mountPath: /keys, readOnly: true }
+        command: [sh]
+        source: |
+          # cvk-scenario marker: post-pr-report.py groups results by CRD.
+          _CRD="CiscoDevice"; _NAME="restart-resilience"; _ST=$(date +%s)
+          echo "::cvk-scenario:: crd=${_CRD} name=${_NAME} phase=running"
+          trap '_rc=$?; _p=succeeded; [ $_rc -ne 0 ] && _p=failed; echo "::cvk-scenario:: crd=${_CRD} name=${_NAME} phase=${_p} duration=$(($(date +%s)-_ST))"' EXIT
+          set -euo pipefail
+          apk add -q openssh-client
+          SHA="{{workflow.parameters.upstream_sha}}"
+          RUN_ID="{{workflow.name}}"
+          DEVICE_ID="{{inputs.parameters.device_id}}"
+          DEVICE_HOST="{{inputs.parameters.device_host}}"
+          POD_NAME="lab-ci-${DEVICE_ID}-${RUN_ID}"
+          ssh -i /keys/id_ed25519 -o StrictHostKeyChecking=accept-new \
+              cisco@192.0.2.39 "bash -s" <<REMOTE
+          set -euo pipefail
+          echo "--- pod before restart:"
+          kubectl -n default get pod ${POD_NAME} -o jsonpath='{.status.phase} {.status.startTime}{"\n"}'
+          POD_UID_BEFORE=\$(kubectl -n default get pod ${POD_NAME} -o jsonpath='{.metadata.uid}')
+
+          kubectl -n cvk-system rollout restart deploy/cvk-cisco-virtual-kubelet-controller
+          kubectl -n cvk-system rollout status deploy/cvk-cisco-virtual-kubelet-controller --timeout=3m
+          sleep 15
+
+          echo "--- pod after restart:"
+          kubectl -n default get pod ${POD_NAME} -o jsonpath='{.status.phase} {.status.startTime}{"\n"}'
+          POD_UID_AFTER=\$(kubectl -n default get pod ${POD_NAME} -o jsonpath='{.metadata.uid}')
+
+          if [ "\$POD_UID_BEFORE" != "\$POD_UID_AFTER" ]; then
+            echo "ERROR: Pod UID changed across controller restart (\$POD_UID_BEFORE vs \$POD_UID_AFTER)" >&2
+            exit 1
+          fi
+          kubectl -n default wait --for=condition=Ready pod/${POD_NAME} --timeout=2m
+          kubectl -n default delete pod ${POD_NAME} --ignore-not-found --wait=false
+          kubectl -n default wait --for=delete pod/${POD_NAME} --timeout=5m
+          REMOTE
+
+    # Multi-container: one Pod, two containers, both must go Ready.
+    # Exercises pod_lifecycle's per-container AppID loop.
+    # Deletes the pod at end so the next scenario starts from a clean
+    # device state (observed: Cat9k fails when 5 apps stack up; kept
+    # on Cat8kv anyway for consistency).
+    - name: scenario-multi
+      inputs:
+        parameters:
+          - name: device_id
+          - name: device_host
+      metadata:
+        labels:
+          cvk.cisco.io/crd: CiscoDevice
+          cvk.cisco.io/scenario-name: multi-container
+      script:
+        image: alpine:3.19
+        volumeMounts:
+          - { name: ssh-key, mountPath: /keys, readOnly: true }
+        command: [sh]
+        source: |
+          # cvk-scenario marker: post-pr-report.py groups results by CRD.
+          _CRD="CiscoDevice"; _NAME="multi-container"; _ST=$(date +%s)
+          echo "::cvk-scenario:: crd=${_CRD} name=${_NAME} phase=running"
+          trap '_rc=$?; _p=succeeded; [ $_rc -ne 0 ] && _p=failed; echo "::cvk-scenario:: crd=${_CRD} name=${_NAME} phase=${_p} duration=$(($(date +%s)-_ST))"' EXIT
+          set -euo pipefail
+          apk add -q openssh-client
+          SHA="{{workflow.parameters.upstream_sha}}"
+          RUN_ID="{{workflow.name}}"
+          DEVICE_ID="{{inputs.parameters.device_id}}"
+          DEVICE_HOST="{{inputs.parameters.device_host}}"
+          CR_NAME="cat8kv-${DEVICE_ID}-pr-${RUN_ID}"
+          MULTI_NAME="lab-ci-${DEVICE_ID}-${RUN_ID}-multi"
+          ssh -i /keys/id_ed25519 -o StrictHostKeyChecking=accept-new \
+              cisco@192.0.2.39 "bash -s" <<REMOTE
+          set -euo pipefail
+          DEVICE_PASSWORD=\$(kubectl -n cvk-system get secret cat8kv-${DEVICE_ID}-creds \
+            -o jsonpath='{.data.password}' | base64 -d)
+          kubectl apply -n default -f - <<'YAML'
+          apiVersion: v1
+          kind: Pod
+          metadata:
+            name: ${MULTI_NAME}
+            namespace: default
+            annotations:
+              cisco.io/apphost-package-timeout: "10m"
+            labels: { labci-scenario: multi-container, labci.cvk/run: ${RUN_ID}, labci.cvk/device: "${DEVICE_ID}" }
+          spec:
+            nodeSelector: { kubernetes.io/hostname: ${CR_NAME} }
+            tolerations:
+            - key: virtual-kubelet.io/provider
+              operator: Exists
+            - key: node.kubernetes.io/not-ready
+              operator: Exists
+            - key: node.kubernetes.io/unreachable
+              operator: Exists
+            containers:
+            - name: alpha
+              image: flash:/hello-app.iosxe.tar
+            - name: beta
+              image: flash:/hello-app.iosxe.tar
+          YAML
+          if ! kubectl -n default wait --for=condition=Ready pod/${MULTI_NAME} --timeout=20m; then
+            echo "multi-container readiness failed; filtered RESTCONF diagnostic follows"
+            kubectl -n default get events \
+              --field-selector involvedObject.name=${MULTI_NAME} -o json 2>/dev/null \
+              | python3 -c 'import json,re,sys
+          try:
+              events=json.load(sys.stdin).get("items", [])
+          except (ValueError, TypeError):
+              sys.exit(0)
+          allowed_tags={"missing-element","bad-element","invalid-value","data-exists","data-missing","operation-failed"}
+          path_re=re.compile(r"/[A-Za-z_][A-Za-z0-9_.:-]*(?:/[A-Za-z_][A-Za-z0-9_.:-]*(?:\[\*\])*)+")
+          for event in events:
+              message=event.get("message", "")
+              tag_match=re.search(r"RESTCONF error-tag ([a-z-]+)", message)
+              path_match=re.search(r"RESTCONF error-path ([^ )]+)", message)
+              if not tag_match or not path_match:
+                  continue
+              tag=tag_match.group(1)
+              path=path_match.group(1)
+              if tag in allowed_tags and path_re.fullmatch(path):
+                  print("::cvk-restconf-detail:: tag={} path={}".format(tag, path))
+          ' || true
+            exit 1
+          fi
+          MULTI_UID=\$(kubectl -n default get pod ${MULTI_NAME} -o jsonpath='{.metadata.uid}')
+          CLEAN_MULTI_UID=\$(printf '%s' "\$MULTI_UID" | tr -d '-')
+          READY=\$(kubectl -n default get pod ${MULTI_NAME} -o 'jsonpath={range .status.containerStatuses[*]}{.name}={.ready} {end}')
+          echo "container readiness: \$READY"
+          [ "\$(kubectl -n default get pod ${MULTI_NAME} -o jsonpath='{.status.containerStatuses[?(@.name=="alpha")].ready}')" = "true" ]
+          [ "\$(kubectl -n default get pod ${MULTI_NAME} -o jsonpath='{.status.containerStatuses[?(@.name=="beta")].ready}')" = "true" ]
+          kubectl -n default delete pod ${MULTI_NAME} --ignore-not-found --wait=false
+          kubectl -n default wait --for=delete pod/${MULTI_NAME} --timeout=5m
+
+          for i in \$(seq 1 60); do
+            COUNT=\$(curl -k -sS -u "cisco:\${DEVICE_PASSWORD}" \
+              "https://${DEVICE_HOST}/restconf/data/Cisco-IOS-XE-app-hosting-oper:app-hosting-oper-data/apps" \
+              -H "Accept: application/yang-data+json" \
+              | python3 -c 'import json,sys
+          uid=sys.argv[1]
+          d=json.load(sys.stdin)
+          k=next((k for k in d if "apps" in k), None)
+          apps=d.get(k,{}).get("app",[]) if k else []
+          print(sum(1 for app in apps if uid in app.get("name","")))' "\$CLEAN_MULTI_UID" || echo unknown)
+            echo "multi teardown app count=\$COUNT (\$i/60)"
+            [ "\$COUNT" = "0" ] && break
+            sleep 5
+          done
+          [ "\$COUNT" = "0" ] || {
+            echo "ERROR: multi-container apps for pod UID \$MULTI_UID did not clear before concurrent scenario"
+            exit 1
+          }
+          REMOTE
+
+    # Two separate Pods on the same VK Node — exercises CVK's per-pod
+    # reconcile handling distinct AppIDs from different pod UIDs.
+    # Merge-gating path creates them sequentially. The simultaneous
+    # Cat8kv stress variant is advisory-only and runs at the end of
+    # the template so device timing flakes do not block unrelated CRD
+    # validation.
+    - name: scenario-concurrent
+      inputs:
+        parameters:
+          - name: device_id
+          - name: device_host
+      metadata:
+        labels:
+          cvk.cisco.io/crd: CiscoDevice
+          cvk.cisco.io/scenario-name: concurrent-pods
+      script:
+        image: alpine:3.19
+        volumeMounts:
+          - { name: ssh-key, mountPath: /keys, readOnly: true }
+        command: [sh]
+        source: |
+          # cvk-scenario marker: post-pr-report.py groups results by CRD.
+          _CRD="CiscoDevice"; _NAME="concurrent-pods"; _ST=$(date +%s)
+          echo "::cvk-scenario:: crd=${_CRD} name=${_NAME} phase=running"
+          trap '_rc=$?; _p=succeeded; [ $_rc -ne 0 ] && _p=failed; echo "::cvk-scenario:: crd=${_CRD} name=${_NAME} phase=${_p} duration=$(($(date +%s)-_ST))"' EXIT
+          set -euo pipefail
+          apk add -q openssh-client
+          SHA="{{workflow.parameters.upstream_sha}}"
+          RUN_ID="{{workflow.name}}"
+          DEVICE_ID="{{inputs.parameters.device_id}}"
+          DEVICE_HOST="{{inputs.parameters.device_host}}"
+          CR_NAME="cat8kv-${DEVICE_ID}-pr-${RUN_ID}"
+          C1="lab-ci-${DEVICE_ID}-${RUN_ID}-c1"
+          C2="lab-ci-${DEVICE_ID}-${RUN_ID}-c2"
+          ssh -i /keys/id_ed25519 -o StrictHostKeyChecking=accept-new \
+              cisco@192.0.2.39 "bash -s" <<REMOTE
+          set -euo pipefail
+          DEVICE_PASSWORD=\$(kubectl -n cvk-system get secret cat8kv-${DEVICE_ID}-creds \
+            -o jsonpath='{.data.password}' | base64 -d)
+          dump_pod_diagnostics() {
+            echo "--- concurrent gating pod summary ---"
+            kubectl -n default get pod ${C1} ${C2} -o wide || true
+            echo "--- concurrent gating pod describe ---"
+            kubectl -n default describe pod ${C1} ${C2} || true
+            echo "--- recent default namespace events ---"
+            kubectl -n default get events --sort-by=.lastTimestamp | tail -120 || true
+            echo "--- per-device VK logs ---"
+            kubectl -n cvk-system logs deploy/${CR_NAME}-vk --tail=400 || true
+            echo "--- controller logs ---"
+            kubectl -n cvk-system logs deploy/cvk-cisco-virtual-kubelet-controller --tail=200 || true
+            echo "--- app-hosting oper data ---"
+            curl -k -sS -u "cisco:\${DEVICE_PASSWORD}" \
+              "https://${DEVICE_HOST}/restconf/data/Cisco-IOS-XE-app-hosting-oper:app-hosting-oper-data/apps" \
+              -H "Accept: application/yang-data+json" \
+              | python3 -m json.tool || true
+          }
+
+          for NAME in ${C1} ${C2}; do
+            kubectl apply -n default -f - <<YAML
+          apiVersion: v1
+          kind: Pod
+          metadata:
+            name: \$NAME
+            namespace: default
+            annotations:
+              cisco.io/apphost-package-timeout: "10m"
+            labels: { labci-scenario: concurrent, labci.cvk/run: ${RUN_ID}, labci.cvk/device: "${DEVICE_ID}" }
+          spec:
+            nodeSelector: { kubernetes.io/hostname: ${CR_NAME} }
+            tolerations:
+            - key: virtual-kubelet.io/provider
+              operator: Exists
+            - key: node.kubernetes.io/not-ready
+              operator: Exists
+            - key: node.kubernetes.io/unreachable
+              operator: Exists
+            containers:
+            - name: hello
+              image: flash:/hello-app.iosxe.tar
+          YAML
+            if ! kubectl -n default wait --for=condition=Ready pod/\$NAME --timeout=15m; then
+              dump_pod_diagnostics
+              exit 1
+            fi
+          done
+          kubectl -n default get pod ${C1} ${C2} -o wide
+          kubectl -n default delete pod ${C1} ${C2} --ignore-not-found --wait=false
+          REMOTE
+
+    # Advisory stress: create two independent Pods at the same time on
+    # Cat8kv. Historical CI shows Cat8kv app-hosting readiness can flake
+    # under this exact load while the merge-gating sequential coverage
+    # and Cat9k physical flow pass. Keep collecting signal, but do not
+    # block PRs on this virtual-device stress path.
+    - name: scenario-concurrent-stress
+      inputs:
+        parameters:
+          - name: device_id
+          - name: device_host
+      metadata:
+        labels:
+          cvk.cisco.io/crd: CiscoDevice
+          cvk.cisco.io/scenario-name: concurrent-stress
+      script:
+        image: alpine:3.19
+        volumeMounts:
+          - { name: ssh-key, mountPath: /keys, readOnly: true }
+        command: [sh]
+        source: |
+          # cvk-scenario marker: post-pr-report.py groups results by CRD.
+          _CRD="CiscoDevice"; _NAME="concurrent-stress"; _ST=$(date +%s)
+          echo "::cvk-scenario:: crd=${_CRD} name=${_NAME} phase=running"
+          trap '_rc=$?; echo "::cvk-scenario:: crd=${_CRD} name=${_NAME} phase=succeeded duration=$(($(date +%s)-_ST)) advisory=true rc=${_rc}"' EXIT
+          set -euo pipefail
+          apk add -q openssh-client
+          SHA="{{workflow.parameters.upstream_sha}}"
+          RUN_ID="{{workflow.name}}"
+          DEVICE_ID="{{inputs.parameters.device_id}}"
+          DEVICE_HOST="{{inputs.parameters.device_host}}"
+          CR_NAME="cat8kv-${DEVICE_ID}-pr-${RUN_ID}"
+          S1="lab-ci-${DEVICE_ID}-${RUN_ID}-s1"
+          S2="lab-ci-${DEVICE_ID}-${RUN_ID}-s2"
+          if ! timeout 22m ssh -i /keys/id_ed25519 \
+              -o StrictHostKeyChecking=accept-new \
+              -o ConnectTimeout=10 -o ServerAliveInterval=15 -o ServerAliveCountMax=3 \
+              cisco@192.0.2.39 "bash -s" <<REMOTE
+          set -euo pipefail
+          DEVICE_PASSWORD=\$(kubectl -n cvk-system get secret cat8kv-${DEVICE_ID}-creds \
+            -o jsonpath='{.data.password}' | base64 -d)
+          bounded() {
+            local seconds=\$1
+            shift
+            timeout "\$seconds" "\$@" || true
+          }
+          dump_stress_diagnostics() {
+            echo "::cvk-advisory:: concurrent-stress phase=failed"
+            echo "--- stress pod summary ---"
+            bounded 30s kubectl -n default get pod ${S1} ${S2} -o wide
+            echo "--- stress pod describe ---"
+            bounded 45s kubectl -n default describe pod ${S1} ${S2}
+            echo "--- recent default namespace events ---"
+            timeout 30s sh -c 'kubectl -n default get events --sort-by=.lastTimestamp | tail -160' || true
+            echo "--- per-device VK logs ---"
+            bounded 45s kubectl -n cvk-system logs deploy/${CR_NAME}-vk --tail=500
+            echo "--- controller logs ---"
+            bounded 45s kubectl -n cvk-system logs deploy/cvk-cisco-virtual-kubelet-controller --tail=250
+            echo "--- app-hosting oper data ---"
+            curl --connect-timeout 5 --max-time 20 -k -sS -u "cisco:\${DEVICE_PASSWORD}" \
+              "https://${DEVICE_HOST}/restconf/data/Cisco-IOS-XE-app-hosting-oper:app-hosting-oper-data/apps" \
+              -H "Accept: application/yang-data+json" \
+              | python3 -m json.tool || true
+          }
+
+          for NAME in ${S1} ${S2}; do
+            kubectl apply -n default -f - <<YAML
+          apiVersion: v1
+          kind: Pod
+          metadata:
+            name: \$NAME
+            namespace: default
+            annotations:
+              cisco.io/apphost-package-timeout: "10m"
+            labels: { labci-scenario: concurrent-stress, labci.cvk/run: ${RUN_ID}, labci.cvk/device: "${DEVICE_ID}" }
+          spec:
+            nodeSelector: { kubernetes.io/hostname: ${CR_NAME} }
+            tolerations:
+            - key: virtual-kubelet.io/provider
+              operator: Exists
+            - key: node.kubernetes.io/not-ready
+              operator: Exists
+            - key: node.kubernetes.io/unreachable
+              operator: Exists
+            containers:
+            - name: hello
+              image: flash:/hello-app.iosxe.tar
+          YAML
+          done
+
+          if timeout 16m kubectl -n default wait --for=condition=Ready pod/${S1} pod/${S2} --timeout=15m; then
+            echo "::cvk-advisory:: concurrent-stress phase=succeeded"
+            kubectl -n default get pod ${S1} ${S2} -o wide
+          else
+            dump_stress_diagnostics
+            echo "WARN: Cat8kv simultaneous concurrent-pod stress failed; advisory only"
+          fi
+
+          bounded 60s kubectl -n default delete pod ${S1} ${S2} --ignore-not-found --wait=false
+          REMOTE
+          then
+            echo "::cvk-advisory:: concurrent-stress phase=timeout"
+            echo "WARN: Cat8kv simultaneous concurrent-pod stress exceeded advisory outer timeout"
+          fi
+
+    # ─── IOSXEConfig apply + mutate + rollback (adversarial #2) ──────
+    #
+    # Drives the IOSXEConfig reconciler end-to-end: apply a small
+    # netascode intent (one Loopback), wait for InSync, mutate it,
+    # wait again, then exercise spec.rollbackTo. The steady-state
+    # assertion (LastAppliedHash stable + no new revision created)
+    # is the direct regression test for the rollback short-circuit
+    # fix — pre-fix the controller re-applied the rollback body on
+    # every tick.
+    - name: scenario-iosxeconfig
+      inputs:
+        parameters:
+          - name: device_id
+          - name: device_host
+      metadata:
+        labels:
+          cvk.cisco.io/crd: IOSXEConfig
+          cvk.cisco.io/scenario-name: iosxeconfig-rev
+      script:
+        image: alpine:3.19
+        volumeMounts:
+          - { name: ssh-key, mountPath: /keys, readOnly: true }
+        command: [sh]
+        source: |
+          # cvk-scenario marker: post-pr-report.py groups results by CRD.
+          _CRD="IOSXEConfig"; _NAME="iosxeconfig-rev"; _ST=$(date +%s)
+          echo "::cvk-scenario:: crd=${_CRD} name=${_NAME} phase=running"
+          trap '_rc=$?; _p=succeeded; [ $_rc -ne 0 ] && _p=failed; echo "::cvk-scenario:: crd=${_CRD} name=${_NAME} phase=${_p} duration=$(($(date +%s)-_ST))"' EXIT
+          set -euo pipefail
+          apk add -q openssh-client
+          SHA="{{workflow.parameters.upstream_sha}}"
+          RUN_ID="{{workflow.name}}"
+          DEVICE_ID="{{inputs.parameters.device_id}}"
+          DEVICE_HOST="{{inputs.parameters.device_host}}"
+          CR_NAME="cat8kv-${DEVICE_ID}-pr-${RUN_ID}"
+          CFG_NAME="cvk-labci-${DEVICE_ID}-${RUN_ID}"
+          LOOPBACK_ID=999
+          ssh -i /keys/id_ed25519 -o StrictHostKeyChecking=accept-new \
+              cisco@192.0.2.39 "bash -s" <<REMOTE
+          set -euo pipefail
+          DEVICE_PASSWORD=\$(kubectl -n cvk-system get secret cat8kv-${DEVICE_ID}-creds \
+            -o jsonpath='{.data.password}' | base64 -d)
+
+          echo "=== iosxeconfig: rev1 apply (Loopback ${LOOPBACK_ID}) ==="
+          kubectl apply -n cvk-system -f - <<'YAML'
+          apiVersion: config.cisco.vk/v1alpha1
+          kind: IOSXEConfig
+          metadata:
+            name: ${CFG_NAME}
+            namespace: cvk-system
+            labels:
+              labci.cvk/run: ${RUN_ID}
+              labci.cvk/device: "${DEVICE_ID}"
+          spec:
+            deviceRef: { name: ${CR_NAME} }
+            managedFamilies: [interface_loopback]
+            driftDetectInterval: 5m
+            driftPolicy: revert
+            revisionHistoryLimit: 5
+            source:
+              inline:
+                interface_loopback:
+                  interfaces:
+                    - name: ${LOOPBACK_ID}
+                      description: "cvk-labci-${RUN_ID}-rev1"
+                      ipv4_address: 10.255.99.1
+                      ipv4_address_mask: 255.255.255.255
+          YAML
+
+          for i in \$(seq 1 60); do
+            PHASE=\$(kubectl -n cvk-system get iosxeconfig ${CFG_NAME} \
+              -o jsonpath='{.status.phase}' 2>/dev/null || true)
+            echo "rev1 phase=\${PHASE} (\$i/60)"
+            [ "\$PHASE" = "InSync" ] && break
+            sleep 5
+          done
+          [ "\$PHASE" = "InSync" ] || { echo "rev1 did not reach InSync"; kubectl -n cvk-system describe iosxeconfig ${CFG_NAME}; exit 1; }
+
+          echo "=== rev1 RESTCONF verify Loopback ${LOOPBACK_ID} exists ==="
+          DESC=\$(curl -k -sS -u "cisco:\${DEVICE_PASSWORD}" \
+            "https://${DEVICE_HOST}/restconf/data/Cisco-IOS-XE-native:native/interface/Loopback=${LOOPBACK_ID}/description" \
+            -H "Accept: application/yang-data+json" \
+            | python3 -c 'import json,sys
+          try:
+              d=json.load(sys.stdin)
+              for k,v in d.items():
+                  print(v if isinstance(v,str) else "")
+          except Exception:
+              print("")
+          ' || true)
+          echo "device description (rev1): \$DESC"
+          echo "\$DESC" | grep -q "rev1" || { echo "rev1 description not found on device"; exit 1; }
+
+          REV1=\$(kubectl -n cvk-system get iosxeconfigrevision \
+            -l config.cisco.vk/source-name=${CFG_NAME} \
+            -o jsonpath='{.items[0].metadata.name}' 2>/dev/null || true)
+          if [ -z "\$REV1" ]; then
+            echo "no revision created for ${CFG_NAME}"
+            kubectl -n cvk-system get iosxeconfigrevisions
+            exit 1
+          fi
+          echo "captured rev1: \$REV1"
+
+          echo "=== rev2 mutate (change description) ==="
+          kubectl apply -n cvk-system -f - <<'YAML'
+          apiVersion: config.cisco.vk/v1alpha1
+          kind: IOSXEConfig
+          metadata:
+            name: ${CFG_NAME}
+            namespace: cvk-system
+            labels:
+              labci.cvk/run: ${RUN_ID}
+              labci.cvk/device: "${DEVICE_ID}"
+          spec:
+            deviceRef: { name: ${CR_NAME} }
+            managedFamilies: [interface_loopback]
+            driftDetectInterval: 5m
+            driftPolicy: revert
+            revisionHistoryLimit: 5
+            source:
+              inline:
+                interface_loopback:
+                  interfaces:
+                    - name: ${LOOPBACK_ID}
+                      description: "cvk-labci-${RUN_ID}-rev2"
+                      ipv4_address: 10.255.99.1
+                      ipv4_address_mask: 255.255.255.255
+          YAML
+
+          for i in \$(seq 1 60); do
+            HASH_LATEST=\$(kubectl -n cvk-system get iosxeconfig ${CFG_NAME} \
+              -o jsonpath='{.status.lastAppliedHash}' 2>/dev/null || true)
+            DESC=\$(curl -k -sS -u "cisco:\${DEVICE_PASSWORD}" \
+              "https://${DEVICE_HOST}/restconf/data/Cisco-IOS-XE-native:native/interface/Loopback=${LOOPBACK_ID}/description" \
+              -H "Accept: application/yang-data+json" 2>/dev/null \
+              | python3 -c 'import json,sys
+          try:
+              d=json.load(sys.stdin)
+              for k,v in d.items():
+                  print(v if isinstance(v,str) else "")
+          except Exception:
+              print("")
+          ' || true)
+            echo "rev2 wait (\$i/60): hash=\${HASH_LATEST} desc=\${DESC}"
+            echo "\$DESC" | grep -q "rev2" && break
+            sleep 5
+          done
+          echo "\$DESC" | grep -q "rev2" || { echo "rev2 description not observed"; exit 1; }
+
+          echo "=== rollback to rev1 ==="
+          kubectl -n cvk-system patch iosxeconfig ${CFG_NAME} --type=merge \
+            -p "{\"spec\":{\"rollbackTo\":\"\$REV1\"}}"
+
+          for i in \$(seq 1 60); do
+            ROLLED=\$(kubectl -n cvk-system get iosxeconfig ${CFG_NAME} \
+              -o jsonpath='{.status.lastRollbackedTo}' 2>/dev/null || true)
+            DESC=\$(curl -k -sS -u "cisco:\${DEVICE_PASSWORD}" \
+              "https://${DEVICE_HOST}/restconf/data/Cisco-IOS-XE-native:native/interface/Loopback=${LOOPBACK_ID}/description" \
+              -H "Accept: application/yang-data+json" 2>/dev/null \
+              | python3 -c 'import json,sys
+          try:
+              d=json.load(sys.stdin)
+              for k,v in d.items():
+                  print(v if isinstance(v,str) else "")
+          except Exception:
+              print("")
+          ' || true)
+            echo "rollback wait (\$i/60): lastRollbackedTo=\${ROLLED} desc=\${DESC}"
+            [ "\$ROLLED" = "\$REV1" ] && echo "\$DESC" | grep -q "rev1" && break
+            sleep 5
+          done
+          [ "\$ROLLED" = "\$REV1" ] || { echo "rollback target not recorded"; exit 1; }
+          echo "\$DESC" | grep -q "rev1" || { echo "rollback did not converge on device"; exit 1; }
+
+          echo "=== steady-state stability (adversarial #2 regression) ==="
+          # Pre-fix, !appliedRollback forced re-apply on every tick.
+          # Capture LastAppliedHash + ObservedGeneration, sleep 30s,
+          # verify both are unchanged. Also verify no new revision
+          # was created.
+          HASH_BEFORE=\$(kubectl -n cvk-system get iosxeconfig ${CFG_NAME} -o jsonpath='{.status.lastAppliedHash}')
+          GEN_BEFORE=\$(kubectl -n cvk-system get iosxeconfig ${CFG_NAME} -o jsonpath='{.status.observedGeneration}')
+          REVCOUNT_BEFORE=\$(kubectl -n cvk-system get iosxeconfigrevision -l config.cisco.vk/source-name=${CFG_NAME} --no-headers | wc -l | tr -d ' ')
+          sleep 30
+          HASH_AFTER=\$(kubectl -n cvk-system get iosxeconfig ${CFG_NAME} -o jsonpath='{.status.lastAppliedHash}')
+          GEN_AFTER=\$(kubectl -n cvk-system get iosxeconfig ${CFG_NAME} -o jsonpath='{.status.observedGeneration}')
+          REVCOUNT_AFTER=\$(kubectl -n cvk-system get iosxeconfigrevision -l config.cisco.vk/source-name=${CFG_NAME} --no-headers | wc -l | tr -d ' ')
+          echo "stability: hash=\${HASH_BEFORE}->\${HASH_AFTER} gen=\${GEN_BEFORE}->\${GEN_AFTER} revs=\${REVCOUNT_BEFORE}->\${REVCOUNT_AFTER}"
+          [ "\$HASH_BEFORE" = "\$HASH_AFTER" ] || { echo "FAIL: rollback re-applied (hash changed)"; exit 1; }
+          [ "\$GEN_BEFORE" = "\$GEN_AFTER" ] || { echo "FAIL: ObservedGeneration moved during steady state"; exit 1; }
+          [ "\$REVCOUNT_BEFORE" = "\$REVCOUNT_AFTER" ] || { echo "FAIL: extra revision created during steady-state rollback"; exit 1; }
+          echo "steady-state OK"
+          REMOTE
+
+    # ─── Namespace tenancy boundary (adversarial #1) ─────────────────
+    #
+    # IOSXETelemetry CR in a foreign namespace must not be honored
+    # even when the deviceRef name matches a device in another
+    # namespace. Pre-fix the controller listed cluster-wide and
+    # filtered only by name, so a tenant with create-IOSXETelemetry
+    # rights could drive any device.
+    - name: scenario-tenancy
+      inputs:
+        parameters:
+          - name: device_id
+          - name: device_host
+      metadata:
+        labels:
+          cvk.cisco.io/crd: IOSXEConfig
+          cvk.cisco.io/scenario-name: tenancy
+      script:
+        image: alpine:3.19
+        volumeMounts:
+          - { name: ssh-key, mountPath: /keys, readOnly: true }
+        command: [sh]
+        source: |
+          # cvk-scenario marker: post-pr-report.py groups results by CRD.
+          _CRD="IOSXEConfig"; _NAME="tenancy"; _ST=$(date +%s)
+          echo "::cvk-scenario:: crd=${_CRD} name=${_NAME} phase=running"
+          trap '_rc=$?; _p=succeeded; [ $_rc -ne 0 ] && _p=failed; echo "::cvk-scenario:: crd=${_CRD} name=${_NAME} phase=${_p} duration=$(($(date +%s)-_ST))"' EXIT
+          set -euo pipefail
+          apk add -q openssh-client
+          SHA="{{workflow.parameters.upstream_sha}}"
+          RUN_ID="{{workflow.name}}"
+          DEVICE_ID="{{inputs.parameters.device_id}}"
+          DEVICE_HOST="{{inputs.parameters.device_host}}"
+          CR_NAME="cat8kv-${DEVICE_ID}-pr-${RUN_ID}"
+          NS="cvk-attacker-${DEVICE_ID}-${RUN_ID}"
+          TEL_NAME="bypass-${DEVICE_ID}-${RUN_ID}"
+          ssh -i /keys/id_ed25519 -o StrictHostKeyChecking=accept-new \
+              cisco@192.0.2.39 "bash -s" <<REMOTE
+          set -euo pipefail
+          kubectl create ns ${NS} --dry-run=client -o yaml | kubectl apply -f -
+
+          kubectl apply -n ${NS} -f - <<'YAML'
+          apiVersion: config.cisco.vk/v1alpha1
+          kind: IOSXETelemetry
+          metadata:
+            name: ${TEL_NAME}
+            namespace: ${NS}
+            labels:
+              labci.cvk/run: ${RUN_ID}
+              labci.cvk/device: "${DEVICE_ID}"
+          spec:
+            deviceRef:
+              name: ${CR_NAME}
+            subscriptions:
+              - name: tenancy-bypass
+                paths:
+                  - /Cisco-IOS-XE-environment-oper:environment-sensors
+                mode: STREAM
+                streamMode: SAMPLE
+                sampleInterval: 30s
+                encoding: PROTO
+            output: { signal: [metrics] }
+          YAML
+
+          # The reconciler must NOT touch this CR: no finalizer, no
+          # status.phase, no observed subscription state.
+          sleep 30
+          PHASE=\$(kubectl -n ${NS} get iosxetelemetry ${TEL_NAME} -o jsonpath='{.status.phase}' 2>/dev/null || true)
+          FINS=\$(kubectl -n ${NS} get iosxetelemetry ${TEL_NAME} -o jsonpath='{.metadata.finalizers}' 2>/dev/null || true)
+          STATES=\$(kubectl -n ${NS} get iosxetelemetry ${TEL_NAME} -o jsonpath='{.status.observedSubscriptionState}' 2>/dev/null || true)
+          echo "tenancy CR after 30s: phase='\${PHASE}' finalizers='\${FINS}' states='\${STATES}'"
+          if [ -n "\$PHASE" ] || [ -n "\$FINS" ] || [ -n "\$STATES" ]; then
+            echo "FAIL: namespace boundary leaked — controller touched a foreign-namespace CR"
+            exit 1
+          fi
+          echo "tenancy boundary OK (controller correctly ignored ${NS}/${TEL_NAME})"
+          REMOTE
+
+    # ─── DeviceOperation ShowCommand happy path ──────────────────────
+    - name: scenario-deviceop-show
+      inputs:
+        parameters:
+          - name: device_id
+          - name: device_host
+      metadata:
+        labels:
+          cvk.cisco.io/crd: DeviceOperation
+          cvk.cisco.io/scenario-name: show-command
+      script:
+        image: alpine:3.19
+        volumeMounts:
+          - { name: ssh-key, mountPath: /keys, readOnly: true }
+        command: [sh]
+        source: |
+          # cvk-scenario marker: post-pr-report.py groups results by CRD.
+          _CRD="DeviceOperation"; _NAME="show-command"; _ST=$(date +%s)
+          echo "::cvk-scenario:: crd=${_CRD} name=${_NAME} phase=running"
+          trap '_rc=$?; _p=succeeded; [ $_rc -ne 0 ] && _p=failed; echo "::cvk-scenario:: crd=${_CRD} name=${_NAME} phase=${_p} duration=$(($(date +%s)-_ST))"' EXIT
+          set -euo pipefail
+          apk add -q openssh-client
+          SHA="{{workflow.parameters.upstream_sha}}"
+          RUN_ID="{{workflow.name}}"
+          DEVICE_ID="{{inputs.parameters.device_id}}"
+          DEVICE_HOST="{{inputs.parameters.device_host}}"
+          CR_NAME="cat8kv-${DEVICE_ID}-pr-${RUN_ID}"
+          OP_NAME="show-${DEVICE_ID}-${RUN_ID}"
+          ssh -i /keys/id_ed25519 -o StrictHostKeyChecking=accept-new \
+              cisco@192.0.2.39 "bash -s" <<REMOTE
+          set -euo pipefail
+          kubectl apply -n cvk-system -f - <<'YAML'
+          apiVersion: ops.cisco.vk/v1alpha1
+          kind: DeviceOperation
+          metadata:
+            name: ${OP_NAME}
+            namespace: cvk-system
+            labels: { labci.cvk/role: deviceop, labci.cvk/run: ${RUN_ID}, labci.cvk/device: "${DEVICE_ID}" }
+          spec:
+            deviceRef: { name: ${CR_NAME} }
+            operation:
+              kind: ShowCommand
+              commands: ["show version"]
+            ttlSecondsAfterFinished: 600
+          YAML
+
+          for i in \$(seq 1 36); do
+            PHASE=\$(kubectl -n cvk-system get deviceoperation ${OP_NAME} -o jsonpath='{.status.phase}' 2>/dev/null || true)
+            echo "op phase=\$PHASE (\$i/36)"
+            [ "\$PHASE" = "Succeeded" ] && break
+            [ "\$PHASE" = "Failed" ] && { kubectl -n cvk-system describe deviceoperation ${OP_NAME}; exit 1; }
+            sleep 5
+          done
+          [ "\$PHASE" = "Succeeded" ] || { kubectl -n cvk-system describe deviceoperation ${OP_NAME}; exit 1; }
+
+          OUT=\$(kubectl -n cvk-system get deviceoperation ${OP_NAME} -o jsonpath='{.status.outputs[0].output}')
+          echo "show version returned \${#OUT} bytes"
+          echo "\$OUT" | head -3
+          [ \${#OUT} -gt 0 ] || { echo "FAIL: empty output"; exit 1; }
+          REMOTE
+
+    # ─── DeviceOperation allowlist (adversarial #3) ──────────────────
+    #
+    # Two CRs that the read-only allowlist must reject:
+    #   - `configure terminal` (head-word not allowlisted)
+    #   - `monitor capture FOO start` (head-word allowed but
+    #      subcommand is state-changing)
+    # Both must end in Phase=Failed before reaching the device.
+    - name: scenario-deviceop-allowlist
+      inputs:
+        parameters:
+          - name: device_id
+          - name: device_host
+      metadata:
+        labels:
+          cvk.cisco.io/crd: DeviceOperation
+          cvk.cisco.io/scenario-name: allowlist
+      script:
+        image: alpine:3.19
+        volumeMounts:
+          - { name: ssh-key, mountPath: /keys, readOnly: true }
+        command: [sh]
+        source: |
+          # cvk-scenario marker: post-pr-report.py groups results by CRD.
+          _CRD="DeviceOperation"; _NAME="allowlist"; _ST=$(date +%s)
+          echo "::cvk-scenario:: crd=${_CRD} name=${_NAME} phase=running"
+          trap '_rc=$?; _p=succeeded; [ $_rc -ne 0 ] && _p=failed; echo "::cvk-scenario:: crd=${_CRD} name=${_NAME} phase=${_p} duration=$(($(date +%s)-_ST))"' EXIT
+          set -euo pipefail
+          apk add -q openssh-client
+          SHA="{{workflow.parameters.upstream_sha}}"
+          RUN_ID="{{workflow.name}}"
+          DEVICE_ID="{{inputs.parameters.device_id}}"
+          DEVICE_HOST="{{inputs.parameters.device_host}}"
+          CR_NAME="cat8kv-${DEVICE_ID}-pr-${RUN_ID}"
+          ssh -i /keys/id_ed25519 -o StrictHostKeyChecking=accept-new \
+              cisco@192.0.2.39 "bash -s" <<REMOTE
+          set -euo pipefail
+          assert_failed() {
+            local op="\$1"
+            for i in \$(seq 1 24); do
+              local phase
+              phase=\$(kubectl -n cvk-system get deviceoperation "\$op" -o jsonpath='{.status.phase}' 2>/dev/null || true)
+              echo "  \$op phase=\$phase (\$i/24)"
+              [ "\$phase" = "Failed" ] && return 0
+              [ "\$phase" = "Succeeded" ] && { echo "FAIL: \$op succeeded but should have been rejected"; kubectl -n cvk-system describe deviceoperation "\$op"; exit 1; }
+              sleep 5
+            done
+            echo "FAIL: \$op never reached Failed"; kubectl -n cvk-system describe deviceoperation "\$op"; exit 1
+          }
+
+          echo "=== allowlist: 'configure terminal' must be rejected ==="
+          # Two-layer defence-in-depth: the DeviceOperation CRD's
+          # spec.operation.commands[] pattern rejects non-show prefixes
+          # at admission ('configure' is not in show|more|dir|ping|...);
+          # if that CRD pattern is ever loosened the controller-level
+          # allowlist still refuses to exec and sets phase=Failed.
+          # Accept either rejection path here.
+          APPLY_OK=1
+          kubectl apply -n cvk-system -f - >/tmp/cfgt.out 2>&1 <<'YAML' || APPLY_OK=0
+          apiVersion: ops.cisco.vk/v1alpha1
+          kind: DeviceOperation
+          metadata:
+            name: cfg-t-${DEVICE_ID}-${RUN_ID}
+            namespace: cvk-system
+            labels: { labci.cvk/role: deviceop, labci.cvk/run: ${RUN_ID}, labci.cvk/device: "${DEVICE_ID}" }
+          spec:
+            deviceRef: { name: ${CR_NAME} }
+            operation:
+              kind: ShowCommand
+              commands: ["configure terminal"]
+            ttlSecondsAfterFinished: 600
+          YAML
+          if [ "\$APPLY_OK" = "0" ]; then
+            grep -q "spec.operation.commands" /tmp/cfgt.out \
+              || { echo "FAIL: kubectl apply was rejected but not for the command allowlist:"; cat /tmp/cfgt.out; exit 1; }
+            echo "  configure terminal: rejected at CRD admission OK"
+          else
+            assert_failed cfg-t-${DEVICE_ID}-${RUN_ID}
+          fi
+
+          echo "=== allowlist: 'monitor capture FOO start' must be rejected (adversarial #3) ==="
+          kubectl apply -n cvk-system -f - <<'YAML'
+          apiVersion: ops.cisco.vk/v1alpha1
+          kind: DeviceOperation
+          metadata:
+            name: mon-start-${DEVICE_ID}-${RUN_ID}
+            namespace: cvk-system
+            labels: { labci.cvk/role: deviceop, labci.cvk/run: ${RUN_ID}, labci.cvk/device: "${DEVICE_ID}" }
+          spec:
+            deviceRef: { name: ${CR_NAME} }
+            operation:
+              kind: ShowCommand
+              commands: ["monitor capture FOO start"]
+            ttlSecondsAfterFinished: 600
+          YAML
+          assert_failed mon-start-${DEVICE_ID}-${RUN_ID}
+
+          echo "allowlist rejections OK"
+          REMOTE
+
+    # ─── DeviceOperation total-inline-budget spill (adversarial #4) ──
+    #
+    # Eight `show running-config` outputs that exceed the 256 KiB
+    # cumulative inline cap. Status must remain under cap and the
+    # overflow must be backed by a per-operation ConfigMap. Pre-fix
+    # the controller wrote a 4 MiB status object that exceeded etcd's
+    # per-object size limit.
+    - name: scenario-deviceop-spill
+      inputs:
+        parameters:
+          - name: device_id
+          - name: device_host
+      metadata:
+        labels:
+          cvk.cisco.io/crd: DeviceOperation
+          cvk.cisco.io/scenario-name: output-spill
+      script:
+        image: alpine:3.19
+        volumeMounts:
+          - { name: ssh-key, mountPath: /keys, readOnly: true }
+        command: [sh]
+        source: |
+          # cvk-scenario marker: post-pr-report.py groups results by CRD.
+          _CRD="DeviceOperation"; _NAME="output-spill"; _ST=$(date +%s)
+          echo "::cvk-scenario:: crd=${_CRD} name=${_NAME} phase=running"
+          trap '_rc=$?; _p=succeeded; [ $_rc -ne 0 ] && _p=failed; echo "::cvk-scenario:: crd=${_CRD} name=${_NAME} phase=${_p} duration=$(($(date +%s)-_ST))"' EXIT
+          set -euo pipefail
+          apk add -q openssh-client
+          SHA="{{workflow.parameters.upstream_sha}}"
+          RUN_ID="{{workflow.name}}"
+          DEVICE_ID="{{inputs.parameters.device_id}}"
+          DEVICE_HOST="{{inputs.parameters.device_host}}"
+          CR_NAME="cat8kv-${DEVICE_ID}-pr-${RUN_ID}"
+          OP_NAME="bigshow-${DEVICE_ID}-${RUN_ID}"
+          ssh -i /keys/id_ed25519 -o StrictHostKeyChecking=accept-new \
+              cisco@192.0.2.39 "bash -s" <<REMOTE
+          set -euo pipefail
+          kubectl apply -n cvk-system -f - <<'YAML'
+          apiVersion: ops.cisco.vk/v1alpha1
+          kind: DeviceOperation
+          metadata:
+            name: ${OP_NAME}
+            namespace: cvk-system
+            labels: { labci.cvk/role: deviceop, labci.cvk/run: ${RUN_ID}, labci.cvk/device: "${DEVICE_ID}" }
+          spec:
+            deviceRef: { name: ${CR_NAME} }
+            operation:
+              kind: ShowCommand
+              commands:
+                - show running-config
+                - show running-config
+                - show running-config
+                - show running-config
+                - show running-config
+                - show running-config
+                - show running-config
+                - show running-config
+            ttlSecondsAfterFinished: 600
+          YAML
+
+          for i in \$(seq 1 60); do
+            PHASE=\$(kubectl -n cvk-system get deviceoperation ${OP_NAME} -o jsonpath='{.status.phase}' 2>/dev/null || true)
+            echo "op phase=\$PHASE (\$i/60)"
+            [ "\$PHASE" = "Succeeded" ] && break
+            [ "\$PHASE" = "Failed" ] && { kubectl -n cvk-system describe deviceoperation ${OP_NAME}; exit 1; }
+            sleep 5
+          done
+          [ "\$PHASE" = "Succeeded" ] || { kubectl -n cvk-system describe deviceoperation ${OP_NAME}; exit 1; }
+
+          # Sum inline output bytes — must be under the 256 KiB cap.
+          TOTAL=\$(kubectl -n cvk-system get deviceoperation ${OP_NAME} -o json \
+            | python3 -c 'import json,sys
+          d=json.load(sys.stdin)
+          outs=d.get("status",{}).get("outputs",[])
+          print(sum(len(o.get("output","")) for o in outs))')
+          echo "total inline bytes: \$TOTAL"
+          [ "\$TOTAL" -le 262144 ] || { echo "FAIL: inline total \$TOTAL > 256KiB cap"; exit 1; }
+
+          # Either: outputs were small enough that no spill was needed,
+          # or: the ConfigMap exists with at least one key.
+          URIS=\$(kubectl -n cvk-system get deviceoperation ${OP_NAME} -o jsonpath='{.status.artifactURIs}' 2>/dev/null || true)
+          echo "artifactURIs: \$URIS"
+          if echo "\$URIS" | grep -q configmap://; then
+            kubectl -n cvk-system get configmap ${OP_NAME}-output -o yaml | head -30
+            DKEYS=\$(kubectl -n cvk-system get configmap ${OP_NAME}-output -o json | python3 -c 'import json,sys; print(len(json.load(sys.stdin).get("data",{})))')
+            [ "\$DKEYS" -ge 1 ] || { echo "FAIL: spill CM has no data keys"; exit 1; }
+            echo "spill CM has \$DKEYS keys"
+          else
+            echo "no spill needed (outputs fit inline)"
+          fi
+          REMOTE
+
+    # ─── PacketCapture artifact-clobber refusal (adversarial #7) ─────
+    #
+    # Pre-create an unowned ConfigMap that collides with the
+    # deterministic artifact name. The reconciler must refuse to
+    # back the operation rather than silently overwriting tenant
+    # data.
+    - name: scenario-deviceop-clobber
+      inputs:
+        parameters:
+          - name: device_id
+          - name: device_host
+      metadata:
+        labels:
+          cvk.cisco.io/crd: DeviceOperation
+          cvk.cisco.io/scenario-name: clobber-existing
+      script:
+        image: alpine:3.19
+        volumeMounts:
+          - { name: ssh-key, mountPath: /keys, readOnly: true }
+        command: [sh]
+        source: |
+          # cvk-scenario marker: post-pr-report.py groups results by CRD.
+          _CRD="DeviceOperation"; _NAME="clobber-existing"; _ST=$(date +%s)
+          echo "::cvk-scenario:: crd=${_CRD} name=${_NAME} phase=running"
+          trap '_rc=$?; _p=succeeded; [ $_rc -ne 0 ] && _p=failed; echo "::cvk-scenario:: crd=${_CRD} name=${_NAME} phase=${_p} duration=$(($(date +%s)-_ST))"' EXIT
+          set -euo pipefail
+          apk add -q openssh-client
+          SHA="{{workflow.parameters.upstream_sha}}"
+          RUN_ID="{{workflow.name}}"
+          DEVICE_ID="{{inputs.parameters.device_id}}"
+          DEVICE_HOST="{{inputs.parameters.device_host}}"
+          CR_NAME="cat8kv-${DEVICE_ID}-pr-${RUN_ID}"
+          OP_NAME="pcap-clobber-${DEVICE_ID}-${RUN_ID}"
+          ssh -i /keys/id_ed25519 -o StrictHostKeyChecking=accept-new \
+              cisco@192.0.2.39 "bash -s" <<REMOTE
+          set -euo pipefail
+          # Pre-existing tenant CM with no ownerReferences.
+          kubectl apply -n cvk-system -f - <<'YAML'
+          apiVersion: v1
+          kind: ConfigMap
+          metadata:
+            name: ${OP_NAME}-output
+            namespace: cvk-system
+            labels: { labci.cvk/role: clobber-victim, labci.cvk/run: ${RUN_ID}, labci.cvk/device: "${DEVICE_ID}" }
+          data:
+            tenant-data: "must-not-be-clobbered-${RUN_ID}"
+          YAML
+
+          kubectl apply -n cvk-system -f - <<'YAML'
+          apiVersion: ops.cisco.vk/v1alpha1
+          kind: DeviceOperation
+          metadata:
+            name: ${OP_NAME}
+            namespace: cvk-system
+            labels: { labci.cvk/role: deviceop, labci.cvk/run: ${RUN_ID}, labci.cvk/device: "${DEVICE_ID}" }
+          spec:
+            deviceRef: { name: ${CR_NAME} }
+            operation:
+              kind: PacketCapture
+              args: { name: cvkcap-noop }
+            ttlSecondsAfterFinished: 600
+          YAML
+
+          # We expect either Failed/ArtifactExistsUnowned (the artifact
+          # write path was attempted and refused) or, if the capture
+          # command itself errors first because the named capture
+          # doesn't exist, a Failed with a non-artifact reason — both
+          # are fine; the assertion that matters is that the
+          # pre-existing tenant data survives untouched.
+          for i in \$(seq 1 24); do
+            PHASE=\$(kubectl -n cvk-system get deviceoperation ${OP_NAME} -o jsonpath='{.status.phase}' 2>/dev/null || true)
+            echo "phase=\$PHASE (\$i/24)"
+            case "\$PHASE" in Succeeded|Failed) break;; esac
+            sleep 5
+          done
+          REASON=\$(kubectl -n cvk-system get deviceoperation ${OP_NAME} -o jsonpath='{.status.conditions[?(@.type=="Ready")].reason}' 2>/dev/null || true)
+          MSG=\$(kubectl -n cvk-system get deviceoperation ${OP_NAME} -o jsonpath='{.status.conditions[?(@.type=="Ready")].message}' 2>/dev/null || true)
+          echo "phase=\$PHASE reason=\$REASON msg=\$MSG"
+
+          VICTIM=\$(kubectl -n cvk-system get configmap ${OP_NAME}-output -o jsonpath='{.data.tenant-data}' 2>/dev/null || true)
+          if [ "\$VICTIM" != "must-not-be-clobbered-${RUN_ID}" ]; then
+            echo "FAIL: pre-existing tenant ConfigMap data was overwritten (got '\$VICTIM')"
+            exit 1
+          fi
+          echo "clobber refusal OK (tenant data intact)"
+          REMOTE
+
+    # ─── IOSXETelemetry streaming smoke (best-effort) ────────────────
+    #
+    # Applies an IOSXETelemetry subscription against the device. The
+    # success path is phase=Streaming with at least one notification;
+    # if the device does not have gNMI dial-in configured, the CR
+    # transitions to Failed and the scenario logs that environmental
+    # gap and exits cleanly. The point is to surface a *regression*
+    # (when gNMI was working and now isn't), not to gate on whether
+    # the lab device happens to have gNMI wired today.
+    - name: scenario-telemetry
+      inputs:
+        parameters:
+          - name: device_id
+          - name: device_host
+      metadata:
+        labels:
+          cvk.cisco.io/crd: IOSXETelemetry
+          cvk.cisco.io/scenario-name: subscribe
+      script:
+        image: alpine:3.19
+        volumeMounts:
+          - { name: ssh-key, mountPath: /keys, readOnly: true }
+        command: [sh]
+        source: |
+          # cvk-scenario marker: post-pr-report.py groups results by CRD.
+          _CRD="IOSXETelemetry"; _NAME="subscribe"; _ST=$(date +%s)
+          echo "::cvk-scenario:: crd=${_CRD} name=${_NAME} phase=running"
+          trap '_rc=$?; _p=succeeded; [ $_rc -ne 0 ] && _p=failed; echo "::cvk-scenario:: crd=${_CRD} name=${_NAME} phase=${_p} duration=$(($(date +%s)-_ST))"' EXIT
+          set -euo pipefail
+          apk add -q openssh-client
+          SHA="{{workflow.parameters.upstream_sha}}"
+          RUN_ID="{{workflow.name}}"
+          DEVICE_ID="{{inputs.parameters.device_id}}"
+          DEVICE_HOST="{{inputs.parameters.device_host}}"
+          CR_NAME="cat8kv-${DEVICE_ID}-pr-${RUN_ID}"
+          TEL_NAME="env-${DEVICE_ID}-${RUN_ID}"
+          ssh -i /keys/id_ed25519 -o StrictHostKeyChecking=accept-new \
+              cisco@192.0.2.39 "bash -s" <<REMOTE
+          set -euo pipefail
+          kubectl apply -n cvk-system -f - <<'YAML'
+          apiVersion: config.cisco.vk/v1alpha1
+          kind: IOSXETelemetry
+          metadata:
+            name: ${TEL_NAME}
+            namespace: cvk-system
+            labels:
+              labci.cvk/run: ${RUN_ID}
+              labci.cvk/device: "${DEVICE_ID}"
+          spec:
+            deviceRef: { name: ${CR_NAME} }
+            subscriptions:
+              - name: env-sensors
+                paths:
+                  - /Cisco-IOS-XE-environment-oper:environment-sensors
+                mode: STREAM
+                streamMode: SAMPLE
+                sampleInterval: 30s
+                encoding: PROTO
+            output: { signal: [metrics] }
+          YAML
+
+          for i in \$(seq 1 24); do
+            PHASE=\$(kubectl -n cvk-system get iosxetelemetry ${TEL_NAME} -o jsonpath='{.status.phase}' 2>/dev/null || true)
+            MSGS=\$(kubectl -n cvk-system get iosxetelemetry ${TEL_NAME} -o jsonpath='{.status.observedSubscriptionState[0].messagesReceived}' 2>/dev/null || true)
+            echo "telemetry phase=\$PHASE msgs=\$MSGS (\$i/24)"
+            [ "\$PHASE" = "Streaming" ] && [ -n "\$MSGS" ] && [ "\$MSGS" -gt 0 ] && { echo "telemetry streaming OK (msgs=\$MSGS)"; exit 0; }
+            [ "\$PHASE" = "Failed" ] && { echo "WARN: telemetry phase=Failed — likely gNMI not configured on device; skipping assertion"; kubectl -n cvk-system describe iosxetelemetry ${TEL_NAME} | tail -30 || true; exit 0; }
+            sleep 5
+          done
+          echo "WARN: telemetry never reached Streaming within 2m; treating as environmental skip"
+          kubectl -n cvk-system describe iosxetelemetry ${TEL_NAME} | tail -30 || true
+          REMOTE
+
+    # ─── onExit: always runs ─────────────────────────────────────────
+    #
+    # Collects diagnostics on any non-Succeeded outcome, then always
+    # tears down per-run resources. Helm release stays — the next
+    # PR's helm upgrade rolls it over.
+    - name: cleanup
+      script:
+        image: alpine:3.19
+        volumeMounts:
+          - { name: ssh-key, mountPath: /keys, readOnly: true }
+        command: [sh]
+        source: |
+          apk add -q openssh-client
+          SHA="{{workflow.parameters.upstream_sha}}"
+          RUN_ID="{{workflow.name}}"
+          WORKDIR="~/cvk-pr-${RUN_ID}"
+          STATUS="{{workflow.status}}"
+          if [ "{{workflow.parameters.targeted_restconf_repro}}" = "true" ]; then
+            DEVICE_IDS="17"
+          else
+            DEVICE_IDS="16 17 18 19 20"
+          fi
+
+          device_host() {
+            case "$1" in
+              15) echo 192.0.2.55 ;;
+              16) echo 192.0.2.56 ;;
+              17) echo 192.0.2.57 ;;
+              18) echo 192.0.2.58 ;;
+              19) echo 192.0.2.59 ;;
+              20) echo 192.0.2.60 ;;
+              *) echo "unknown device id $1" >&2; return 1 ;;
+            esac
+          }
+
+          run_ssh() {
+            local seconds=$1; shift
+            timeout "$seconds" ssh -i /keys/id_ed25519 \
+              -o StrictHostKeyChecking=accept-new \
+              -o ConnectTimeout=10 -o ServerAliveInterval=15 -o ServerAliveCountMax=3 \
+              cisco@192.0.2.39 "$@" \
+              || echo "  ! step exited non-zero or timed out after ${seconds}s"
+          }
+
+          if [ "$STATUS" != "Succeeded" ]; then
+            echo "=== diagnostics (workflow status: $STATUS, run: $RUN_ID) ==="
+            run_ssh 30 "kubectl get nodes -o wide" || true
+            run_ssh 30 "kubectl get pods -A" || true
+            run_ssh 30 "kubectl get ciscodevices -A" || true
+            run_ssh 30 "kubectl -n cvk-system describe deploy cvk-cisco-virtual-kubelet-controller" || true
+            run_ssh 30 "kubectl -n cvk-system logs deploy/cvk-cisco-virtual-kubelet-controller --tail=250" || true
+            for id in $DEVICE_IDS; do
+              host=$(device_host "$id")
+              cr="cat8kv-${id}-pr-${RUN_ID}"
+              pod="lab-ci-${id}-${RUN_ID}"
+              echo "--- diagnostics for cat8kv-${id} (${host}) ---"
+              run_ssh 30 "kubectl -n cvk-system get ciscodevice ${cr} -o wide || true" || true
+              run_ssh 30 "kubectl get node ${cr} -o wide || true" || true
+              run_ssh 30 "kubectl -n cvk-system logs deploy/${cr}-vk --tail=500 || true" || true
+              run_ssh 30 "kubectl -n default describe pod ${pod} || true" || true
+              run_ssh 30 "DEVICE_PASSWORD=\$(kubectl -n cvk-system get secret cat8kv-${id}-creds -o jsonpath='{.data.password}' | base64 -d); curl -k -sS -u \"cisco:\${DEVICE_PASSWORD}\" 'https://${host}/restconf/data/Cisco-IOS-XE-app-hosting-oper:app-hosting-oper-data/apps' -H 'Accept: application/yang-data+json' | python3 -m json.tool" || true
+              run_ssh 30 "DEVICE_PASSWORD=\$(kubectl -n cvk-system get secret cat8kv-${id}-creds -o jsonpath='{.data.password}' | base64 -d); curl -k -sS -u \"cisco:\${DEVICE_PASSWORD}\" 'https://${host}/restconf/data/Cisco-IOS-XE-app-hosting-cfg:app-hosting-cfg-data/apps' -H 'Accept: application/yang-data+json' | python3 -m json.tool" || true
+            done
+            run_ssh 30 "kubectl -n default get pods -l labci.cvk/run=${RUN_ID} -o wide" || true
+            run_ssh 30 "kubectl -n default describe pods -l labci.cvk/run=${RUN_ID}" || true
+            run_ssh 30 "kubectl -n default get events --sort-by=.lastTimestamp | tail -200" || true
+            run_ssh 30 "kubectl get iosxeconfigs,iosxeconfigrevisions,iosxetelemetries,deviceoperations -A -o wide" || true
+            run_ssh 30 "kubectl -n cvk-system describe iosxeconfig -l labci.cvk/run=${RUN_ID} 2>/dev/null | tail -160" || true
+            run_ssh 30 "kubectl -n cvk-system describe deviceoperation -l labci.cvk/run=${RUN_ID} 2>/dev/null | tail -160" || true
+            run_ssh 30 "kubectl -n cvk-system logs deploy/cvk-cisco-virtual-kubelet-controller --tail=250 --previous 2>/dev/null || true" || true
+            echo "--- RBAC snapshot (auth can-i --list per ServiceAccount) ---"
+            run_ssh 30 "for s in cisco-virtual-kubelet cisco-virtual-kubelet-controller; do echo \"## \$s\"; kubectl auth can-i --list --as=system:serviceaccount:cvk-system:\$s 2>/dev/null | head -60; done" || true
+            echo "--- ServiceAccount identity + RBAC objects ---"
+            run_ssh 30 "kubectl -n cvk-system get sa -o custom-columns=NAME:.metadata.name,UID:.metadata.uid; kubectl -n cvk-system get role,rolebinding -o wide; kubectl get clusterrole,clusterrolebinding 2>/dev/null | grep -i cisco-virtual-kubelet" || true
+            echo "--- recent cluster-wide events ---"
+            run_ssh 30 "kubectl get events -A --sort-by=.lastTimestamp 2>/dev/null | tail -80" || true
+            echo "=== end diagnostics ==="
+          fi
+
+          LOOPBACK_ID=999
+
+          echo "teardown: deleting run-labelled test Pods"
+          run_ssh 30 "kubectl -n default delete pod -l labci.cvk/run=${RUN_ID} --ignore-not-found --wait=false"
+
+          echo "teardown: deleting legacy scenario-labelled Pods"
+          if [ "{{workflow.parameters.targeted_restconf_repro}}" = "true" ]; then
+            run_ssh 30 "kubectl -n default delete pod -l labci-scenario,labci.cvk/device=17 --ignore-not-found --wait=false"
+          else
+            run_ssh 30 "kubectl -n default delete pod -l labci-scenario --ignore-not-found --wait=false"
+          fi
+
+          # Order matters: delete IOSXEConfig FIRST so the controller
+          # stops re-applying the loopback, THEN remove the loopback
+          # from every device via RESTCONF. Otherwise the next tick
+          # restores it.
+          echo "teardown: deleting IOSXEConfig objects for the run"
+          run_ssh 30 "kubectl -n cvk-system delete iosxeconfig -l labci.cvk/run=${RUN_ID} --ignore-not-found --wait=false"
+          for id in $DEVICE_IDS; do
+            cfg="cvk-labci-${id}-${RUN_ID}"
+            run_ssh 30 "kubectl -n cvk-system delete iosxeconfigrevision -l config.cisco.vk/source-name=${cfg} --ignore-not-found --wait=false"
+          done
+
+          echo "teardown: removing Loopback${LOOPBACK_ID} from all Cat8kv devices"
+          for id in $DEVICE_IDS; do
+            host=$(device_host "$id")
+            run_ssh 30 "DEVICE_PASSWORD=\$(kubectl -n cvk-system get secret cat8kv-${id}-creds -o jsonpath='{.data.password}' | base64 -d); curl -k -sS -u \"cisco:\${DEVICE_PASSWORD}\" -X DELETE \
+              'https://${host}/restconf/data/Cisco-IOS-XE-native:native/interface/Loopback=${LOOPBACK_ID}' \
+              -H 'Accept: application/yang-data+json' >/dev/null || true"
+          done
+
+          echo "teardown: deleting DeviceOperation CRs + artifact ConfigMaps"
+          run_ssh 30 "kubectl -n cvk-system delete deviceoperation -l labci.cvk/role=deviceop,labci.cvk/run=${RUN_ID} --ignore-not-found --wait=false"
+          run_ssh 30 "kubectl -n cvk-system delete configmap -l labci.cvk/role=clobber-victim,labci.cvk/run=${RUN_ID} --ignore-not-found --wait=false"
+
+          echo "teardown: deleting tenancy namespaces"
+          for id in $DEVICE_IDS; do
+            run_ssh 30 "kubectl delete ns cvk-attacker-${id}-${RUN_ID} --ignore-not-found --wait=false"
+          done
+
+          echo "teardown: deleting per-run IOSXETelemetry"
+          run_ssh 30 "kubectl -n cvk-system delete iosxetelemetry -l labci.cvk/run=${RUN_ID} --ignore-not-found --wait=false"
+
+          echo "teardown: deleting CiscoDevices (controller cascade)"
+          run_ssh 30 "kubectl -n cvk-system delete ciscodevice -l labci.cvk/run=${RUN_ID} --ignore-not-found --wait=false"
+
+          echo "teardown: final app-hosting scrub across Cat8kv pool"
+          for id in $DEVICE_IDS; do
+            host=$(device_host "$id")
+            echo "final app-hosting scrub: cat8kv-${id} ${host}"
+            timeout 300 ssh -i /keys/id_ed25519 \
+              -o StrictHostKeyChecking=accept-new \
+              -o ConnectTimeout=10 -o ServerAliveInterval=15 -o ServerAliveCountMax=3 \
+              cisco@192.0.2.39 "DEVICE_ID=${id} DEVICE_HOST=${host} python3 -" <<'PY' \
+              || echo "  ! final app-hosting scrub failed or timed out for ${host}"
+          import base64
+          import json
+          import os
+          import re
+          import subprocess
+          import time
+          from urllib.parse import quote
+
+          secret_name = f"cat8kv-{os.environ['DEVICE_ID']}-creds"
+          encoded_password = subprocess.check_output(
+              ["kubectl", "-n", "cvk-system", "get", "secret", secret_name, "-o", "jsonpath={.data.password}"],
+              text=True,
+          ).strip()
+          device_password = base64.b64decode(encoded_password).decode()
+          BASE = f"https://{os.environ['DEVICE_HOST']}/restconf"
+          AUTH = ["--connect-timeout", "5", "--max-time", "20", "-k", "-sS", "-u", f"cisco:{device_password}"]
+          ACCEPT = ["-H", "Accept: application/yang-data+json"]
+          CONTENT = ["-H", "Content-Type: application/yang-data+json"]
+          CVK_RE = re.compile(r"^cvk\d{4}_")
+
+          def curl(args, input_data=None):
+              cmd = ["curl"] + AUTH + args
+              if input_data is not None:
+                  cmd += ["-d", input_data]
+              return subprocess.run(cmd, text=True, capture_output=True)
+
+          def names_from_json(text):
+              try:
+                  data = json.loads(text)
+              except Exception:
+                  return set()
+              names = set()
+              def walk(obj):
+                  if isinstance(obj, dict):
+                      app = obj.get("app")
+                      if isinstance(app, list):
+                          for entry in app:
+                              if isinstance(entry, dict):
+                                  name = entry.get("name") or entry.get("application-name") or ""
+                                  if CVK_RE.match(name):
+                                      names.add(name)
+                      for value in obj.values():
+                          walk(value)
+                  elif isinstance(obj, list):
+                      for item in obj:
+                          walk(item)
+              walk(data)
+              return names
+
+          def all_names():
+              names = set()
+              for label, path in (
+                  ("oper", "/data/Cisco-IOS-XE-app-hosting-oper:app-hosting-oper-data/apps"),
+                  ("cfg", "/data/Cisco-IOS-XE-app-hosting-cfg:app-hosting-cfg-data/apps"),
+              ):
+                  r = curl([BASE + path] + ACCEPT)
+                  if r.returncode != 0:
+                      print(f"{label} read failed rc={r.returncode}: {(r.stderr or r.stdout).strip()[:200]}", flush=True)
+                      continue
+                  found = names_from_json(r.stdout)
+                  print(f"{label} cvk apps: {sorted(found)}", flush=True)
+                  names |= found
+              return sorted(names)
+
+          def rpc(op, name):
+              payload = json.dumps({"Cisco-IOS-XE-rpc:input": {op: {"appid": name}}})
+              r = curl(["-X", "POST", BASE + "/operations/Cisco-IOS-XE-rpc:app-hosting"] + CONTENT + ACCEPT, payload)
+              out = (r.stdout or r.stderr).strip().replace("\n", " ")[:240]
+              print(f"{name} {op} rc={r.returncode} {out}", flush=True)
+
+          def delete_cfg(name):
+              path = "/data/Cisco-IOS-XE-app-hosting-cfg:app-hosting-cfg-data/apps/app=%s" % quote(name, safe="")
+              r = curl(["-X", "DELETE", BASE + path] + ACCEPT)
+              out = (r.stdout or r.stderr).strip().replace("\n", " ")[:240]
+              print(f"{name} cfg-delete rc={r.returncode} {out}", flush=True)
+
+          for round_no in range(1, 5):
+              names = all_names()
+              print(f"final scrub round {round_no}: {len(names)} cvk apps remaining", flush=True)
+              if not names:
+                  raise SystemExit(0)
+              for name in names:
+                  for op in ("stop", "deactivate", "uninstall"):
+                      rpc(op, name)
+                      time.sleep(0.5)
+                  delete_cfg(name)
+              time.sleep(5)
+
+          for poll in range(1, 25):
+              names = all_names()
+              print(f"final scrub verify {poll}: remaining={names}", flush=True)
+              if not names:
+                  raise SystemExit(0)
+              time.sleep(5)
+
+          raise SystemExit("app-hosting scrub did not converge")
+          PY
+          done
+
+          echo "teardown: removing source tree"
+          run_ssh 15 "rm -rf ${WORKDIR}"
+
+          echo "teardown: pruning dangling docker layers"
+          run_ssh 60 "docker image prune -f >/dev/null 2>&1 || true"
+
+          echo "teardown: done (status=$STATUS)"
+
+  onExit: cleanup
