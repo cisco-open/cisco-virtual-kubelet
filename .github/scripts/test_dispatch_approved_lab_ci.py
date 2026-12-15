@@ -1226,6 +1226,16 @@ class DispatcherTests(unittest.TestCase):
             self.assertIn("actions: read", wrapper)
             self.assertIn("github_step_traceparent", wrapper)
             self.assertIn("Submit WorkflowTemplate and wait", wrapper)
+            if workflow_name == "lab-ci-cat8kv.yaml":
+                self.assertIn("- targeted-restconf-repro", wrapper)
+                self.assertIn("targeted-restconf-repro-cat8kv-17", wrapper)
+                self.assertIn("cat8kv-diagnostic", wrapper)
+                self.assertIn("extract_restconf_diagnostic.py", wrapper)
+                self.assertIn('if [[ "$TEST_MODE" == "full" ]]; then', wrapper)
+                self.assertIn(
+                    "if: inputs.test_mode != 'targeted-restconf-repro'",
+                    wrapper,
+                )
             self.assertIn("steps.argo.outputs.upstream_traceparent", wrapper)
             self.assertIn(
                 '[[ "$CVK_UPSTREAM_TRACEPARENT" =~ '
@@ -1241,7 +1251,15 @@ class DispatcherTests(unittest.TestCase):
                 "    permissions:\n      actions: write\n",
                 report,
             )
-            self.assertTrue(observer.startswith("        if: always()\n"))
+            if workflow_name == "lab-ci-cat8kv.yaml":
+                self.assertTrue(
+                    observer.startswith(
+                        "        if: always() && inputs.test_mode != "
+                        "'targeted-restconf-repro'\n"
+                    )
+                )
+            else:
+                self.assertTrue(observer.startswith("        if: always()\n"))
             self.assertNotIn("\n      - ", observer)
             self.assertIn(
                 '[[ "$GITHUB_REF" == "refs/heads/main" ]]',

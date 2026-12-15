@@ -1,0 +1,2827 @@
+# Trusted NX-OS PR-test WorkflowTemplate.
+#
+# The source-controlled nxos-device ConfigMap is deliberately disabled until a
+# sanctioned ubuntu12 credential Secret exists. Mutating scenarios require a
+# second explicit inventory opt-in. Credentials remain in the out-of-band
+# selected read-only or mutator Secret on ubuntu12.
+#
+# Scenarios (linear, each gated on the previous):
+#   1. inventory-preflight   fail closed on incomplete/unsafe inventory
+#   2. fetch-source          fetch the current canonical main SHA on ubuntu12
+#   3. preflight-k8s-clean   remove stale NX-OS lab objects from ubuntu12
+#   4. helm-install          build/deploy the SHA-tagged main image and CRDs
+#   5. verify-controller     wait for the shared controller rollout
+#   6. dme-readonly          read all currently supported NXOSConfig families
+#   7. provision-device      create an NXOS CiscoDevice and wait for Node Ready
+#   8. nxosconfig-vlan       preflight/apply/delete/re-probe one reserved VLAN
+#   9. deviceop-show         execute read-only `show version`
+#  10. apphosting-primary    create one NX-OS app-hosting Pod and wait Ready
+#  11. restart-resilience    restart the controller without replacing the Pod
+#  12. apphosting-delete     delete the Pod through the provider lifecycle
+#
+# onExit collects bounded diagnostics on failure and removes test resources
+# after normal completion, failure, or `argo stop`. Argo termination skips exit
+# handlers, so operators must never terminate or delete a hardware workflow.
+# The shared cvk Helm release remains installed for the next run.
+apiVersion: argoproj.io/v1alpha1
+kind: WorkflowTemplate
+metadata:
+  name: nxos-pr-test
+  namespace: virtual-kubelet-ci
+spec:
+  entrypoint: run
+  serviceAccountName: vk-ci-executor
+
+  # Argo 4.1 injects TRACEPARENT/TRACESTATE into each main container. The
+  # helper safely forwards that current step context over SSH and annotates
+  # Kubernetes manifests applied on ubuntu12.
+  podSpecPatch: |
+    containers:
+      - name: main
+        env:
+          - name: ARGO_WORKFLOW_NAME
+            value: {{=toJson(workflow.name)}}
+          - name: CVK_LIFECYCLE_ID
+            value: {{=toJson(workflow.parameters.cvk_lifecycle_id)}}
+          - name: CVK_UPSTREAM_TRACEPARENT
+            value: {{=toJson(workflow.parameters.cvk_upstream_traceparent)}}
+          - name: CVK_TRACE_WINDOW_SECONDS
+            value: "900"
+          - name: PATH
+            value: "/opt/cvk-lifecycle:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+        volumeMounts:
+          - name: lifecycle-trace-helper
+            mountPath: /opt/cvk-lifecycle
+            readOnly: true
+    volumes:
+      - name: lifecycle-trace-helper
+        configMap:
+          name: lifecycle-trace-helper
+          defaultMode: 0555
+
+  ttlStrategy:
+    secondsAfterCompletion: 604800
+
+  # NX-OS app-hosting qualification has not yet established stable p99s. This
+  # three-hour fail-safe covers the declared serial waits and a bounded build;
+  # it is not a performance target. The exit handler has its own deadline.
+  activeDeadlineSeconds: 10800
+
+  # Every run replaces the shared cvk release, then exclusively mutates the
+  # one NX-OS lab device.
+  synchronization:
+    semaphores:
+      - configMapKeyRef:
+          name: device-semaphore
+          key: cvk-release
+      - configMapKeyRef:
+          name: device-semaphore
+          key: nxos-lab-switch-1
+
+  arguments:
+    parameters:
+      - name: upstream_sha
+      - name: cvk_lifecycle_id
+        value: ""
+      - name: cvk_upstream_traceparent
+        value: ""
+
+  volumes:
+    - name: ssh-key
+      secret:
+        secretName: ubuntu12-ssh-key
+        defaultMode: 0600
+    - name: lifecycle-trace-helper
+      configMap:
+        name: lifecycle-trace-helper
+        defaultMode: 0555
+    - name: ubuntu12-known-hosts
+      configMap:
+        name: ubuntu12-known-hosts
+        items:
+          - key: known_hosts
+            path: known_hosts
+
+  templates:
+    - name: run
+      steps:
+        - - name: trace-lifecycle
+            template: emit-lifecycle-bridge
+        - - name: inventory
+            template: inventory-preflight
+        - - name: fetch
+            template: fetch-source
+        - - name: clean-k8s
+            template: preflight-k8s-clean
+        - - name: install
+            template: helm-install
+        - - name: verify
+            template: verify-controller
+        - - name: dme-readonly
+            template: scenario-dme-readonly
+        - - name: provision
+            template: scenario-provision-device
+        - - name: nxosconfig-vlan
+            template: scenario-nxosconfig-vlan
+            when: "{{steps.inventory.outputs.parameters.allow_mutations}} == true"
+        - - name: deviceop-show
+            template: scenario-deviceop-show
+        - - name: apphosting-primary
+            template: scenario-apphosting-primary
+            when: "{{steps.inventory.outputs.parameters.allow_mutations}} == true"
+        - - name: restart-resilience
+            template: scenario-restart
+            when: "{{steps.inventory.outputs.parameters.allow_mutations}} == true"
+        - - name: apphosting-delete
+            template: scenario-apphosting-delete
+            when: "{{steps.inventory.outputs.parameters.allow_mutations}} == true"
+
+    - name: emit-lifecycle-bridge
+      container:
+        image: python:3.12-alpine
+        command: [python3, /opt/cvk-lifecycle/emit-lifecycle-bridge.py]
+
+    - name: inventory-preflight
+      outputs:
+        parameters:
+          - name: inventory_enabled
+            globalName: nxos-inventory-enabled
+            valueFrom:
+              path: /tmp/nxos-inventory-enabled
+              default: "false"
+          - name: allow_mutations
+            globalName: nxos-allow-mutations
+            valueFrom:
+              path: /tmp/nxos-allow-mutations
+              default: "false"
+          - name: cleanup_armed
+            globalName: nxos-cleanup-armed
+            valueFrom:
+              path: /tmp/nxos-cleanup-armed
+              default: "false"
+          - name: device_host
+            globalName: nxos-device-host
+            valueFrom:
+              path: /tmp/nxos-device-host
+              default: "invalid"
+          - name: device_port
+            globalName: nxos-device-port
+            valueFrom:
+              path: /tmp/nxos-device-port
+              default: "0"
+          - name: tls_enabled
+            globalName: nxos-tls-enabled
+            valueFrom:
+              path: /tmp/nxos-tls-enabled
+              default: "false"
+          - name: insecure_skip_verify
+            globalName: nxos-insecure-skip-verify
+            valueFrom:
+              path: /tmp/nxos-insecure-skip-verify
+              default: "true"
+          - name: disposable_vlan_id
+            globalName: nxos-disposable-vlan-id
+            valueFrom:
+              path: /tmp/nxos-disposable-vlan-id
+              default: "0"
+          - name: app_image
+            globalName: nxos-app-image
+            valueFrom:
+              path: /tmp/nxos-app-image
+              default: "invalid"
+          - name: allow_experimental_release
+            globalName: nxos-allow-experimental-release
+            valueFrom:
+              path: /tmp/nxos-allow-experimental-release
+              default: "false"
+          - name: credential_secret
+            globalName: nxos-credential-secret
+            valueFrom:
+              path: /tmp/nxos-credential-secret
+              default: "invalid"
+      script:
+        image: alpine:3.20
+        command: [sh]
+        env:
+          - name: INVENTORY_ENABLED
+            valueFrom: { configMapKeyRef: { name: nxos-device, key: enabled } }
+          - name: ALLOW_MUTATIONS
+            valueFrom: { configMapKeyRef: { name: nxos-device, key: allow-mutations } }
+          - name: DEVICE_HOST
+            valueFrom: { configMapKeyRef: { name: nxos-device, key: host } }
+          - name: DEVICE_PORT
+            valueFrom: { configMapKeyRef: { name: nxos-device, key: port } }
+          - name: TLS_ENABLED
+            valueFrom: { configMapKeyRef: { name: nxos-device, key: tls-enabled } }
+          - name: INSECURE_SKIP_VERIFY
+            valueFrom: { configMapKeyRef: { name: nxos-device, key: insecure-skip-verify } }
+          - name: VLAN_ID
+            valueFrom: { configMapKeyRef: { name: nxos-device, key: disposable-vlan-id } }
+          - name: APP_IMAGE
+            valueFrom: { configMapKeyRef: { name: nxos-device, key: app-image } }
+          - name: ALLOW_EXPERIMENTAL
+            valueFrom: { configMapKeyRef: { name: nxos-device, key: allow-experimental-release } }
+          - { name: UPSTREAM_SHA, value: "{{workflow.parameters.upstream_sha}}" }
+        source: |
+          set -euo pipefail
+          fail() { echo "NX-OS inventory preflight: $*" >&2; exit 2; }
+
+          # Create a complete fail-closed snapshot before validating any live
+          # selector. Argo can then publish every output even when this step
+          # intentionally refuses a disabled or malformed inventory.
+          printf false > /tmp/nxos-inventory-enabled
+          printf false > /tmp/nxos-allow-mutations
+          printf false > /tmp/nxos-cleanup-armed
+          printf invalid > /tmp/nxos-device-host
+          printf 0 > /tmp/nxos-device-port
+          printf false > /tmp/nxos-tls-enabled
+          printf true > /tmp/nxos-insecure-skip-verify
+          printf 0 > /tmp/nxos-disposable-vlan-id
+          printf invalid > /tmp/nxos-app-image
+          printf false > /tmp/nxos-allow-experimental-release
+          printf invalid > /tmp/nxos-credential-secret
+
+          [ "$INVENTORY_ENABLED" = "true" ] || fail \
+            "nxos-device is disabled; complete docs/platforms/nxos.md before enabling it"
+          echo "$UPSTREAM_SHA" | grep -Eq '^[0-9a-f]{40}$' \
+            || fail "upstream_sha must be a full lowercase commit SHA"
+          echo "$DEVICE_HOST" | grep -Eq '^[A-Za-z0-9][A-Za-z0-9.-]*$' \
+            || fail "host is unset or unsafe"
+          echo "$DEVICE_PORT" | grep -Eq '^[0-9]{1,5}$' \
+            || fail "port must be numeric"
+          [ "$DEVICE_PORT" -ge 1 ] && [ "$DEVICE_PORT" -le 65535 ] \
+            || fail "port must be in 1..65535"
+          echo "$VLAN_ID" | grep -Eq '^[0-9]{1,4}$' \
+            || fail "disposable-vlan-id must be numeric"
+          [ "$VLAN_ID" -ge 2 ] && [ "$VLAN_ID" -le 3967 ] \
+            || fail "disposable-vlan-id must be in the mutable range 2..3967"
+          [ "$APP_IMAGE" = "bootflash:/hello-app.iosxe.tar" ] || fail \
+            "app-image must remain the reviewed preloaded bootflash fixture"
+          case "$ALLOW_EXPERIMENTAL" in
+            true|false) ;;
+            *) fail "allow-experimental-release must be true or false" ;;
+          esac
+          case "$ALLOW_MUTATIONS" in
+            true|false) ;;
+            *) fail "allow-mutations must be true or false" ;;
+          esac
+          case "$TLS_ENABLED" in
+            true) ;;
+            *) fail "tls-enabled must remain true; plaintext credentials are forbidden" ;;
+          esac
+          case "$INSECURE_SKIP_VERIFY" in
+            true|false) ;;
+            *) fail "insecure-skip-verify must be true or false" ;;
+          esac
+          [ "$INSECURE_SKIP_VERIFY" = "false" ] || fail \
+            "verified TLS is required before the NX-OS inventory may be enabled"
+
+          # Arm onExit only after the trusted inventory is fully validated.
+          # This output is immutable for the run, so an operator-side
+          # ConfigMap edit cannot suppress teardown after work has begun.
+          printf %s "$INVENTORY_ENABLED" > /tmp/nxos-inventory-enabled
+          printf %s "$ALLOW_MUTATIONS" > /tmp/nxos-allow-mutations
+          printf %s "$DEVICE_HOST" > /tmp/nxos-device-host
+          printf %s "$DEVICE_PORT" > /tmp/nxos-device-port
+          printf %s "$TLS_ENABLED" > /tmp/nxos-tls-enabled
+          printf %s "$INSECURE_SKIP_VERIFY" > /tmp/nxos-insecure-skip-verify
+          printf %s "$VLAN_ID" > /tmp/nxos-disposable-vlan-id
+          printf %s "$APP_IMAGE" > /tmp/nxos-app-image
+          printf %s "$ALLOW_EXPERIMENTAL" > /tmp/nxos-allow-experimental-release
+          if [ "$ALLOW_MUTATIONS" = "true" ]; then
+            printf nxos-mutator-creds > /tmp/nxos-credential-secret
+          else
+            printf nxos-readonly-creds > /tmp/nxos-credential-secret
+          fi
+          printf true > /tmp/nxos-cleanup-armed
+
+          echo "NX-OS inventory enabled: endpoint and mutation selectors are syntactically valid"
+          echo "Mutating scenarios enabled: $ALLOW_MUTATIONS"
+          echo "Credential values are intentionally not present in this workflow"
+
+    - name: fetch-source
+      script:
+        image: alpine/git:2.45.2
+        volumeMounts:
+          - { name: ssh-key, mountPath: /keys, readOnly: true }
+          - { name: ubuntu12-known-hosts, mountPath: /known-hosts, readOnly: true }
+        command: [sh]
+        env:
+          - name: INVENTORY_ENABLED
+            valueFrom: { configMapKeyRef: { name: nxos-device, key: enabled } }
+          - { name: UPSTREAM_SHA, value: "{{workflow.parameters.upstream_sha}}" }
+          - { name: RUN_NAME, value: "{{workflow.name}}" }
+        source: |
+          set -euo pipefail
+          [ "$INVENTORY_ENABLED" = "true" ] || {
+            echo "NX-OS inventory disabled before fetch" >&2; exit 2;
+          }
+          apk add -q openssh-client
+          echo "$UPSTREAM_SHA" | grep -Eq '^[0-9a-f]{40}$'
+          echo "$RUN_NAME" | grep -Eq '^[a-z0-9]([-a-z0-9]*[a-z0-9])?$'
+          ssh -i /keys/id_ed25519 -o StrictHostKeyChecking=yes \
+              -o UserKnownHostsFile=/known-hosts/known_hosts \
+              -o HostKeyAlgorithms=ssh-ed25519 \
+              cisco@192.0.2.39 \
+              "UPSTREAM_SHA=$UPSTREAM_SHA RUN_NAME=$RUN_NAME bash -s" <<'REMOTE'
+          set -euo pipefail
+          WORKDIR="$HOME/cvk-pr-${RUN_NAME}"
+          rm -rf "$WORKDIR"
+          CANONICAL_MAIN_SHA=$(git ls-remote \
+            https://github.com/cisco-open/cisco-virtual-kubelet.git \
+            refs/heads/main | awk 'NR == 1 {print $1}')
+          [ -n "$CANONICAL_MAIN_SHA" ]
+          [ "$UPSTREAM_SHA" = "$CANONICAL_MAIN_SHA" ] || {
+            echo "requested SHA is not the current canonical origin/main head" >&2
+            exit 2
+          }
+          git clone --depth 1 \
+            https://github.com/cisco-open/cisco-virtual-kubelet.git "$WORKDIR"
+          cd "$WORKDIR"
+          git fetch --depth 1 origin "$UPSTREAM_SHA"
+          git checkout --detach FETCH_HEAD
+          [ "$(git rev-parse HEAD)" = "$UPSTREAM_SHA" ]
+          echo "fetched SHA: $(git rev-parse --short HEAD)"
+          REMOTE
+
+    - name: preflight-k8s-clean
+      script:
+        image: alpine:3.20
+        volumeMounts:
+          - { name: ssh-key, mountPath: /keys, readOnly: true }
+          - { name: ubuntu12-known-hosts, mountPath: /known-hosts, readOnly: true }
+        command: [sh]
+        env:
+          - name: INVENTORY_ENABLED
+            valueFrom: { configMapKeyRef: { name: nxos-device, key: enabled } }
+          - name: LIVE_ALLOW_MUTATIONS
+            valueFrom: { configMapKeyRef: { name: nxos-device, key: allow-mutations } }
+          - name: INITIAL_ALLOW_MUTATIONS
+            value: "{{workflow.outputs.parameters.nxos-allow-mutations}}"
+          - name: DEVICE_HOST
+            value: "{{workflow.outputs.parameters.nxos-device-host}}"
+          - name: DEVICE_PORT
+            value: "{{workflow.outputs.parameters.nxos-device-port}}"
+          - name: VLAN_ID
+            value: "{{workflow.outputs.parameters.nxos-disposable-vlan-id}}"
+          - name: APP_IMAGE
+            value: "{{workflow.outputs.parameters.nxos-app-image}}"
+          - { name: UPSTREAM_SHA, value: "{{workflow.parameters.upstream_sha}}" }
+          - { name: RUN_NAME, value: "{{workflow.name}}" }
+        source: |
+          set -euo pipefail
+          [ "$INVENTORY_ENABLED" = "true" ] || {
+            echo "NX-OS inventory disabled before Kubernetes cleanup" >&2; exit 2;
+          }
+          apk add -q openssh-client
+          case "$INITIAL_ALLOW_MUTATIONS" in true|false) ;; *) exit 2 ;; esac
+          case "$LIVE_ALLOW_MUTATIONS" in true|false) ;; *) exit 2 ;; esac
+          if [ "$INITIAL_ALLOW_MUTATIONS" = "true" ] && \
+             [ "$LIVE_ALLOW_MUTATIONS" != "true" ]; then
+            echo "NX-OS mutation authorization revoked before preflight cleanup" >&2
+            exit 2
+          fi
+          if [ "$INITIAL_ALLOW_MUTATIONS" = "false" ] && \
+             [ "$LIVE_ALLOW_MUTATIONS" = "true" ]; then
+            echo "ignoring mid-run mutation escalation; immutable start authorization is false"
+          fi
+          echo "$DEVICE_HOST" | grep -Eq '^[A-Za-z0-9][A-Za-z0-9.-]*$'
+          echo "$DEVICE_PORT" | grep -Eq '^[0-9]{1,5}$'
+          [ "$DEVICE_PORT" -ge 1 ] && [ "$DEVICE_PORT" -le 65535 ]
+          echo "$VLAN_ID" | grep -Eq '^[0-9]{1,4}$'
+          [ "$VLAN_ID" -ge 2 ] && [ "$VLAN_ID" -le 3967 ]
+          [ "$APP_IMAGE" = "bootflash:/hello-app.iosxe.tar" ]
+          echo "$UPSTREAM_SHA" | grep -Eq '^[0-9a-f]{40}$'
+          echo "$RUN_NAME" | grep -Eq '^[a-z0-9]([-a-z0-9]*[a-z0-9])?$'
+          ssh -i /keys/id_ed25519 -o StrictHostKeyChecking=yes \
+              -o UserKnownHostsFile=/known-hosts/known_hosts \
+              -o HostKeyAlgorithms=ssh-ed25519 \
+              cisco@192.0.2.39 \
+              "ALLOW_MUTATIONS=$INITIAL_ALLOW_MUTATIONS DEVICE_HOST=$DEVICE_HOST DEVICE_PORT=$DEVICE_PORT VLAN_ID=$VLAN_ID APP_IMAGE=$APP_IMAGE UPSTREAM_SHA=$UPSTREAM_SHA RUN_NAME=$RUN_NAME bash -s" <<'REMOTE'
+          set -euo pipefail
+          OWNER_SELECTOR='labci.cvk/platform=nxos,labci.cvk/owner=nxos-pr-test'
+
+          # The owner label is reserved for this template, but labels alone
+          # are not authorization to delete. Validate every selected object
+          # against its exact name, run SHA, namespace, device reference, and
+          # operation shape before any stale-resource cleanup.
+          python3 - "$DEVICE_HOST" "$DEVICE_PORT" "$ALLOW_MUTATIONS" "$VLAN_ID" "$APP_IMAGE" "$UPSTREAM_SHA" "$RUN_NAME" <<'PY'
+          import base64
+          import datetime
+          import json
+          import re
+          import subprocess
+          import sys
+
+          host, port_raw, allow_mutations, vlan_id_raw, app_image, upstream_sha, run_name = sys.argv[1:]
+          port = int(port_raw)
+          vlan_id = int(vlan_id_raw)
+          selector = "labci.cvk/platform=nxos,labci.cvk/owner=nxos-pr-test"
+          sha_re = re.compile(r"^[0-9a-f]{40}$")
+          traceparent_re = re.compile(
+              r"^00-([0-9a-f]{32})-([0-9a-f]{16})-(0[0-3])$"
+          )
+          lifecycle_re = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:/@+\-]{0,127}$")
+          tracestate_re = re.compile(r"^[A-Za-z0-9_*/@.=,:+\-]{1,512}$")
+          correlation_required = {
+              "cisco.vk/traceparent",
+              "cisco.vk/trace-window-end",
+              "cisco.vk/lifecycle-id",
+          }
+          correlation_optional = {
+              "cisco.vk/tracestate",
+              "cisco.vk/upstream-traceparent",
+          }
+          correlation_keys = correlation_required | correlation_optional
+
+          def objects(kind):
+              result = subprocess.run(
+                  ["kubectl", "get", kind, "-A", "-l", selector, "-o", "json"],
+                  stdout=subprocess.PIPE,
+                  stderr=subprocess.PIPE,
+                  text=True,
+              )
+              if result.returncode != 0:
+                  if "the server doesn't have a resource type" in result.stderr:
+                      return []
+                  raise RuntimeError(result.stderr.strip() or f"kubectl get {kind} failed")
+              return json.loads(result.stdout).get("items", [])
+
+          owned = {
+              "Pod": objects("pod"),
+              "NXOSConfig": objects("nxosconfig"),
+              "DeviceOperation": objects("deviceoperation"),
+              "CiscoDevice": objects("ciscodevice"),
+          }
+          problems = []
+
+          def valid_traceparent(value):
+              match = traceparent_re.fullmatch(value or "")
+              return bool(
+                  match
+                  and match.group(1) != "0" * 32
+                  and match.group(2) != "0" * 16
+              )
+
+          def checked_correlation_annotations(annotations, object_name):
+              values = {
+                  key: str(annotations[key])
+                  for key in correlation_keys
+                  if key in annotations
+              }
+              # Resources left by the pre-correlation template remain valid
+              # cleanup targets. Once any carrier is present, require and
+              # validate the complete bounded lifecycle carrier.
+              if not values:
+                  return {}
+              if not correlation_required.issubset(values):
+                  problems.append(f"{object_name} has an incomplete lifecycle carrier set")
+              if not valid_traceparent(values.get("cisco.vk/traceparent", "")):
+                  problems.append(f"{object_name} has an invalid traceparent")
+              upstream = values.get("cisco.vk/upstream-traceparent", "")
+              if upstream and not valid_traceparent(upstream):
+                  problems.append(f"{object_name} has an invalid upstream traceparent")
+              lifecycle = values.get("cisco.vk/lifecycle-id", "")
+              if lifecycle_re.fullmatch(lifecycle) is None:
+                  problems.append(f"{object_name} has an invalid lifecycle ID")
+              tracestate = values.get("cisco.vk/tracestate", "")
+              if tracestate and tracestate_re.fullmatch(tracestate) is None:
+                  problems.append(f"{object_name} has an invalid tracestate")
+              try:
+                  datetime.datetime.strptime(
+                      values.get("cisco.vk/trace-window-end", ""),
+                      "%Y-%m-%dT%H:%M:%SZ",
+                  )
+              except ValueError:
+                  problems.append(f"{object_name} has an invalid trace window")
+              return values
+
+          def identity(item, kind):
+              meta = item.get("metadata", {})
+              namespace = meta.get("namespace", "")
+              name = meta.get("name", "")
+              labels = meta.get("labels", {})
+              sha = labels.get("labci.cvk/run-sha", "")
+              if not sha_re.fullmatch(sha):
+                  problems.append(f"{kind} {namespace}/{name} has invalid run-sha")
+                  return namespace, name, "", ""
+              expected_labels = {
+                  "labci.cvk/platform": "nxos",
+                  "labci.cvk/owner": "nxos-pr-test",
+                  "labci.cvk/run-sha": sha,
+              }
+              if labels != expected_labels:
+                  problems.append(f"{kind} {namespace}/{name} has unexpected labels")
+              return namespace, name, sha, sha[:12]
+
+          secret_usernames = {}
+
+          def staged_username(secret_name):
+              if secret_name not in {"nxos-readonly-creds", "nxos-mutator-creds"}:
+                  raise ValueError("credentialSecretRef is not a staged NX-OS Secret")
+              if secret_name in secret_usernames:
+                  return secret_usernames[secret_name]
+              result = subprocess.run(
+                  [
+                      "kubectl", "-n", "cvk-system", "get", "secret", secret_name,
+                      "-o", "json",
+                  ],
+                  stdout=subprocess.PIPE,
+                  stderr=subprocess.PIPE,
+                  text=True,
+              )
+              if result.returncode != 0:
+                  raise ValueError(
+                      result.stderr.strip() or f"cannot read staged Secret {secret_name}"
+                  )
+              encoded = json.loads(result.stdout).get("data", {}).get("username", "")
+              try:
+                  username = base64.b64decode(encoded, validate=True).decode("utf-8")
+              except (ValueError, UnicodeDecodeError) as exc:
+                  raise ValueError(f"staged Secret {secret_name} has invalid username data") from exc
+              if not re.fullmatch(r"[A-Za-z0-9_.@-]+", username):
+                  raise ValueError(f"staged Secret {secret_name} has an unsafe username")
+              secret_usernames[secret_name] = username
+              return username
+
+          for item in owned["CiscoDevice"]:
+              namespace, name, sha, suffix = identity(item, "CiscoDevice")
+              spec = item.get("spec", {})
+              secret_name = spec.get("credentialSecretRef", {}).get("name", "")
+              try:
+                  username = staged_username(secret_name)
+              except ValueError as exc:
+                  problems.append(f"CiscoDevice {namespace}/{name}: {exc}")
+                  username = ""
+              expected_spec = {
+                  "address": host,
+                  "allowUnsignedApps": False,
+                  "credentialSecretRef": {"name": secret_name},
+                  "driver": "NXOS",
+                  "logLevel": "info",
+                  "maxPods": 1,
+                  "nxos": {
+                      "networking": {
+                          "interface": {
+                              "management": {"guestInterface": 0},
+                              "type": "Management",
+                          },
+                      },
+                  },
+                  "port": port,
+                  "resourceLimits": {"others": {"maxApps": "1"}},
+                  "tls": {"enabled": True, "insecureSkipVerify": False},
+                  "transport": "rest",
+                  "username": username,
+              }
+              if (
+                  namespace != "cvk-system"
+                  or name != f"nxos-pr-{suffix}"
+                  or not username
+                  or spec != expected_spec
+              ):
+                  problems.append(
+                      f"CiscoDevice {namespace}/{name} does not match the reviewed server-defaulted contract"
+                  )
+
+          for item in owned["Pod"]:
+              namespace, name, sha, suffix = identity(item, "Pod")
+              meta = item.get("metadata", {})
+              annotations = meta.get("annotations", {})
+              correlation = checked_correlation_annotations(
+                  annotations, f"Pod {namespace}/{name}"
+              )
+              expected_labels = {
+                  "labci.cvk/platform": "nxos",
+                  "labci.cvk/owner": "nxos-pr-test",
+                  "labci.cvk/run-sha": sha,
+              }
+              expected_applied = {
+                  "apiVersion": "v1",
+                  "kind": "Pod",
+                  "metadata": {
+                      "annotations": {"cisco.io/apphost-package-timeout": "10m"},
+                      "labels": expected_labels,
+                      "name": f"lab-ci-nxos-{suffix}",
+                      "namespace": "default",
+                  },
+                  "spec": {
+                      "containers": [
+                          {
+                              "image": app_image,
+                              "imagePullPolicy": "Never",
+                              "name": "smoke",
+                          },
+                      ],
+                      "nodeName": f"nxos-pr-{suffix}",
+                      "restartPolicy": "Never",
+                      "tolerations": [
+                          {"key": "virtual-kubelet.io/provider", "operator": "Exists"},
+                          {"key": "node.kubernetes.io/not-ready", "operator": "Exists"},
+                          {"key": "node.kubernetes.io/unreachable", "operator": "Exists"},
+                      ],
+                  },
+              }
+              expected_applied["metadata"]["annotations"].update(correlation)
+              applied_raw = annotations.get(
+                  "kubectl.kubernetes.io/last-applied-configuration", ""
+              )
+              try:
+                  applied = json.loads(applied_raw)
+              except (TypeError, json.JSONDecodeError):
+                  applied = None
+              spec = item.get("spec", {})
+              volumes = spec.get("volumes", [])
+              volume_name = ""
+              if len(volumes) == 1:
+                  volume_name = str(volumes[0].get("name", ""))
+              expected_volume = {
+                  "name": volume_name,
+                  "projected": {
+                      "defaultMode": 420,
+                      "sources": [
+                          {
+                              "serviceAccountToken": {
+                                  "expirationSeconds": 3607,
+                                  "path": "token",
+                              },
+                          },
+                          {
+                              "configMap": {
+                                  "items": [{"key": "ca.crt", "path": "ca.crt"}],
+                                  "name": "kube-root-ca.crt",
+                              },
+                          },
+                          {
+                              "downwardAPI": {
+                                  "items": [
+                                      {
+                                          "fieldRef": {
+                                              "apiVersion": "v1",
+                                              "fieldPath": "metadata.namespace",
+                                          },
+                                          "path": "namespace",
+                                      },
+                                  ],
+                              },
+                          },
+                      ],
+                  },
+              }
+              expected_spec = {
+                  "containers": [
+                      {
+                          "image": app_image,
+                          "imagePullPolicy": "Never",
+                          "name": "smoke",
+                          "resources": {},
+                          "terminationMessagePath": "/dev/termination-log",
+                          "terminationMessagePolicy": "File",
+                          "volumeMounts": [
+                              {
+                                  "mountPath": "/var/run/secrets/kubernetes.io/serviceaccount",
+                                  "name": volume_name,
+                                  "readOnly": True,
+                              },
+                          ],
+                      },
+                  ],
+                  "dnsPolicy": "ClusterFirst",
+                  "enableServiceLinks": True,
+                  "nodeName": f"nxos-pr-{suffix}",
+                  "preemptionPolicy": "PreemptLowerPriority",
+                  "priority": 0,
+                  "restartPolicy": "Never",
+                  "schedulerName": "default-scheduler",
+                  "securityContext": {},
+                  "serviceAccount": "default",
+                  "serviceAccountName": "default",
+                  "terminationGracePeriodSeconds": 30,
+                  "tolerations": expected_applied["spec"]["tolerations"],
+                  "volumes": [expected_volume],
+              }
+              if (
+                  namespace != "default"
+                  or name != f"lab-ci-nxos-{suffix}"
+                  or set(annotations) != {
+                      "cisco.io/apphost-package-timeout",
+                      "kubectl.kubernetes.io/last-applied-configuration",
+                      *correlation,
+                  }
+                  or annotations.get("cisco.io/apphost-package-timeout") != "10m"
+                  or applied != expected_applied
+                  or not re.fullmatch(r"kube-api-access-[a-z0-9]{5}", volume_name)
+                  or spec != expected_spec
+              ):
+                  problems.append(
+                      f"Pod {namespace}/{name} does not match the exact reviewed fixture and server defaults"
+                  )
+
+          for item in owned["NXOSConfig"]:
+              namespace, name, sha, suffix = identity(item, "NXOSConfig")
+              spec = item.get("spec", {})
+              expected_spec = {
+                  "atomicReplace": False,
+                  "confirmTimeoutSeconds": 0,
+                  "deviceRef": {"name": f"nxos-pr-{suffix}"},
+                  "managedFamilies": ["vlan"],
+                  "driftPolicy": "revert",
+                  "driftDetectInterval": "5m",
+                  "pruneOnRelinquish": True,
+                  "source": {
+                      "inline": {
+                          "vlan": {
+                              "vlans": [{"id": vlan_id, "name": f"CVK_{sha[:8]}"}],
+                          },
+                      },
+                  },
+                  "transactional": False,
+                  "writeStartup": False,
+              }
+              if (
+                  namespace != "cvk-system"
+                  or name != f"nxos-vlan-{suffix}"
+                  or spec != expected_spec
+              ):
+                  problems.append(f"NXOSConfig {namespace}/{name} is not an owned NX-OS run object")
+
+          for item in owned["DeviceOperation"]:
+              namespace, name, sha, suffix = identity(item, "DeviceOperation")
+              spec = item.get("spec", {})
+              expected_names = {
+                  f"nxos-show-{suffix}",
+                  f"nxos-app-pre-{suffix}",
+                  f"nxos-cleanup-app-{suffix}",
+              }
+              post_name = re.fullmatch(rf"nxos-app-post-{re.escape(sha[:8])}-([1-9]|1[0-9]|2[0-4])", name)
+              if (
+                  namespace != "cvk-system"
+                  or (name not in expected_names and post_name is None)
+                  or spec.get("deviceRef", {}).get("name") != f"nxos-pr-{suffix}"
+                  or spec.get("operation", {}).get("kind") != "ShowCommand"
+              ):
+                  problems.append(f"DeviceOperation {namespace}/{name} is not an owned NX-OS run object")
+
+          # Before deleting a validated stale owner, fail on every unowned
+          # object that targets the same endpoint/Node or collides with this
+          # run's deterministic names. Query failures other than an explicitly
+          # absent optional CRD are fatal; RBAC/API outages are never absence.
+          def all_objects(kind, optional=False):
+              result = subprocess.run(
+                  ["kubectl", "get", kind, "-A", "-o", "json"],
+                  stdout=subprocess.PIPE,
+                  stderr=subprocess.PIPE,
+                  text=True,
+              )
+              if result.returncode != 0:
+                  missing_type = "the server doesn't have a resource type" in result.stderr
+                  if optional and missing_type:
+                      return []
+                  raise RuntimeError(result.stderr.strip() or f"kubectl get {kind} failed")
+              payload = json.loads(result.stdout)
+              items = payload.get("items")
+              if not isinstance(items, list):
+                  raise RuntimeError(f"kubectl get {kind} returned no items list")
+              return items
+
+          def object_key(kind, item):
+              meta = item.get("metadata", {})
+              return kind, meta.get("namespace", ""), meta.get("name", "")
+
+          owned_keys = {
+              object_key(kind, item)
+              for kind, items in owned.items()
+              for item in items
+          }
+          owned_device_names = {
+              item.get("metadata", {}).get("name", "")
+              for item in owned["CiscoDevice"]
+          }
+          expected_device = f"nxos-pr-{upstream_sha[:12]}"
+          expected_pod = f"lab-ci-nxos-{upstream_sha[:12]}"
+          expected_config = f"nxos-vlan-{upstream_sha[:12]}"
+          expected_operations = {
+              f"nxos-show-{upstream_sha[:12]}",
+              f"nxos-app-pre-{upstream_sha[:12]}",
+              f"nxos-cleanup-app-{upstream_sha[:12]}",
+          }
+
+          all_devices = all_objects("ciscodevice", optional=True)
+          all_pods = all_objects("pod")
+          all_configs = all_objects("nxosconfig", optional=True)
+          all_operations = all_objects("deviceoperation", optional=True)
+          all_configmaps = all_objects("configmap")
+          all_deployments = all_objects("deployment")
+          all_nodes = all_objects("node")
+
+          target_names = {expected_device, *owned_device_names}
+          for item in all_devices:
+              meta = item.get("metadata", {})
+              name = meta.get("name", "")
+              key = object_key("CiscoDevice", item)
+              if str(item.get("spec", {}).get("address", "")) == host:
+                  target_names.add(name)
+                  if key not in owned_keys:
+                      problems.append(
+                          f"CiscoDevice {meta.get('namespace', '')}/{name} already targets {host}"
+                      )
+              if meta.get("namespace") == "cvk-system" and name == expected_device and key not in owned_keys:
+                  problems.append(f"CiscoDevice cvk-system/{expected_device} collides with this run")
+
+          for item in all_pods:
+              meta = item.get("metadata", {})
+              key = object_key("Pod", item)
+              node_name = item.get("spec", {}).get("nodeName", "")
+              if node_name in target_names and key not in owned_keys:
+                  problems.append(
+                      f"Pod {meta.get('namespace', '')}/{meta.get('name', '')} is bound to target Node {node_name}"
+                  )
+              if (
+                  meta.get("namespace") == "default"
+                  and meta.get("name") == expected_pod
+                  and key not in owned_keys
+              ):
+                  problems.append(f"Pod default/{expected_pod} collides with this run")
+
+          for item in all_configs:
+              meta = item.get("metadata", {})
+              key = object_key("NXOSConfig", item)
+              device_ref = item.get("spec", {}).get("deviceRef", {}).get("name", "")
+              if device_ref in target_names and key not in owned_keys:
+                  problems.append(
+                      f"NXOSConfig {meta.get('namespace', '')}/{meta.get('name', '')} references target device {device_ref}"
+                  )
+              if (
+                  meta.get("namespace") == "cvk-system"
+                  and meta.get("name") == expected_config
+                  and key not in owned_keys
+              ):
+                  problems.append(f"NXOSConfig cvk-system/{expected_config} collides with this run")
+
+          for item in all_operations:
+              meta = item.get("metadata", {})
+              key = object_key("DeviceOperation", item)
+              name = meta.get("name", "")
+              device_ref = item.get("spec", {}).get("deviceRef", {}).get("name", "")
+              post_collision = re.fullmatch(
+                  rf"nxos-app-post-{re.escape(upstream_sha[:8])}-[0-9]+",
+                  name,
+              )
+              if device_ref in target_names and key not in owned_keys:
+                  problems.append(
+                      f"DeviceOperation {meta.get('namespace', '')}/{name} references target device {device_ref}"
+                  )
+              if (
+                  meta.get("namespace") == "cvk-system"
+                  and (name in expected_operations or post_collision)
+                  and key not in owned_keys
+              ):
+                  problems.append(f"DeviceOperation cvk-system/{name} collides with this run")
+
+          address_line = re.compile(
+              r"(?m)^\s*address:\s*['\"]?" + re.escape(host) + r"['\"]?\s*$"
+          )
+          for item in all_configmaps:
+              meta = item.get("metadata", {})
+              if (
+                  meta.get("namespace") == "cvk-system"
+                  and meta.get("name", "").startswith("nxos-cleanup-auth-")
+              ):
+                  problems.append(
+                      f"ConfigMap cvk-system/{meta.get('name', '')} is a retained cleanup authorization"
+                  )
+              config = item.get("data", {}).get("config.yaml", "")
+              if not address_line.search(config):
+                  continue
+              name = meta.get("name", "")
+              base = name[:-7] if name.endswith("-config") else ""
+              if base not in owned_device_names or meta.get("namespace") != "cvk-system":
+                  problems.append(
+                      f"ConfigMap {meta.get('namespace', '')}/{name} embeds target {host}"
+                  )
+
+          for item in all_deployments:
+              meta = item.get("metadata", {})
+              name = meta.get("name", "")
+              base = name[:-3] if name.endswith("-vk") else ""
+              if base in target_names and (
+                  base not in owned_device_names or meta.get("namespace") != "cvk-system"
+              ):
+                  problems.append(
+                      f"Deployment {meta.get('namespace', '')}/{name} belongs to an unowned target"
+                  )
+
+          for item in all_nodes:
+              name = item.get("metadata", {}).get("name", "")
+              if name in target_names and name not in owned_device_names:
+                  problems.append(f"Node {name} belongs to an unowned target")
+
+          if problems:
+              print("NX-OS preflight refused unrecognized owner-labelled resources:", file=sys.stderr)
+              for problem in sorted(set(problems)):
+                  print(f"  {problem}", file=sys.stderr)
+              raise SystemExit(1)
+
+          count = sum(len(items) for items in owned.values())
+          if allow_mutations != "true" and count:
+              print(
+                  f"read-only run found {count} owned stale resource(s); an approved mutating cleanup is required",
+                  file=sys.stderr,
+              )
+              raise SystemExit(1)
+          PY
+
+          if [ "$ALLOW_MUTATIONS" = "true" ]; then
+            kubectl -n default delete pod \
+              -l "$OWNER_SELECTOR" --ignore-not-found \
+              --wait=true --timeout=10m
+            kubectl -n cvk-system delete nxosconfig \
+              -l "$OWNER_SELECTOR" --ignore-not-found \
+              --wait=true --timeout=5m
+          fi
+          DEVICE_NAMES=$(kubectl -n cvk-system get ciscodevice \
+            -l "$OWNER_SELECTOR" \
+            -o jsonpath='{range .items[*]}{.metadata.name}{"\n"}{end}' 2>/dev/null || true)
+          kubectl -n cvk-system delete deviceoperation \
+            -l "$OWNER_SELECTOR" --ignore-not-found \
+            --wait=true --timeout=2m
+          kubectl -n cvk-system delete ciscodevice \
+            -l "$OWNER_SELECTOR" --ignore-not-found \
+            --wait=true --timeout=5m
+
+          # CiscoDevice finalization owns worker Deployment + Node teardown.
+          # Audit both the objects just named and any prefix-shaped orphan;
+          # never install a new shared controller while an old worker can still
+          # reach the same physical Nexus.
+          for i in $(seq 1 60); do
+            REMAIN_DEV=$(kubectl -n cvk-system get ciscodevice \
+              -l "$OWNER_SELECTOR" -o name 2>/dev/null || true)
+            REMAIN_DEP=$(kubectl -n cvk-system get deploy -o name 2>/dev/null \
+              | grep -E '^deployment.apps/nxos-pr-[0-9a-f]{12}-vk$' || true)
+            REMAIN_NODE=$(kubectl get node -o name 2>/dev/null \
+              | grep -E '^node/nxos-pr-[0-9a-f]{12}$' || true)
+            for name in $DEVICE_NAMES; do
+              kubectl -n cvk-system get "deployment/${name}-vk" >/dev/null 2>&1 \
+                && REMAIN_DEP="${REMAIN_DEP} deployment/${name}-vk"
+              kubectl get "node/${name}" >/dev/null 2>&1 \
+                && REMAIN_NODE="${REMAIN_NODE} node/${name}"
+            done
+            [ -z "$REMAIN_DEV$REMAIN_DEP$REMAIN_NODE" ] && break
+            sleep 5
+          done
+          if [ -n "$REMAIN_DEV$REMAIN_DEP$REMAIN_NODE" ]; then
+            echo "NX-OS preflight refused: stale controller topology remains" >&2
+            printf '%s\n%s\n%s\n' "$REMAIN_DEV" "$REMAIN_DEP" "$REMAIN_NODE" >&2
+            exit 1
+          fi
+
+          # The Argo semaphore cannot coordinate manual automation or another
+          # Kubernetes cluster. Refuse any ubuntu12 CiscoDevice or orphaned
+          # worker/config topology that still resolves to this physical host.
+          # The separate ubuntu17 ownership check remains an activation
+          # prerequisite documented in docs/platforms/nxos.md.
+          python3 - "$DEVICE_HOST" "$UPSTREAM_SHA" <<'PY'
+          import json
+          import re
+          import subprocess
+          import sys
+
+          host, upstream_sha = sys.argv[1:]
+          expected_device = f"nxos-pr-{upstream_sha[:12]}"
+          expected_pod = f"lab-ci-nxos-{upstream_sha[:12]}"
+          expected_config = f"nxos-vlan-{upstream_sha[:12]}"
+          expected_operations = {
+              f"nxos-show-{upstream_sha[:12]}",
+              f"nxos-app-pre-{upstream_sha[:12]}",
+              f"nxos-cleanup-app-{upstream_sha[:12]}",
+          }
+
+          def objects(*args, optional=False):
+              result = subprocess.run(
+                  ["kubectl", *args, "-o", "json"],
+                  stdout=subprocess.PIPE,
+                  stderr=subprocess.PIPE,
+                  text=True,
+              )
+              if result.returncode != 0:
+                  missing_type = "the server doesn't have a resource type" in result.stderr
+                  if optional and missing_type:
+                      return []
+                  raise RuntimeError(
+                      result.stderr.strip() or f"kubectl {' '.join(args)} failed"
+                  )
+              payload = json.loads(result.stdout)
+              items = payload.get("items")
+              if not isinstance(items, list):
+                  raise RuntimeError(f"kubectl {' '.join(args)} returned no items list")
+              return items
+
+          devices = objects("get", "ciscodevice", "-A", optional=True)
+          configmaps = objects("get", "configmap", "-A")
+          deployments = objects("get", "deployment", "-A")
+          nodes = objects("get", "node")
+          pods = objects("get", "pod", "-A")
+          configs = objects("get", "nxosconfig", "-A", optional=True)
+          operations = objects("get", "deviceoperation", "-A", optional=True)
+          node_names = {item["metadata"]["name"] for item in nodes}
+          deployment_keys = {
+              (item["metadata"]["namespace"], item["metadata"]["name"])
+              for item in deployments
+          }
+          residues = []
+          target_names = {("cvk-system", expected_device)}
+
+          for item in devices:
+              meta = item["metadata"]
+              address = str(item.get("spec", {}).get("address", ""))
+              if address == host:
+                  target_names.add((meta["namespace"], meta["name"]))
+                  residues.append(
+                      f"CiscoDevice {meta['namespace']}/{meta['name']} targets {host}"
+                  )
+              if meta["namespace"] == "cvk-system" and meta["name"] == expected_device:
+                  residues.append(
+                      f"CiscoDevice cvk-system/{expected_device} collides with this run"
+                  )
+
+          address_line = re.compile(
+              r"(?m)^\s*address:\s*['\"]?" + re.escape(host) + r"['\"]?\s*$"
+          )
+          for item in configmaps:
+              config = item.get("data", {}).get("config.yaml", "")
+              if not address_line.search(config):
+                  continue
+              meta = item["metadata"]
+              base = meta["name"][:-7] if meta["name"].endswith("-config") else ""
+              residues.append(
+                  f"ConfigMap {meta['namespace']}/{meta['name']} embeds target {host}"
+              )
+              if base:
+                  target_names.add((meta["namespace"], base))
+
+          target_node_names = {name for _, name in target_names}
+          target_node_names.add(expected_device)
+          for item in pods:
+              meta = item["metadata"]
+              node_name = item.get("spec", {}).get("nodeName", "")
+              if node_name in target_node_names:
+                  residues.append(
+                      f"Pod {meta['namespace']}/{meta['name']} is bound to target Node {node_name}"
+                  )
+              if meta["namespace"] == "default" and meta["name"] == expected_pod:
+                  residues.append(f"Pod default/{expected_pod} collides with this run")
+
+          for item in configs:
+              meta = item["metadata"]
+              device_ref = item.get("spec", {}).get("deviceRef", {}).get("name", "")
+              if device_ref in target_node_names:
+                  residues.append(
+                      f"NXOSConfig {meta['namespace']}/{meta['name']} references target device {device_ref}"
+                  )
+              if meta["namespace"] == "cvk-system" and meta["name"] == expected_config:
+                  residues.append(
+                      f"NXOSConfig cvk-system/{expected_config} collides with this run"
+                  )
+
+          for item in operations:
+              meta = item["metadata"]
+              device_ref = item.get("spec", {}).get("deviceRef", {}).get("name", "")
+              post_collision = re.fullmatch(
+                  rf"nxos-app-post-{re.escape(upstream_sha[:8])}-[0-9]+",
+                  meta["name"],
+              )
+              if device_ref in target_node_names:
+                  residues.append(
+                      f"DeviceOperation {meta['namespace']}/{meta['name']} references target device {device_ref}"
+                  )
+              if meta["namespace"] == "cvk-system" and (
+                  meta["name"] in expected_operations or post_collision
+              ):
+                  residues.append(
+                      f"DeviceOperation cvk-system/{meta['name']} collides with this run"
+                  )
+
+          for namespace, name in sorted(target_names):
+              deployment = (namespace, name + "-vk")
+              if deployment in deployment_keys:
+                  residues.append(f"Deployment {namespace}/{name}-vk remains")
+              if name in node_names:
+                  residues.append(f"Node {name} remains")
+
+          if residues:
+              print(
+                  "NX-OS preflight refused: target is already owned on ubuntu12",
+                  file=sys.stderr,
+              )
+              for residue in sorted(set(residues)):
+                  print(f"  {residue}", file=sys.stderr)
+              raise SystemExit(1)
+          PY
+
+          # This marker distinguishes a successful ownership preflight from an
+          # inventory-only run. onExit must validate it before any Kubernetes
+          # deletion, so a refused preflight can never erase the evidence that
+          # caused the refusal.
+          AUTH_NAME="nxos-cleanup-auth-${RUN_NAME}"
+          if [ "$ALLOW_MUTATIONS" = "true" ]; then
+            AUTH_CREDENTIAL=nxos-mutator-creds
+          else
+            AUTH_CREDENTIAL=nxos-readonly-creds
+          fi
+          kubectl create -f - <<YAML
+          apiVersion: v1
+          kind: ConfigMap
+          metadata:
+            name: ${AUTH_NAME}
+            namespace: cvk-system
+            labels:
+              labci.cvk/platform: nxos
+              labci.cvk/owner: nxos-pr-test
+              labci.cvk/run-sha: ${UPSTREAM_SHA}
+          data:
+            authorized: "true"
+            run-name: "${RUN_NAME}"
+            upstream-sha: "${UPSTREAM_SHA}"
+            device-host: "${DEVICE_HOST}"
+            device-port: "${DEVICE_PORT}"
+            app-image: "${APP_IMAGE}"
+            allow-mutations: "${ALLOW_MUTATIONS}"
+            credential-secret: "${AUTH_CREDENTIAL}"
+          YAML
+          REMOTE
+
+    - name: helm-install
+      script:
+        image: alpine:3.20
+        volumeMounts:
+          - { name: ssh-key, mountPath: /keys, readOnly: true }
+          - { name: ubuntu12-known-hosts, mountPath: /known-hosts, readOnly: true }
+        command: [sh]
+        env:
+          - { name: UPSTREAM_SHA, value: "{{workflow.parameters.upstream_sha}}" }
+          - { name: RUN_NAME, value: "{{workflow.name}}" }
+          - name: INVENTORY_ENABLED
+            valueFrom: { configMapKeyRef: { name: nxos-device, key: enabled } }
+          - name: ALLOW_EXPERIMENTAL
+            value: "{{workflow.outputs.parameters.nxos-allow-experimental-release}}"
+        source: |
+          set -euo pipefail
+          [ "$INVENTORY_ENABLED" = "true" ] || {
+            echo "NX-OS inventory disabled before Helm install" >&2; exit 2;
+          }
+          apk add -q openssh-client
+          echo "$UPSTREAM_SHA" | grep -Eq '^[0-9a-f]{40}$'
+          echo "$RUN_NAME" | grep -Eq '^[a-z0-9]([-a-z0-9]*[a-z0-9])?$'
+          case "$ALLOW_EXPERIMENTAL" in true|false) ;; *) exit 2 ;; esac
+          ssh -i /keys/id_ed25519 -o StrictHostKeyChecking=yes \
+              -o UserKnownHostsFile=/known-hosts/known_hosts \
+              -o HostKeyAlgorithms=ssh-ed25519 \
+              cisco@192.0.2.39 \
+              "UPSTREAM_SHA=$UPSTREAM_SHA RUN_NAME=$RUN_NAME ALLOW_EXPERIMENTAL=$ALLOW_EXPERIMENTAL bash -s" <<'REMOTE'
+          set -euo pipefail
+          WORKDIR="$HOME/cvk-pr-${RUN_NAME}"
+          TAG="pr-${UPSTREAM_SHA:0:12}"
+          cd "$WORKDIR"
+          # The lab host deliberately has no ambient Go installation. Build a
+          # SHA-tagged test image from the repository's builder stage
+          # so live conformance runs use the exact approved source/toolchain.
+          docker build --target builder -t "cvk-nxos-test:${UPSTREAM_SHA}" .
+          docker build -t "localhost:5000/cisco-vk:${TAG}" .
+          docker push "localhost:5000/cisco-vk:${TAG}"
+          kubectl apply --server-side --force-conflicts \
+            -f charts/cisco-virtual-kubelet/crds/
+          helm upgrade --install cvk ./charts/cisco-virtual-kubelet \
+            --namespace cvk-system --create-namespace \
+            --set image.repository=localhost:5000/cisco-vk \
+            --set "image.tag=${TAG}" \
+            --set image.pullPolicy=IfNotPresent \
+            --set-string telemetry.otlp.endpoint=splunk-otel-collector-agent.default.svc.cluster.local:4317 \
+            --set telemetry.otlp.insecure=true \
+            --set-string telemetry.resourceAttributes.deployment_environment=validation \
+            --set-string telemetry.resourceAttributes.cvk_validation_cluster=ubuntu12 \
+            --set "nxos.allowExperimentalReleases=${ALLOW_EXPERIMENTAL}" \
+            --wait --timeout 3m
+          REMOTE
+
+    - name: verify-controller
+      script:
+        image: alpine:3.20
+        volumeMounts:
+          - { name: ssh-key, mountPath: /keys, readOnly: true }
+          - { name: ubuntu12-known-hosts, mountPath: /known-hosts, readOnly: true }
+        command: [sh]
+        env:
+          - name: INVENTORY_ENABLED
+            valueFrom: { configMapKeyRef: { name: nxos-device, key: enabled } }
+          - name: CREDENTIAL_SECRET
+            value: "{{workflow.outputs.parameters.nxos-credential-secret}}"
+        source: |
+          set -euo pipefail
+          [ "$INVENTORY_ENABLED" = "true" ] || {
+            echo "NX-OS inventory disabled before controller verification" >&2; exit 2;
+          }
+          case "$CREDENTIAL_SECRET" in
+            nxos-readonly-creds|nxos-mutator-creds) ;;
+            *) echo "invalid trusted NX-OS credential selector" >&2; exit 2 ;;
+          esac
+          apk add -q openssh-client
+          ssh -i /keys/id_ed25519 -o StrictHostKeyChecking=yes \
+              -o UserKnownHostsFile=/known-hosts/known_hosts \
+              -o HostKeyAlgorithms=ssh-ed25519 \
+              cisco@192.0.2.39 \
+              "CREDENTIAL_SECRET=$CREDENTIAL_SECRET bash -s" <<'REMOTE'
+          set -euo pipefail
+          kubectl -n cvk-system rollout status \
+            deploy/cvk-cisco-virtual-kubelet-controller --timeout=2m
+          kubectl api-resources | grep -q '^nxosconfigs'
+          kubectl api-resources | grep -q '^deviceoperations'
+          kubectl -n cvk-system get secret "$CREDENTIAL_SECRET" \
+            -o go-template='{{if and (index .data "username") (index .data "password")}}credential-keys-present{{else}}credential-keys-missing{{end}}{{"\n"}}' \
+            | grep -qx credential-keys-present
+          REMOTE
+
+    - name: scenario-dme-readonly
+      metadata:
+        labels:
+          cvk.cisco.io/crd: NXOSConfig
+          cvk.cisco.io/scenario-name: dme-readonly
+      script:
+        image: alpine:3.20
+        volumeMounts:
+          - { name: ssh-key, mountPath: /keys, readOnly: true }
+          - { name: ubuntu12-known-hosts, mountPath: /known-hosts, readOnly: true }
+        command: [sh]
+        env:
+          - name: INVENTORY_ENABLED
+            valueFrom: { configMapKeyRef: { name: nxos-device, key: enabled } }
+          - name: DEVICE_HOST
+            value: "{{workflow.outputs.parameters.nxos-device-host}}"
+          - name: DEVICE_PORT
+            value: "{{workflow.outputs.parameters.nxos-device-port}}"
+          - name: TLS_ENABLED
+            value: "{{workflow.outputs.parameters.nxos-tls-enabled}}"
+          - name: INSECURE_SKIP_VERIFY
+            value: "{{workflow.outputs.parameters.nxos-insecure-skip-verify}}"
+          - name: CREDENTIAL_SECRET
+            value: "{{workflow.outputs.parameters.nxos-credential-secret}}"
+          - { name: UPSTREAM_SHA, value: "{{workflow.parameters.upstream_sha}}" }
+        source: |
+          _CRD=NXOSConfig; _NAME=dme-readonly; _ST=$(date +%s)
+          echo "::cvk-scenario:: crd=${_CRD} name=${_NAME} phase=running"
+          trap '_rc=$?; _p=succeeded; [ $_rc -ne 0 ] && _p=failed; echo "::cvk-scenario:: crd=${_CRD} name=${_NAME} phase=${_p} duration=$(($(date +%s)-_ST))"' EXIT
+          set -euo pipefail
+          [ "$INVENTORY_ENABLED" = "true" ] || {
+            echo "NX-OS inventory disabled before DME read" >&2; exit 2;
+          }
+          apk add -q openssh-client
+          echo "$DEVICE_HOST" | grep -Eq '^[A-Za-z0-9][A-Za-z0-9.-]*$'
+          echo "$DEVICE_PORT" | grep -Eq '^[0-9]{1,5}$'
+          case "$TLS_ENABLED:$INSECURE_SKIP_VERIFY" in
+            true:true|true:false) ;;
+            *) echo "unsafe TLS selector combination" >&2; exit 2 ;;
+          esac
+          case "$CREDENTIAL_SECRET" in
+            nxos-readonly-creds|nxos-mutator-creds) ;;
+            *) echo "invalid trusted NX-OS credential selector" >&2; exit 2 ;;
+          esac
+          echo "$UPSTREAM_SHA" | grep -Eq '^[0-9a-f]{40}$'
+          ssh -i /keys/id_ed25519 -o StrictHostKeyChecking=yes \
+              -o UserKnownHostsFile=/known-hosts/known_hosts \
+              -o HostKeyAlgorithms=ssh-ed25519 \
+              cisco@192.0.2.39 \
+              "DEVICE_HOST=$DEVICE_HOST DEVICE_PORT=$DEVICE_PORT TLS_ENABLED=$TLS_ENABLED INSECURE_SKIP_VERIFY=$INSECURE_SKIP_VERIFY CREDENTIAL_SECRET=$CREDENTIAL_SECRET UPSTREAM_SHA=$UPSTREAM_SHA bash -s" <<'REMOTE'
+          set -euo pipefail
+          export RUN_LIVE_NXOS_CONFIG=1
+          export RUN_LIVE_NXOS_CONFIG_WRITE=0
+          export NXOS_LIVE_ADDRESS="$DEVICE_HOST"
+          export NXOS_LIVE_PORT="$DEVICE_PORT"
+          export NXOS_LIVE_TLS="$TLS_ENABLED"
+          export NXOS_LIVE_INSECURE_SKIP_VERIFY="$INSECURE_SKIP_VERIFY"
+          export NXOS_LIVE_USERNAME
+          export NXOS_LIVE_PASSWORD
+          NXOS_LIVE_USERNAME=$(kubectl -n cvk-system get secret "$CREDENTIAL_SECRET" \
+            -o jsonpath='{.data.username}' | base64 -d)
+          NXOS_LIVE_PASSWORD=$(kubectl -n cvk-system get secret "$CREDENTIAL_SECRET" \
+            -o jsonpath='{.data.password}' | base64 -d)
+          LOG=$(mktemp)
+          trap 'rm -f "$LOG"' EXIT
+          docker run --rm --network host \
+            -e RUN_LIVE_NXOS_CONFIG \
+            -e RUN_LIVE_NXOS_CONFIG_WRITE \
+            -e NXOS_LIVE_ADDRESS \
+            -e NXOS_LIVE_PORT \
+            -e NXOS_LIVE_TLS \
+            -e NXOS_LIVE_INSECURE_SKIP_VERIFY \
+            -e NXOS_LIVE_USERNAME \
+            -e NXOS_LIVE_PASSWORD \
+            "cvk-nxos-test:${UPSTREAM_SHA}" \
+            go test ./internal/drivers/nxos \
+              -run '^TestLiveNXOSConfigSmoke$' -count=1 -v \
+            2>&1 | tee "$LOG"
+          [ "$(grep -c 'Fetch(.*) ok' "$LOG")" -eq 5 ]
+          REMOTE
+
+    - name: scenario-provision-device
+      metadata:
+        labels:
+          cvk.cisco.io/crd: CiscoDevice
+          cvk.cisco.io/scenario-name: nxos-provision
+      script:
+        image: alpine:3.20
+        volumeMounts:
+          - { name: ssh-key, mountPath: /keys, readOnly: true }
+          - { name: ubuntu12-known-hosts, mountPath: /known-hosts, readOnly: true }
+        command: [sh]
+        env:
+          - name: INVENTORY_ENABLED
+            valueFrom: { configMapKeyRef: { name: nxos-device, key: enabled } }
+          - name: DEVICE_HOST
+            value: "{{workflow.outputs.parameters.nxos-device-host}}"
+          - name: DEVICE_PORT
+            value: "{{workflow.outputs.parameters.nxos-device-port}}"
+          - name: TLS_ENABLED
+            value: "{{workflow.outputs.parameters.nxos-tls-enabled}}"
+          - name: INSECURE_SKIP_VERIFY
+            value: "{{workflow.outputs.parameters.nxos-insecure-skip-verify}}"
+          - name: CREDENTIAL_SECRET
+            value: "{{workflow.outputs.parameters.nxos-credential-secret}}"
+          - { name: UPSTREAM_SHA, value: "{{workflow.parameters.upstream_sha}}" }
+        source: |
+          _CRD=CiscoDevice; _NAME=nxos-provision; _ST=$(date +%s)
+          echo "::cvk-scenario:: crd=${_CRD} name=${_NAME} phase=running"
+          trap '_rc=$?; _p=succeeded; [ $_rc -ne 0 ] && _p=failed; echo "::cvk-scenario:: crd=${_CRD} name=${_NAME} phase=${_p} duration=$(($(date +%s)-_ST))"' EXIT
+          set -euo pipefail
+          [ "$INVENTORY_ENABLED" = "true" ] || {
+            echo "NX-OS inventory disabled before CiscoDevice provision" >&2; exit 2;
+          }
+          apk add -q openssh-client
+          echo "$DEVICE_HOST" | grep -Eq '^[A-Za-z0-9][A-Za-z0-9.-]*$'
+          echo "$DEVICE_PORT" | grep -Eq '^[0-9]{1,5}$'
+          case "$TLS_ENABLED:$INSECURE_SKIP_VERIFY" in
+            true:true|true:false) ;;
+            *) echo "unsafe TLS selector combination" >&2; exit 2 ;;
+          esac
+          case "$CREDENTIAL_SECRET" in
+            nxos-readonly-creds|nxos-mutator-creds) ;;
+            *) echo "invalid trusted NX-OS credential selector" >&2; exit 2 ;;
+          esac
+          echo "$UPSTREAM_SHA" | grep -Eq '^[0-9a-f]{40}$'
+          ssh -i /keys/id_ed25519 -o StrictHostKeyChecking=yes \
+              -o UserKnownHostsFile=/known-hosts/known_hosts \
+              -o HostKeyAlgorithms=ssh-ed25519 \
+              cisco@192.0.2.39 \
+              "DEVICE_HOST=$DEVICE_HOST DEVICE_PORT=$DEVICE_PORT TLS_ENABLED=$TLS_ENABLED INSECURE_SKIP_VERIFY=$INSECURE_SKIP_VERIFY CREDENTIAL_SECRET=$CREDENTIAL_SECRET UPSTREAM_SHA=$UPSTREAM_SHA bash -s" <<'REMOTE'
+          set -euo pipefail
+          CR_NAME="nxos-pr-${UPSTREAM_SHA:0:12}"
+          DEVICE_USERNAME=$(kubectl -n cvk-system get secret "$CREDENTIAL_SECRET" \
+            -o jsonpath='{.data.username}' | base64 -d)
+          case "$DEVICE_USERNAME" in
+            ""|*[!A-Za-z0-9_.@-]*)
+              echo "selected NX-OS credential username has an unsafe manifest shape" >&2
+              exit 2
+              ;;
+          esac
+          kubectl apply -n cvk-system -f - <<YAML
+          apiVersion: cisco.vk/v1alpha1
+          kind: CiscoDevice
+          metadata:
+            name: ${CR_NAME}
+            namespace: cvk-system
+            labels:
+              labci.cvk/platform: nxos
+              labci.cvk/owner: nxos-pr-test
+              labci.cvk/run-sha: ${UPSTREAM_SHA}
+          spec:
+            driver: NXOS
+            address: "${DEVICE_HOST}"
+            port: ${DEVICE_PORT}
+            username: "${DEVICE_USERNAME}"
+            credentialSecretRef:
+              name: ${CREDENTIAL_SECRET}
+            tls:
+              enabled: ${TLS_ENABLED}
+              insecureSkipVerify: ${INSECURE_SKIP_VERIFY}
+            otel:
+              enabled: true
+              endpoint: splunk-otel-collector-agent.default.svc.cluster.local:4317
+              insecure: true
+              serviceName: cvk-validation
+              intervalSecs: 60
+              maxLinkSpans: 256
+            transport: rest
+            maxPods: 1
+            resourceLimits:
+              others:
+                maxApps: "1"
+            nxos:
+              networking:
+                interface:
+                  type: Management
+                  management:
+                    guestInterface: 0
+          YAML
+          for i in $(seq 1 60); do
+            READY=$(kubectl get node "$CR_NAME" \
+              -o jsonpath='{.status.conditions[?(@.type=="Ready")].status}' 2>/dev/null || true)
+            [ "$READY" = "True" ] && break
+            sleep 5
+          done
+          [ "$READY" = "True" ] || {
+            kubectl -n cvk-system describe ciscodevice "$CR_NAME" || true
+            exit 1
+          }
+          kubectl get node "$CR_NAME" -o wide
+          REMOTE
+
+    - name: scenario-nxosconfig-vlan
+      metadata:
+        labels:
+          cvk.cisco.io/crd: NXOSConfig
+          cvk.cisco.io/scenario-name: vlan-apply-relinquish
+      script:
+        image: alpine:3.20
+        volumeMounts:
+          - { name: ssh-key, mountPath: /keys, readOnly: true }
+          - { name: ubuntu12-known-hosts, mountPath: /known-hosts, readOnly: true }
+        command: [sh]
+        env:
+          - name: INVENTORY_ENABLED
+            valueFrom: { configMapKeyRef: { name: nxos-device, key: enabled } }
+          - name: ALLOW_MUTATIONS
+            valueFrom: { configMapKeyRef: { name: nxos-device, key: allow-mutations } }
+          - name: DEVICE_HOST
+            value: "{{workflow.outputs.parameters.nxos-device-host}}"
+          - name: DEVICE_PORT
+            value: "{{workflow.outputs.parameters.nxos-device-port}}"
+          - name: TLS_ENABLED
+            value: "{{workflow.outputs.parameters.nxos-tls-enabled}}"
+          - name: INSECURE_SKIP_VERIFY
+            value: "{{workflow.outputs.parameters.nxos-insecure-skip-verify}}"
+          - name: VLAN_ID
+            value: "{{workflow.outputs.parameters.nxos-disposable-vlan-id}}"
+          - name: CREDENTIAL_SECRET
+            value: "{{workflow.outputs.parameters.nxos-credential-secret}}"
+          - { name: UPSTREAM_SHA, value: "{{workflow.parameters.upstream_sha}}" }
+        source: |
+          _CRD=NXOSConfig; _NAME=vlan-apply-relinquish; _ST=$(date +%s)
+          echo "::cvk-scenario:: crd=${_CRD} name=${_NAME} phase=running"
+          trap '_rc=$?; _p=succeeded; [ $_rc -ne 0 ] && _p=failed; echo "::cvk-scenario:: crd=${_CRD} name=${_NAME} phase=${_p} duration=$(($(date +%s)-_ST))"' EXIT
+          set -euo pipefail
+          [ "$INVENTORY_ENABLED" = "true" ] && [ "$ALLOW_MUTATIONS" = "true" ] || {
+            echo "NX-OS inventory or mutation authorization revoked before VLAN apply" >&2; exit 2;
+          }
+          [ "$CREDENTIAL_SECRET" = "nxos-mutator-creds" ] || {
+            echo "VLAN apply requires the immutable mutator identity" >&2; exit 2;
+          }
+          apk add -q openssh-client
+          echo "$DEVICE_HOST" | grep -Eq '^[A-Za-z0-9][A-Za-z0-9.-]*$'
+          echo "$DEVICE_PORT" | grep -Eq '^[0-9]{1,5}$'
+          echo "$VLAN_ID" | grep -Eq '^[0-9]{1,4}$'
+          echo "$UPSTREAM_SHA" | grep -Eq '^[0-9a-f]{40}$'
+          case "$TLS_ENABLED:$INSECURE_SKIP_VERIFY" in
+            true:true|true:false) ;;
+            *) echo "unsafe TLS selector combination" >&2; exit 2 ;;
+          esac
+          ssh -i /keys/id_ed25519 -o StrictHostKeyChecking=yes \
+              -o UserKnownHostsFile=/known-hosts/known_hosts \
+              -o HostKeyAlgorithms=ssh-ed25519 \
+              cisco@192.0.2.39 \
+              "DEVICE_HOST=$DEVICE_HOST DEVICE_PORT=$DEVICE_PORT TLS_ENABLED=$TLS_ENABLED INSECURE_SKIP_VERIFY=$INSECURE_SKIP_VERIFY VLAN_ID=$VLAN_ID CREDENTIAL_SECRET=$CREDENTIAL_SECRET UPSTREAM_SHA=$UPSTREAM_SHA bash -s" <<'REMOTE'
+          set -euo pipefail
+          CR_NAME="nxos-pr-${UPSTREAM_SHA:0:12}"
+          CFG_NAME="nxos-vlan-${UPSTREAM_SHA:0:12}"
+          VLAN_NAME="CVK_${UPSTREAM_SHA:0:8}"
+
+          # Use the exact product transport and registered VLAN writer before
+          # and after mutation. This keeps login, cookies, DME query shape,
+          # response validation, retries, and CA trust identical to CVK.
+          export RUN_LIVE_NXOS_VLAN_PREFLIGHT=1
+          export NXOS_LIVE_RESERVED_VLAN_ID="$VLAN_ID"
+          export NXOS_LIVE_ADDRESS="$DEVICE_HOST"
+          export NXOS_LIVE_PORT="$DEVICE_PORT"
+          export NXOS_LIVE_TLS="$TLS_ENABLED"
+          export NXOS_LIVE_INSECURE_SKIP_VERIFY="$INSECURE_SKIP_VERIFY"
+          export NXOS_LIVE_USERNAME
+          export NXOS_LIVE_PASSWORD
+          NXOS_LIVE_USERNAME=$(kubectl -n cvk-system get secret "$CREDENTIAL_SECRET" \
+            -o jsonpath='{.data.username}' | base64 -d)
+          NXOS_LIVE_PASSWORD=$(kubectl -n cvk-system get secret "$CREDENTIAL_SECRET" \
+            -o jsonpath='{.data.password}' | base64 -d)
+          PROBE_LOG=$(mktemp)
+          trap 'rm -f "$PROBE_LOG"' EXIT
+          require_vlan_absent() {
+            : > "$PROBE_LOG"
+            docker run --rm --network host \
+              -e RUN_LIVE_NXOS_VLAN_PREFLIGHT \
+              -e NXOS_LIVE_RESERVED_VLAN_ID \
+              -e NXOS_LIVE_ADDRESS \
+              -e NXOS_LIVE_PORT \
+              -e NXOS_LIVE_TLS \
+              -e NXOS_LIVE_INSECURE_SKIP_VERIFY \
+              -e NXOS_LIVE_USERNAME \
+              -e NXOS_LIVE_PASSWORD \
+              "cvk-nxos-test:${UPSTREAM_SHA}" \
+              go test -count=1 -v ./internal/drivers/nxos \
+                -run '^TestLiveNXOSReservedVLANAbsent$' \
+              2>&1 | tee "$PROBE_LOG"
+            grep -Fq "CVK_NXOS_RESERVED_VLAN_ABSENT=${VLAN_ID}" "$PROBE_LOG"
+          }
+          require_vlan_absent
+
+          kubectl apply -n cvk-system -f - <<YAML
+          apiVersion: config.cisco.vk/v1alpha1
+          kind: NXOSConfig
+          metadata:
+            name: ${CFG_NAME}
+            namespace: cvk-system
+            labels:
+              labci.cvk/platform: nxos
+              labci.cvk/owner: nxos-pr-test
+              labci.cvk/run-sha: ${UPSTREAM_SHA}
+          spec:
+            deviceRef:
+              name: ${CR_NAME}
+            managedFamilies:
+              - vlan
+            driftPolicy: revert
+            driftDetectInterval: 5m
+            pruneOnRelinquish: true
+            source:
+              inline:
+                vlan:
+                  vlans:
+                    - id: ${VLAN_ID}
+                      name: ${VLAN_NAME}
+          YAML
+          for i in $(seq 1 72); do
+            PHASE=$(kubectl -n cvk-system get nxosconfig "$CFG_NAME" \
+              -o jsonpath='{.status.phase}' 2>/dev/null || true)
+            echo "NXOSConfig phase=${PHASE:-Pending} ($i/72)"
+            [ "$PHASE" = "InSync" ] && break
+            [ "$PHASE" = "Failed" ] && {
+              kubectl -n cvk-system describe nxosconfig "$CFG_NAME"
+              exit 1
+            }
+            sleep 5
+          done
+          [ "$PHASE" = "InSync" ] || {
+            kubectl -n cvk-system describe nxosconfig "$CFG_NAME"
+            exit 1
+          }
+          kubectl -n cvk-system get nxosconfig "$CFG_NAME" -o yaml
+
+          # Deletion is part of the gate: pruneOnRelinquish retains the CR's
+          # finalizer until its previously owned VLAN is removed and verified.
+          kubectl -n cvk-system delete nxosconfig "$CFG_NAME" \
+            --wait=true --timeout=5m
+          require_vlan_absent
+          echo "reserved VLAN ${VLAN_ID} is absent after NXOSConfig relinquish"
+          REMOTE
+
+    - name: scenario-deviceop-show
+      metadata:
+        labels:
+          cvk.cisco.io/crd: DeviceOperation
+          cvk.cisco.io/scenario-name: nxos-show-command
+      script:
+        image: alpine:3.20
+        volumeMounts:
+          - { name: ssh-key, mountPath: /keys, readOnly: true }
+          - { name: ubuntu12-known-hosts, mountPath: /known-hosts, readOnly: true }
+        command: [sh]
+        env:
+          - name: INVENTORY_ENABLED
+            valueFrom: { configMapKeyRef: { name: nxos-device, key: enabled } }
+          - { name: UPSTREAM_SHA, value: "{{workflow.parameters.upstream_sha}}" }
+        source: |
+          _CRD=DeviceOperation; _NAME=nxos-show-command; _ST=$(date +%s)
+          echo "::cvk-scenario:: crd=${_CRD} name=${_NAME} phase=running"
+          trap '_rc=$?; _p=succeeded; [ $_rc -ne 0 ] && _p=failed; echo "::cvk-scenario:: crd=${_CRD} name=${_NAME} phase=${_p} duration=$(($(date +%s)-_ST))"' EXIT
+          set -euo pipefail
+          [ "$INVENTORY_ENABLED" = "true" ] || {
+            echo "NX-OS inventory disabled before DeviceOperation" >&2; exit 2;
+          }
+          apk add -q openssh-client
+          echo "$UPSTREAM_SHA" | grep -Eq '^[0-9a-f]{40}$'
+          ssh -i /keys/id_ed25519 -o StrictHostKeyChecking=yes \
+              -o UserKnownHostsFile=/known-hosts/known_hosts \
+              -o HostKeyAlgorithms=ssh-ed25519 \
+              cisco@192.0.2.39 "UPSTREAM_SHA=$UPSTREAM_SHA bash -s" <<'REMOTE'
+          set -euo pipefail
+          CR_NAME="nxos-pr-${UPSTREAM_SHA:0:12}"
+          OP_NAME="nxos-show-${UPSTREAM_SHA:0:12}"
+          kubectl apply -n cvk-system -f - <<YAML
+          apiVersion: ops.cisco.vk/v1alpha1
+          kind: DeviceOperation
+          metadata:
+            name: ${OP_NAME}
+            namespace: cvk-system
+            labels:
+              labci.cvk/platform: nxos
+              labci.cvk/owner: nxos-pr-test
+              labci.cvk/run-sha: ${UPSTREAM_SHA}
+          spec:
+            deviceRef:
+              name: ${CR_NAME}
+            operation:
+              kind: ShowCommand
+              commands:
+                - show version
+            ttlSecondsAfterFinished: 600
+          YAML
+          for i in $(seq 1 36); do
+            PHASE=$(kubectl -n cvk-system get deviceoperation "$OP_NAME" \
+              -o jsonpath='{.status.phase}' 2>/dev/null || true)
+            echo "DeviceOperation phase=${PHASE:-Pending} ($i/36)"
+            [ "$PHASE" = "Succeeded" ] && break
+            [ "$PHASE" = "Failed" ] && {
+              kubectl -n cvk-system describe deviceoperation "$OP_NAME"
+              exit 1
+            }
+            sleep 5
+          done
+          [ "$PHASE" = "Succeeded" ] || exit 1
+          OUT=$(kubectl -n cvk-system get deviceoperation "$OP_NAME" \
+            -o jsonpath='{.status.outputs[0].output}')
+          [ -n "$OUT" ]
+          echo "show version returned ${#OUT} bytes"
+          REMOTE
+
+    - name: scenario-apphosting-primary
+      metadata:
+        labels:
+          cvk.cisco.io/crd: CiscoDevice
+          cvk.cisco.io/scenario-name: nxos-apphosting-primary
+      script:
+        image: alpine:3.20
+        volumeMounts:
+          - { name: ssh-key, mountPath: /keys, readOnly: true }
+          - { name: ubuntu12-known-hosts, mountPath: /known-hosts, readOnly: true }
+        command: [sh]
+        env:
+          - name: INVENTORY_ENABLED
+            valueFrom: { configMapKeyRef: { name: nxos-device, key: enabled } }
+          - name: ALLOW_MUTATIONS
+            valueFrom: { configMapKeyRef: { name: nxos-device, key: allow-mutations } }
+          - name: APP_IMAGE
+            value: "{{workflow.outputs.parameters.nxos-app-image}}"
+          - name: CREDENTIAL_SECRET
+            value: "{{workflow.outputs.parameters.nxos-credential-secret}}"
+          - { name: UPSTREAM_SHA, value: "{{workflow.parameters.upstream_sha}}" }
+        source: |
+          _CRD=CiscoDevice; _NAME=nxos-apphosting-primary; _ST=$(date +%s)
+          echo "::cvk-scenario:: crd=${_CRD} name=${_NAME} phase=running"
+          trap '_rc=$?; _p=succeeded; [ $_rc -ne 0 ] && _p=failed; echo "::cvk-scenario:: crd=${_CRD} name=${_NAME} phase=${_p} duration=$(($(date +%s)-_ST))"' EXIT
+          set -euo pipefail
+          [ "$INVENTORY_ENABLED" = "true" ] && [ "$ALLOW_MUTATIONS" = "true" ] || {
+            echo "NX-OS inventory or mutation authorization revoked before app hosting" >&2; exit 2;
+          }
+          [ "$CREDENTIAL_SECRET" = "nxos-mutator-creds" ] || {
+            echo "app hosting requires the immutable mutator identity" >&2; exit 2;
+          }
+          apk add -q openssh-client
+          echo "$APP_IMAGE" | grep -Eq '^[A-Za-z0-9][A-Za-z0-9._:/@+-]*$'
+          echo "$UPSTREAM_SHA" | grep -Eq '^[0-9a-f]{40}$'
+          ssh -i /keys/id_ed25519 -o StrictHostKeyChecking=yes \
+              -o UserKnownHostsFile=/known-hosts/known_hosts \
+              -o HostKeyAlgorithms=ssh-ed25519 \
+              cisco@192.0.2.39 \
+              "APP_IMAGE=$APP_IMAGE UPSTREAM_SHA=$UPSTREAM_SHA bash -s" <<'REMOTE'
+          set -euo pipefail
+          CR_NAME="nxos-pr-${UPSTREAM_SHA:0:12}"
+          POD_NAME="lab-ci-nxos-${UPSTREAM_SHA:0:12}"
+          PRECHECK_NAME="nxos-app-pre-${UPSTREAM_SHA:0:12}"
+
+          # Never adopt or overwrite an orphaned CVK app. The device semaphore
+          # excludes another sanctioned NX-OS run, so any matching app is
+          # stale state that requires explicit operator investigation.
+          kubectl apply -n cvk-system -f - <<YAML
+          apiVersion: ops.cisco.vk/v1alpha1
+          kind: DeviceOperation
+          metadata:
+            name: ${PRECHECK_NAME}
+            namespace: cvk-system
+            labels:
+              labci.cvk/platform: nxos
+              labci.cvk/owner: nxos-pr-test
+              labci.cvk/run-sha: ${UPSTREAM_SHA}
+          spec:
+            deviceRef:
+              name: ${CR_NAME}
+            operation:
+              kind: ShowCommand
+              commands:
+                - show app-hosting list
+            ttlSecondsAfterFinished: 600
+          YAML
+          kubectl -n cvk-system wait --for=jsonpath='{.status.phase}'=Succeeded \
+            "deviceoperation/${PRECHECK_NAME}" --timeout=3m
+          PRECHECK_OUT=$(kubectl -n cvk-system get deviceoperation "$PRECHECK_NAME" \
+            -o jsonpath='{.status.outputs[0].output}')
+          APP_LIST_FILE=$(mktemp)
+          trap 'rm -f "$APP_LIST_FILE"' EXIT
+          printf '%s\n' "$PRECHECK_OUT" > "$APP_LIST_FILE"
+          python3 - "$APP_LIST_FILE" <<'PY'
+          import re
+          import sys
+
+          lines = [line.rstrip() for line in open(sys.argv[1], encoding="utf-8")]
+          if len(lines) < 2 or not re.fullmatch(r"\s*App id\s+State\s*", lines[0]):
+              raise SystemExit("unrecognized show app-hosting list header")
+          if not re.fullmatch(r"-{10,}", lines[1].strip()):
+              raise SystemExit("unrecognized show app-hosting list separator")
+          rows = [line for line in lines[2:] if line.strip()]
+          valid_states = {
+              "DEPLOYED", "ACTIVATED", "RUNNING", "STOPPED",
+              "INSTALLING", "UNINSTALLED", "DEACTIVATED",
+          }
+          for row in rows:
+              fields = row.rsplit(None, 1)
+              if len(fields) != 2 or fields[1].upper() not in valid_states:
+                  raise SystemExit("unrecognized show app-hosting list row")
+          if rows:
+              raise SystemExit("pre-existing app-hosting allocation found; exclusive one-slot canary refused")
+          print("app-hosting list parsed successfully with zero allocations")
+          PY
+          kubectl -n cvk-system delete deviceoperation "$PRECHECK_NAME" \
+            --ignore-not-found --wait=false
+
+          kubectl apply -n default -f - <<YAML
+          apiVersion: v1
+          kind: Pod
+          metadata:
+            name: ${POD_NAME}
+            namespace: default
+            labels:
+              labci.cvk/platform: nxos
+              labci.cvk/owner: nxos-pr-test
+              labci.cvk/run-sha: ${UPSTREAM_SHA}
+            annotations:
+              cisco.io/apphost-package-timeout: "10m"
+          spec:
+            nodeName: ${CR_NAME}
+            restartPolicy: Never
+            tolerations:
+              - key: virtual-kubelet.io/provider
+                operator: Exists
+              - key: node.kubernetes.io/not-ready
+                operator: Exists
+              - key: node.kubernetes.io/unreachable
+                operator: Exists
+            containers:
+              - name: smoke
+                image: "${APP_IMAGE}"
+                imagePullPolicy: Never
+          YAML
+          kubectl -n default wait --for=condition=Ready \
+            "pod/${POD_NAME}" --timeout=15m
+          kubectl -n default get pod "$POD_NAME" -o wide
+          REMOTE
+
+    - name: scenario-restart
+      metadata:
+        labels:
+          cvk.cisco.io/crd: CiscoDevice
+          cvk.cisco.io/scenario-name: nxos-restart-resilience
+      script:
+        image: alpine:3.20
+        volumeMounts:
+          - { name: ssh-key, mountPath: /keys, readOnly: true }
+          - { name: ubuntu12-known-hosts, mountPath: /known-hosts, readOnly: true }
+        command: [sh]
+        env:
+          - name: INVENTORY_ENABLED
+            valueFrom: { configMapKeyRef: { name: nxos-device, key: enabled } }
+          - name: ALLOW_MUTATIONS
+            valueFrom: { configMapKeyRef: { name: nxos-device, key: allow-mutations } }
+          - { name: UPSTREAM_SHA, value: "{{workflow.parameters.upstream_sha}}" }
+        source: |
+          _CRD=CiscoDevice; _NAME=nxos-restart-resilience; _ST=$(date +%s)
+          echo "::cvk-scenario:: crd=${_CRD} name=${_NAME} phase=running"
+          trap '_rc=$?; _p=succeeded; [ $_rc -ne 0 ] && _p=failed; echo "::cvk-scenario:: crd=${_CRD} name=${_NAME} phase=${_p} duration=$(($(date +%s)-_ST))"' EXIT
+          set -euo pipefail
+          [ "$INVENTORY_ENABLED" = "true" ] && [ "$ALLOW_MUTATIONS" = "true" ] || {
+            echo "NX-OS inventory or mutation authorization revoked before restart test" >&2; exit 2;
+          }
+          apk add -q openssh-client
+          echo "$UPSTREAM_SHA" | grep -Eq '^[0-9a-f]{40}$'
+          ssh -i /keys/id_ed25519 -o StrictHostKeyChecking=yes \
+              -o UserKnownHostsFile=/known-hosts/known_hosts \
+              -o HostKeyAlgorithms=ssh-ed25519 \
+              cisco@192.0.2.39 "UPSTREAM_SHA=$UPSTREAM_SHA bash -s" <<'REMOTE'
+          set -euo pipefail
+          POD_NAME="lab-ci-nxos-${UPSTREAM_SHA:0:12}"
+          UID_BEFORE=$(kubectl -n default get pod "$POD_NAME" -o jsonpath='{.metadata.uid}')
+          kubectl -n cvk-system rollout restart \
+            deploy/cvk-cisco-virtual-kubelet-controller
+          kubectl -n cvk-system rollout status \
+            deploy/cvk-cisco-virtual-kubelet-controller --timeout=3m
+          sleep 15
+          UID_AFTER=$(kubectl -n default get pod "$POD_NAME" -o jsonpath='{.metadata.uid}')
+          [ "$UID_BEFORE" = "$UID_AFTER" ] || {
+            echo "Pod UID changed across controller restart" >&2
+            exit 1
+          }
+          kubectl -n default wait --for=condition=Ready \
+            "pod/${POD_NAME}" --timeout=3m
+          REMOTE
+
+    - name: scenario-apphosting-delete
+      metadata:
+        labels:
+          cvk.cisco.io/crd: CiscoDevice
+          cvk.cisco.io/scenario-name: nxos-apphosting-delete
+      script:
+        image: alpine:3.20
+        volumeMounts:
+          - { name: ssh-key, mountPath: /keys, readOnly: true }
+          - { name: ubuntu12-known-hosts, mountPath: /known-hosts, readOnly: true }
+        command: [sh]
+        env:
+          - name: INITIAL_ALLOW_MUTATIONS
+            value: "{{workflow.outputs.parameters.nxos-allow-mutations}}"
+          - { name: UPSTREAM_SHA, value: "{{workflow.parameters.upstream_sha}}" }
+        source: |
+          _CRD=CiscoDevice; _NAME=nxos-apphosting-delete; _ST=$(date +%s)
+          echo "::cvk-scenario:: crd=${_CRD} name=${_NAME} phase=running"
+          trap '_rc=$?; _p=succeeded; [ $_rc -ne 0 ] && _p=failed; echo "::cvk-scenario:: crd=${_CRD} name=${_NAME} phase=${_p} duration=$(($(date +%s)-_ST))"' EXIT
+          set -euo pipefail
+          [ "$INITIAL_ALLOW_MUTATIONS" = "true" ] || {
+            echo "NX-OS app teardown lacks immutable start authorization" >&2; exit 2;
+          }
+          apk add -q openssh-client
+          echo "$UPSTREAM_SHA" | grep -Eq '^[0-9a-f]{40}$'
+          ssh -i /keys/id_ed25519 -o StrictHostKeyChecking=yes \
+              -o UserKnownHostsFile=/known-hosts/known_hosts \
+              -o HostKeyAlgorithms=ssh-ed25519 \
+              cisco@192.0.2.39 "UPSTREAM_SHA=$UPSTREAM_SHA bash -s" <<'REMOTE'
+          set -euo pipefail
+          CR_NAME="nxos-pr-${UPSTREAM_SHA:0:12}"
+          POD_NAME="lab-ci-nxos-${UPSTREAM_SHA:0:12}"
+          kubectl -n default delete pod "$POD_NAME" --wait=true --timeout=10m
+          kubectl -n default wait --for=delete "pod/${POD_NAME}" --timeout=30s
+
+          # Provider deletion must leave no CVK-owned app behind. Poll through
+          # the auditable DeviceOperation path because NX-OS cleanup may lag
+          # briefly behind Kubernetes object deletion.
+          APP_LIST_FILE=$(mktemp)
+          trap 'rm -f "$APP_LIST_FILE"' EXIT
+          for i in $(seq 1 24); do
+            OP_NAME="nxos-app-post-${UPSTREAM_SHA:0:8}-${i}"
+            kubectl apply -n cvk-system -f - <<YAML
+          apiVersion: ops.cisco.vk/v1alpha1
+          kind: DeviceOperation
+          metadata:
+            name: ${OP_NAME}
+            namespace: cvk-system
+            labels:
+              labci.cvk/platform: nxos
+              labci.cvk/owner: nxos-pr-test
+              labci.cvk/run-sha: ${UPSTREAM_SHA}
+          spec:
+            deviceRef:
+              name: ${CR_NAME}
+            operation:
+              kind: ShowCommand
+              commands:
+                - show app-hosting list
+            ttlSecondsAfterFinished: 600
+          YAML
+            kubectl -n cvk-system wait --for=jsonpath='{.status.phase}'=Succeeded \
+              "deviceoperation/${OP_NAME}" --timeout=90s
+            OUT=$(kubectl -n cvk-system get deviceoperation "$OP_NAME" \
+              -o jsonpath='{.status.outputs[0].output}')
+            kubectl -n cvk-system delete deviceoperation "$OP_NAME" \
+              --ignore-not-found --wait=false
+            printf '%s\n' "$OUT" > "$APP_LIST_FILE"
+            if python3 - "$APP_LIST_FILE" <<'PY'
+          import re
+          import sys
+
+          lines = [line.rstrip() for line in open(sys.argv[1], encoding="utf-8")]
+          if len(lines) < 2 or not re.fullmatch(r"\s*App id\s+State\s*", lines[0]):
+              raise SystemExit("unrecognized show app-hosting list header")
+          if not re.fullmatch(r"-{10,}", lines[1].strip()):
+              raise SystemExit("unrecognized show app-hosting list separator")
+          rows = [line for line in lines[2:] if line.strip()]
+          valid_states = {
+              "DEPLOYED", "ACTIVATED", "RUNNING", "STOPPED",
+              "INSTALLING", "UNINSTALLED", "DEACTIVATED",
+          }
+          for row in rows:
+              fields = row.rsplit(None, 1)
+              if len(fields) != 2 or fields[1].upper() not in valid_states:
+                  raise SystemExit("unrecognized show app-hosting list row")
+          if rows:
+              raise SystemExit(3)
+          print("app-hosting list parsed successfully with zero allocations")
+          PY
+            then
+              echo "NX-OS app-hosting deletion verified"
+              exit 0
+            else
+              parser_rc=$?
+            fi
+            [ "$parser_rc" -eq 3 ] || {
+              echo "NX-OS app-hosting deletion returned an unrecognized response" >&2
+              exit "$parser_rc"
+            }
+            echo "CVK app still present after deletion ($i/24)"
+            sleep 10
+          done
+          echo "CVK app remained on NX-OS after provider deletion" >&2
+          exit 1
+          REMOTE
+
+    - name: cleanup
+      # Exit handlers are exempt from the workflow-level deadline. Bound this
+      # pod independently so a broken package mirror or SSH session cannot
+      # retain both hardware semaphores forever.
+      activeDeadlineSeconds: 3000
+      script:
+        image: alpine:3.20
+        volumeMounts:
+          - { name: ssh-key, mountPath: /keys, readOnly: true }
+          - { name: ubuntu12-known-hosts, mountPath: /known-hosts, readOnly: true }
+        command: [sh]
+        env:
+          - { name: UPSTREAM_SHA, value: "{{workflow.parameters.upstream_sha}}" }
+          - { name: RUN_NAME, value: "{{workflow.name}}" }
+          - { name: WORKFLOW_STATUS, value: "{{workflow.status}}" }
+          - { name: CLEANUP_ARMED, value: "{{workflow.outputs.parameters.nxos-cleanup-armed}}" }
+          - { name: INITIAL_ALLOW_MUTATIONS, value: "{{workflow.outputs.parameters.nxos-allow-mutations}}" }
+          - { name: DEVICE_HOST, value: "{{workflow.outputs.parameters.nxos-device-host}}" }
+          - { name: DEVICE_PORT, value: "{{workflow.outputs.parameters.nxos-device-port}}" }
+          - { name: TLS_ENABLED, value: "{{workflow.outputs.parameters.nxos-tls-enabled}}" }
+          - { name: INSECURE_SKIP_VERIFY, value: "{{workflow.outputs.parameters.nxos-insecure-skip-verify}}" }
+          - { name: VLAN_ID, value: "{{workflow.outputs.parameters.nxos-disposable-vlan-id}}" }
+          - { name: APP_IMAGE, value: "{{workflow.outputs.parameters.nxos-app-image}}" }
+          - { name: CREDENTIAL_SECRET, value: "{{workflow.outputs.parameters.nxos-credential-secret}}" }
+          - name: LIVE_INVENTORY_ENABLED
+            valueFrom:
+              configMapKeyRef:
+                name: nxos-device
+                key: enabled
+                optional: true
+          - name: LIVE_ALLOW_MUTATIONS
+            valueFrom:
+              configMapKeyRef:
+                name: nxos-device
+                key: allow-mutations
+                optional: true
+        source: |
+          if [ "$CLEANUP_ARMED" != "true" ]; then
+            echo "NX-OS cleanup was not armed by a validated inventory; no SSH action"
+            exit 0
+          fi
+          LIVE_INVENTORY_ENABLED=${LIVE_INVENTORY_ENABLED:-missing}
+          LIVE_ALLOW_MUTATIONS=${LIVE_ALLOW_MUTATIONS:-missing}
+          set -u
+          apk add -q openssh-client
+          echo "$UPSTREAM_SHA" | grep -Eq '^[0-9a-f]{40}$' || exit 2
+          echo "$RUN_NAME" | grep -Eq '^[a-z0-9]([-a-z0-9]*[a-z0-9])?$' || exit 2
+          echo "$DEVICE_HOST" | grep -Eq '^[A-Za-z0-9][A-Za-z0-9.-]*$' || exit 2
+          echo "$DEVICE_PORT" | grep -Eq '^[0-9]{1,5}$' || exit 2
+          echo "$VLAN_ID" | grep -Eq '^[0-9]{1,4}$' || exit 2
+          [ "$APP_IMAGE" = "bootflash:/hello-app.iosxe.tar" ] || exit 2
+          case "$INITIAL_ALLOW_MUTATIONS" in true|false) ;; *) exit 2 ;; esac
+          case "$TLS_ENABLED:$INSECURE_SKIP_VERIFY" in
+            true:false) ;;
+            *) echo "cleanup requires the immutable verified-TLS selectors" >&2; exit 2 ;;
+          esac
+          case "$CREDENTIAL_SECRET" in
+            nxos-readonly-creds|nxos-mutator-creds) ;;
+            *) echo "cleanup received an invalid credential selector" >&2; exit 2 ;;
+          esac
+          if [ "$LIVE_INVENTORY_ENABLED:$LIVE_ALLOW_MUTATIONS" != \
+               "true:$INITIAL_ALLOW_MUTATIONS" ]; then
+            echo "NX-OS live inventory changed during the run; immutable start authorization governs teardown"
+          fi
+          CR_NAME="nxos-pr-${UPSTREAM_SHA:0:12}"
+          POD_NAME="lab-ci-nxos-${UPSTREAM_SHA:0:12}"
+          CFG_NAME="nxos-vlan-${UPSTREAM_SHA:0:12}"
+          OP_NAME="nxos-show-${UPSTREAM_SHA:0:12}"
+
+          run_ssh() {
+            seconds=$1
+            shift
+            timeout "$seconds" ssh -i /keys/id_ed25519 \
+              -o StrictHostKeyChecking=yes \
+              -o UserKnownHostsFile=/known-hosts/known_hosts \
+              -o HostKeyAlgorithms=ssh-ed25519 \
+              -o ConnectTimeout=10 -o ServerAliveInterval=15 \
+              -o ServerAliveCountMax=3 cisco@192.0.2.39 "$@" \
+              || echo "  ! cleanup command failed or timed out after ${seconds}s"
+          }
+
+          if [ "$WORKFLOW_STATUS" != "Succeeded" ]; then
+            echo "=== NX-OS diagnostics (workflow: $WORKFLOW_STATUS) ==="
+            run_ssh 30 "kubectl get nodes -o wide"
+            run_ssh 30 "kubectl get pods -A -o wide"
+            run_ssh 30 "kubectl get ciscodevices,nxosconfigs,deviceoperations -A -o wide"
+            run_ssh 30 "kubectl -n cvk-system describe ciscodevice $CR_NAME"
+            run_ssh 30 "kubectl -n cvk-system describe nxosconfig $CFG_NAME"
+            run_ssh 30 "kubectl -n cvk-system describe deviceoperation $OP_NAME"
+            run_ssh 60 "kubectl -n cvk-system logs deploy/cvk-cisco-virtual-kubelet-controller --tail=400"
+            run_ssh 90 "for p in \$(kubectl -n cvk-system get pods -o name); do echo ====\$p====; kubectl -n cvk-system logs \$p --all-containers --tail=250 2>&1 | tail -250; done"
+            run_ssh 30 "kubectl get events -A --sort-by=.lastTimestamp | tail -100"
+            echo "=== end NX-OS diagnostics ==="
+          fi
+
+          teardown_rc=0
+          timeout 2100 ssh -i /keys/id_ed25519 \
+            -o StrictHostKeyChecking=yes \
+            -o UserKnownHostsFile=/known-hosts/known_hosts \
+            -o HostKeyAlgorithms=ssh-ed25519 \
+            -o ConnectTimeout=10 -o ServerAliveInterval=15 \
+            -o ServerAliveCountMax=3 cisco@192.0.2.39 \
+            "UPSTREAM_SHA=$UPSTREAM_SHA RUN_NAME=$RUN_NAME ALLOW_MUTATIONS=$INITIAL_ALLOW_MUTATIONS DEVICE_HOST=$DEVICE_HOST DEVICE_PORT=$DEVICE_PORT TLS_ENABLED=$TLS_ENABLED INSECURE_SKIP_VERIFY=$INSECURE_SKIP_VERIFY VLAN_ID=$VLAN_ID APP_IMAGE=$APP_IMAGE CREDENTIAL_SECRET=$CREDENTIAL_SECRET bash -s" <<'REMOTE' || teardown_rc=$?
+          set -uo pipefail
+          CR_NAME="nxos-pr-${UPSTREAM_SHA:0:12}"
+          POD_NAME="lab-ci-nxos-${UPSTREAM_SHA:0:12}"
+          CFG_NAME="nxos-vlan-${UPSTREAM_SHA:0:12}"
+          APP_AUDIT_NAME="nxos-cleanup-app-${UPSTREAM_SHA:0:12}"
+          AUTH_NAME="nxos-cleanup-auth-${RUN_NAME}"
+          RUN_SELECTOR="labci.cvk/platform=nxos,labci.cvk/owner=nxos-pr-test,labci.cvk/run-sha=${UPSTREAM_SHA}"
+          failures=0
+
+          # onExit is installed for inventory failures too. Require the exact
+          # marker written only after the ownership preflight completed, then
+          # revalidate every current-run object before deleting by label.
+          if ! python3 - "$DEVICE_HOST" "$DEVICE_PORT" "$ALLOW_MUTATIONS" "$VLAN_ID" "$APP_IMAGE" "$UPSTREAM_SHA" "$RUN_NAME" "$CREDENTIAL_SECRET" <<'PY'
+          import base64
+          import datetime
+          import json
+          import re
+          import subprocess
+          import sys
+
+          (
+              host,
+              port_raw,
+              allow_mutations,
+              vlan_id_raw,
+              app_image,
+              upstream_sha,
+              run_name,
+              credential_secret,
+          ) = sys.argv[1:]
+          port = int(port_raw)
+          vlan_id = int(vlan_id_raw)
+          suffix = upstream_sha[:12]
+          selector = (
+              "labci.cvk/platform=nxos,labci.cvk/owner=nxos-pr-test,"
+              f"labci.cvk/run-sha={upstream_sha}"
+          )
+          expected_labels = {
+              "labci.cvk/platform": "nxos",
+              "labci.cvk/owner": "nxos-pr-test",
+              "labci.cvk/run-sha": upstream_sha,
+          }
+          traceparent_re = re.compile(
+              r"^00-([0-9a-f]{32})-([0-9a-f]{16})-(0[0-3])$"
+          )
+          lifecycle_re = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:/@+\-]{0,127}$")
+          tracestate_re = re.compile(r"^[A-Za-z0-9_*/@.=,:+\-]{1,512}$")
+          correlation_required = {
+              "cisco.vk/traceparent",
+              "cisco.vk/trace-window-end",
+              "cisco.vk/lifecycle-id",
+          }
+          correlation_optional = {
+              "cisco.vk/tracestate",
+              "cisco.vk/upstream-traceparent",
+          }
+          correlation_keys = correlation_required | correlation_optional
+          problems = []
+
+          def valid_traceparent(value):
+              match = traceparent_re.fullmatch(value or "")
+              return bool(
+                  match
+                  and match.group(1) != "0" * 32
+                  and match.group(2) != "0" * 16
+              )
+
+          def checked_correlation_annotations(annotations, object_name):
+              values = {
+                  key: str(annotations[key])
+                  for key in correlation_keys
+                  if key in annotations
+              }
+              if not values:
+                  return {}
+              if not correlation_required.issubset(values):
+                  problems.append(f"{object_name} has an incomplete lifecycle carrier set")
+              if not valid_traceparent(values.get("cisco.vk/traceparent", "")):
+                  problems.append(f"{object_name} has an invalid traceparent")
+              upstream = values.get("cisco.vk/upstream-traceparent", "")
+              if upstream and not valid_traceparent(upstream):
+                  problems.append(f"{object_name} has an invalid upstream traceparent")
+              lifecycle = values.get("cisco.vk/lifecycle-id", "")
+              if lifecycle_re.fullmatch(lifecycle) is None:
+                  problems.append(f"{object_name} has an invalid lifecycle ID")
+              tracestate = values.get("cisco.vk/tracestate", "")
+              if tracestate and tracestate_re.fullmatch(tracestate) is None:
+                  problems.append(f"{object_name} has an invalid tracestate")
+              try:
+                  datetime.datetime.strptime(
+                      values.get("cisco.vk/trace-window-end", ""),
+                      "%Y-%m-%dT%H:%M:%SZ",
+                  )
+              except ValueError:
+                  problems.append(f"{object_name} has an invalid trace window")
+              return values
+
+          def kubectl_json(args):
+              result = subprocess.run(
+                  ["kubectl", *args, "-o", "json"],
+                  stdout=subprocess.PIPE,
+                  stderr=subprocess.PIPE,
+                  text=True,
+              )
+              if result.returncode != 0:
+                  raise RuntimeError(
+                      result.stderr.strip() or f"kubectl {' '.join(args)} failed"
+                  )
+              return json.loads(result.stdout)
+
+          def selected(kind):
+              payload = kubectl_json(["get", kind, "-A", "-l", selector])
+              items = payload.get("items")
+              if not isinstance(items, list):
+                  raise RuntimeError(f"kubectl get {kind} returned no items list")
+              return items
+
+          def exact_or_none(kind, namespace, name):
+              result = subprocess.run(
+                  ["kubectl", "-n", namespace, "get", kind, name, "-o", "json"],
+                  stdout=subprocess.PIPE,
+                  stderr=subprocess.PIPE,
+                  text=True,
+              )
+              if result.returncode == 0:
+                  return json.loads(result.stdout)
+              if "NotFound" in result.stderr or "not found" in result.stderr:
+                  return None
+              raise RuntimeError(
+                  result.stderr.strip() or f"kubectl get {kind} {namespace}/{name} failed"
+              )
+
+          def append_exact(items, item):
+              if item is None:
+                  return
+              uid = item.get("metadata", {}).get("uid", "")
+              if not any(existing.get("metadata", {}).get("uid", "") == uid for existing in items):
+                  items.append(item)
+
+          authorization = kubectl_json(
+              ["-n", "cvk-system", "get", "configmap", f"nxos-cleanup-auth-{run_name}"]
+          )
+          auth_meta = authorization.get("metadata", {})
+          auth_annotations = auth_meta.get("annotations", {})
+          auth_correlation = checked_correlation_annotations(
+              auth_annotations,
+              f"ConfigMap cvk-system/nxos-cleanup-auth-{run_name}",
+          )
+          expected_auth_data = {
+              "authorized": "true",
+              "run-name": run_name,
+              "upstream-sha": upstream_sha,
+              "device-host": host,
+              "device-port": port_raw,
+              "app-image": app_image,
+              "allow-mutations": allow_mutations,
+              "credential-secret": credential_secret,
+          }
+          if (
+              auth_meta.get("namespace") != "cvk-system"
+              or auth_meta.get("name") != f"nxos-cleanup-auth-{run_name}"
+              or auth_meta.get("labels", {}) != expected_labels
+              or set(auth_annotations) != set(auth_correlation)
+              or not correlation_required.issubset(auth_correlation)
+              or authorization.get("data", {}) != expected_auth_data
+          ):
+              problems.append("cleanup authorization marker does not match this immutable run")
+
+          pods = selected("pod")
+          configs = selected("nxosconfig")
+          operations = selected("deviceoperation")
+          devices = selected("ciscodevice")
+          append_exact(pods, exact_or_none("pod", "default", f"lab-ci-nxos-{suffix}"))
+          append_exact(configs, exact_or_none("nxosconfig", "cvk-system", f"nxos-vlan-{suffix}"))
+          append_exact(devices, exact_or_none("ciscodevice", "cvk-system", f"nxos-pr-{suffix}"))
+
+          def identity(item, kind):
+              meta = item.get("metadata", {})
+              namespace = meta.get("namespace", "")
+              name = meta.get("name", "")
+              if meta.get("labels", {}) != expected_labels:
+                  problems.append(f"{kind} {namespace}/{name} has unexpected labels")
+              return namespace, name
+
+          def staged_username():
+              if credential_secret not in {"nxos-readonly-creds", "nxos-mutator-creds"}:
+                  raise ValueError("credential Secret is not staged")
+              secret = kubectl_json(
+                  ["-n", "cvk-system", "get", "secret", credential_secret]
+              )
+              encoded = secret.get("data", {}).get("username", "")
+              try:
+                  username = base64.b64decode(encoded, validate=True).decode("utf-8")
+              except (ValueError, UnicodeDecodeError) as exc:
+                  raise ValueError("staged Secret username is invalid") from exc
+              if not re.fullmatch(r"[A-Za-z0-9_.@-]+", username):
+                  raise ValueError("staged Secret username is unsafe")
+              return username
+
+          try:
+              username = staged_username()
+          except ValueError as exc:
+              problems.append(str(exc))
+              username = ""
+
+          expected_device_spec = {
+              "address": host,
+              "allowUnsignedApps": False,
+              "credentialSecretRef": {"name": credential_secret},
+              "driver": "NXOS",
+              "logLevel": "info",
+              "maxPods": 1,
+              "nxos": {
+                  "networking": {
+                      "interface": {
+                          "management": {"guestInterface": 0},
+                          "type": "Management",
+                      },
+                  },
+              },
+              "port": port,
+              "resourceLimits": {"others": {"maxApps": "1"}},
+              "tls": {"enabled": True, "insecureSkipVerify": False},
+              "transport": "rest",
+              "username": username,
+          }
+          for item in devices:
+              namespace, name = identity(item, "CiscoDevice")
+              if (
+                  namespace != "cvk-system"
+                  or name != f"nxos-pr-{suffix}"
+                  or not username
+                  or item.get("spec", {}) != expected_device_spec
+              ):
+                  problems.append(
+                      f"CiscoDevice {namespace}/{name} does not match the reviewed server-defaulted contract"
+                  )
+
+          expected_tolerations = [
+              {"key": "virtual-kubelet.io/provider", "operator": "Exists"},
+              {"key": "node.kubernetes.io/not-ready", "operator": "Exists"},
+              {"key": "node.kubernetes.io/unreachable", "operator": "Exists"},
+          ]
+          expected_applied = {
+              "apiVersion": "v1",
+              "kind": "Pod",
+              "metadata": {
+                  "annotations": {"cisco.io/apphost-package-timeout": "10m"},
+                  "labels": expected_labels,
+                  "name": f"lab-ci-nxos-{suffix}",
+                  "namespace": "default",
+              },
+              "spec": {
+                  "containers": [
+                      {"image": app_image, "imagePullPolicy": "Never", "name": "smoke"},
+                  ],
+                  "nodeName": f"nxos-pr-{suffix}",
+                  "restartPolicy": "Never",
+                  "tolerations": expected_tolerations,
+              },
+          }
+          for item in pods:
+              namespace, name = identity(item, "Pod")
+              meta = item.get("metadata", {})
+              annotations = meta.get("annotations", {})
+              correlation = checked_correlation_annotations(
+                  annotations, f"Pod {namespace}/{name}"
+              )
+              try:
+                  applied = json.loads(
+                      annotations.get("kubectl.kubernetes.io/last-applied-configuration", "")
+                  )
+              except (TypeError, json.JSONDecodeError):
+                  applied = None
+              if isinstance(applied, dict):
+                  applied_annotations = (
+                      applied.get("metadata", {}).get("annotations", {})
+                  )
+                  applied_correlation = {
+                      key: applied_annotations.pop(key)
+                      for key in correlation_keys
+                      if key in applied_annotations
+                  }
+                  if applied_correlation != correlation:
+                      problems.append(
+                          f"Pod {namespace}/{name} lifecycle carriers differ from last-applied"
+                      )
+              spec = item.get("spec", {})
+              volumes = spec.get("volumes", [])
+              volume_name = str(volumes[0].get("name", "")) if len(volumes) == 1 else ""
+              expected_spec = {
+                  "containers": [
+                      {
+                          "image": app_image,
+                          "imagePullPolicy": "Never",
+                          "name": "smoke",
+                          "resources": {},
+                          "terminationMessagePath": "/dev/termination-log",
+                          "terminationMessagePolicy": "File",
+                          "volumeMounts": [
+                              {
+                                  "mountPath": "/var/run/secrets/kubernetes.io/serviceaccount",
+                                  "name": volume_name,
+                                  "readOnly": True,
+                              },
+                          ],
+                      },
+                  ],
+                  "dnsPolicy": "ClusterFirst",
+                  "enableServiceLinks": True,
+                  "nodeName": f"nxos-pr-{suffix}",
+                  "preemptionPolicy": "PreemptLowerPriority",
+                  "priority": 0,
+                  "restartPolicy": "Never",
+                  "schedulerName": "default-scheduler",
+                  "securityContext": {},
+                  "serviceAccount": "default",
+                  "serviceAccountName": "default",
+                  "terminationGracePeriodSeconds": 30,
+                  "tolerations": expected_tolerations,
+                  "volumes": [
+                      {
+                          "name": volume_name,
+                          "projected": {
+                              "defaultMode": 420,
+                              "sources": [
+                                  {
+                                      "serviceAccountToken": {
+                                          "expirationSeconds": 3607,
+                                          "path": "token",
+                                      },
+                                  },
+                                  {
+                                      "configMap": {
+                                          "items": [{"key": "ca.crt", "path": "ca.crt"}],
+                                          "name": "kube-root-ca.crt",
+                                      },
+                                  },
+                                  {
+                                      "downwardAPI": {
+                                          "items": [
+                                              {
+                                                  "fieldRef": {
+                                                      "apiVersion": "v1",
+                                                      "fieldPath": "metadata.namespace",
+                                                  },
+                                                  "path": "namespace",
+                                              },
+                                          ],
+                                      },
+                                  },
+                              ],
+                          },
+                      },
+                  ],
+              }
+              if (
+                  namespace != "default"
+                  or name != f"lab-ci-nxos-{suffix}"
+                  or set(annotations) != {
+                      "cisco.io/apphost-package-timeout",
+                      "kubectl.kubernetes.io/last-applied-configuration",
+                      *correlation,
+                  }
+                  or annotations.get("cisco.io/apphost-package-timeout") != "10m"
+                  or applied != expected_applied
+                  or not re.fullmatch(r"kube-api-access-[a-z0-9]{5}", volume_name)
+                  or spec != expected_spec
+              ):
+                  problems.append(
+                      f"Pod {namespace}/{name} does not match the exact reviewed fixture and server defaults"
+                  )
+
+          expected_config_spec = {
+              "atomicReplace": False,
+              "confirmTimeoutSeconds": 0,
+              "deviceRef": {"name": f"nxos-pr-{suffix}"},
+              "managedFamilies": ["vlan"],
+              "driftPolicy": "revert",
+              "driftDetectInterval": "5m",
+              "pruneOnRelinquish": True,
+              "source": {
+                  "inline": {
+                      "vlan": {
+                          "vlans": [
+                              {"id": vlan_id, "name": f"CVK_{upstream_sha[:8]}"},
+                          ],
+                      },
+                  },
+              },
+              "transactional": False,
+              "writeStartup": False,
+          }
+          for item in configs:
+              namespace, name = identity(item, "NXOSConfig")
+              if (
+                  namespace != "cvk-system"
+                  or name != f"nxos-vlan-{suffix}"
+                  or item.get("spec", {}) != expected_config_spec
+              ):
+                  problems.append(f"NXOSConfig {namespace}/{name} is not the reviewed fixture")
+
+          expected_operation_names = {
+              f"nxos-show-{suffix}",
+              f"nxos-app-pre-{suffix}",
+              f"nxos-cleanup-app-{suffix}",
+          }
+          for item in operations:
+              namespace, name = identity(item, "DeviceOperation")
+              spec = item.get("spec", {})
+              post_name = re.fullmatch(
+                  rf"nxos-app-post-{re.escape(upstream_sha[:8])}-([1-9]|1[0-9]|2[0-4])",
+                  name,
+              )
+              if (
+                  namespace != "cvk-system"
+                  or (name not in expected_operation_names and post_name is None)
+                  or spec.get("deviceRef", {}).get("name") != f"nxos-pr-{suffix}"
+                  or spec.get("operation", {}).get("kind") != "ShowCommand"
+              ):
+                  problems.append(f"DeviceOperation {namespace}/{name} is not a reviewed run object")
+
+          if problems:
+              print("NX-OS cleanup refused unrecognized current-run resources:", file=sys.stderr)
+              for problem in sorted(set(problems)):
+                  print(f"  {problem}", file=sys.stderr)
+              raise SystemExit(1)
+          PY
+          then
+            echo "NX-OS cleanup authorization/ownership validation failed; deleting nothing" >&2
+            exit 1
+          fi
+
+          if [ "$ALLOW_MUTATIONS" = "true" ]; then
+            kubectl -n default delete pod \
+              -l "$RUN_SELECTOR" --ignore-not-found \
+              --wait=true --timeout=10m || failures=1
+            kubectl -n cvk-system delete nxosconfig \
+              -l "$RUN_SELECTOR" --ignore-not-found \
+              --wait=true --timeout=5m || failures=1
+          fi
+
+          # Audit device state while the CiscoDevice worker is still present.
+          # These checks never perform direct cleanup: any residue or malformed
+          # response retains the worker and fails closed for operator recovery.
+          if [ "$ALLOW_MUTATIONS" = "true" ]; then
+            if [ "$CREDENTIAL_SECRET" != "nxos-mutator-creds" ]; then
+              echo "NX-OS mutating cleanup lost its immutable credential selector" >&2
+              failures=1
+            fi
+
+            export RUN_LIVE_NXOS_VLAN_PREFLIGHT=1
+            export NXOS_LIVE_RESERVED_VLAN_ID="$VLAN_ID"
+            export NXOS_LIVE_ADDRESS="$DEVICE_HOST"
+            export NXOS_LIVE_PORT="$DEVICE_PORT"
+            export NXOS_LIVE_TLS="$TLS_ENABLED"
+            export NXOS_LIVE_INSECURE_SKIP_VERIFY="$INSECURE_SKIP_VERIFY"
+            export NXOS_LIVE_USERNAME
+            export NXOS_LIVE_PASSWORD
+            NXOS_LIVE_USERNAME=$(kubectl -n cvk-system get secret "$CREDENTIAL_SECRET" \
+              -o jsonpath='{.data.username}' 2>/dev/null | base64 -d) || failures=1
+            NXOS_LIVE_PASSWORD=$(kubectl -n cvk-system get secret "$CREDENTIAL_SECRET" \
+              -o jsonpath='{.data.password}' 2>/dev/null | base64 -d) || failures=1
+            VLAN_AUDIT_LOG=$(mktemp)
+            if docker run --rm --network host \
+                -e RUN_LIVE_NXOS_VLAN_PREFLIGHT \
+                -e NXOS_LIVE_RESERVED_VLAN_ID \
+                -e NXOS_LIVE_ADDRESS \
+                -e NXOS_LIVE_PORT \
+                -e NXOS_LIVE_TLS \
+                -e NXOS_LIVE_INSECURE_SKIP_VERIFY \
+                -e NXOS_LIVE_USERNAME \
+                -e NXOS_LIVE_PASSWORD \
+                "cvk-nxos-test:${UPSTREAM_SHA}" \
+                go test -count=1 -v ./internal/drivers/nxos \
+                  -run '^TestLiveNXOSReservedVLANAbsent$' \
+                2>&1 | tee "$VLAN_AUDIT_LOG" \
+              && grep -Fq "CVK_NXOS_RESERVED_VLAN_ABSENT=${VLAN_ID}" "$VLAN_AUDIT_LOG"; then
+              echo "NX-OS terminal VLAN absence audit passed"
+            else
+              echo "NX-OS terminal VLAN absence audit failed; retaining worker" >&2
+              failures=1
+            fi
+            rm -f "$VLAN_AUDIT_LOG"
+
+            if kubectl -n cvk-system get ciscodevice "$CR_NAME" >/dev/null 2>&1; then
+              kubectl apply -n cvk-system -f - <<YAML || failures=1
+          apiVersion: ops.cisco.vk/v1alpha1
+          kind: DeviceOperation
+          metadata:
+            name: ${APP_AUDIT_NAME}
+            namespace: cvk-system
+            labels:
+              labci.cvk/platform: nxos
+              labci.cvk/owner: nxos-pr-test
+              labci.cvk/run-sha: ${UPSTREAM_SHA}
+          spec:
+            deviceRef:
+              name: ${CR_NAME}
+            operation:
+              kind: ShowCommand
+              commands:
+                - show app-hosting list
+            ttlSecondsAfterFinished: 600
+          YAML
+              if kubectl -n cvk-system wait --for=jsonpath='{.status.phase}'=Succeeded \
+                  "deviceoperation/${APP_AUDIT_NAME}" --timeout=3m; then
+                APP_AUDIT_OUT=$(kubectl -n cvk-system get deviceoperation "$APP_AUDIT_NAME" \
+                  -o jsonpath='{.status.outputs[0].output}')
+                APP_AUDIT_FILE=$(mktemp)
+                printf '%s\n' "$APP_AUDIT_OUT" > "$APP_AUDIT_FILE"
+                if python3 - "$APP_AUDIT_FILE" <<'PY'
+          import re
+          import sys
+
+          lines = [line.rstrip() for line in open(sys.argv[1], encoding="utf-8")]
+          if len(lines) < 2 or not re.fullmatch(r"\s*App id\s+State\s*", lines[0]):
+              raise SystemExit("unrecognized show app-hosting list header")
+          if not re.fullmatch(r"-{10,}", lines[1].strip()):
+              raise SystemExit("unrecognized show app-hosting list separator")
+          rows = [line for line in lines[2:] if line.strip()]
+          valid_states = {
+              "DEPLOYED", "ACTIVATED", "RUNNING", "STOPPED",
+              "INSTALLING", "UNINSTALLED", "DEACTIVATED",
+          }
+          for row in rows:
+              fields = row.rsplit(None, 1)
+              if len(fields) != 2 or fields[1].upper() not in valid_states:
+                  raise SystemExit("unrecognized show app-hosting list row")
+          if rows:
+              raise SystemExit("app-hosting allocation remains after provider cleanup")
+          print("app-hosting list parsed successfully with zero allocations")
+          PY
+                then
+                  kubectl -n cvk-system delete deviceoperation "$APP_AUDIT_NAME" \
+                    --ignore-not-found --wait=true --timeout=2m || failures=1
+                  echo "NX-OS terminal app absence audit passed"
+                else
+                  echo "NX-OS terminal app absence audit failed; retaining worker" >&2
+                  failures=1
+                fi
+                rm -f "$APP_AUDIT_FILE"
+              else
+                echo "NX-OS terminal app audit operation failed; retaining worker" >&2
+                failures=1
+              fi
+            else
+              echo "NX-OS CiscoDevice disappeared before terminal app audit" >&2
+              failures=1
+            fi
+          fi
+
+          if ! REMAIN_POD=$(kubectl -n default get pod \
+              -l "$RUN_SELECTOR" -o name); then
+            REMAIN_POD="query-error/pod"
+            failures=1
+          fi
+          if ! REMAIN_CFG=$(kubectl -n cvk-system get nxosconfig \
+              -l "$RUN_SELECTOR" -o name); then
+            REMAIN_CFG="query-error/nxosconfig"
+            failures=1
+          fi
+          if [ -n "$REMAIN_POD$REMAIN_CFG" ]; then
+            echo "NX-OS cleanup retained the worker because mutating resources remain" >&2
+            printf '%s\n%s\n' "$REMAIN_POD" "$REMAIN_CFG" >&2
+            failures=1
+          elif [ "$failures" -eq 0 ]; then
+            if ! kubectl -n cvk-system delete deviceoperation \
+                -l "$RUN_SELECTOR" --ignore-not-found \
+                --wait=true --timeout=2m; then
+              echo "NX-OS operation cleanup failed; retaining CiscoDevice" >&2
+              failures=1
+            elif ! python3 - "$DEVICE_HOST" "$UPSTREAM_SHA" <<'PY'
+          import json
+          import re
+          import subprocess
+          import sys
+
+          host, upstream_sha = sys.argv[1:]
+          device_name = f"nxos-pr-{upstream_sha[:12]}"
+          pod_name = f"lab-ci-nxos-{upstream_sha[:12]}"
+          config_name = f"nxos-vlan-{upstream_sha[:12]}"
+          operation_names = {
+              f"nxos-show-{upstream_sha[:12]}",
+              f"nxos-app-pre-{upstream_sha[:12]}",
+              f"nxos-cleanup-app-{upstream_sha[:12]}",
+          }
+
+          def objects(kind):
+              result = subprocess.run(
+                  ["kubectl", "get", kind, "-A", "-o", "json"],
+                  stdout=subprocess.PIPE,
+                  stderr=subprocess.PIPE,
+                  text=True,
+              )
+              if result.returncode != 0:
+                  raise RuntimeError(
+                      result.stderr.strip() or f"kubectl get {kind} failed"
+                  )
+              items = json.loads(result.stdout).get("items")
+              if not isinstance(items, list):
+                  raise RuntimeError(f"kubectl get {kind} returned no items list")
+              return items
+
+          pods = objects("pod")
+          configs = objects("nxosconfig")
+          operations = objects("deviceoperation")
+          devices = objects("ciscodevice")
+          configmaps = objects("configmap")
+          residues = []
+
+          for item in pods:
+              meta = item.get("metadata", {})
+              node_name = item.get("spec", {}).get("nodeName", "")
+              if node_name == device_name or (
+                  meta.get("namespace") == "default" and meta.get("name") == pod_name
+              ):
+                  residues.append(
+                      f"Pod {meta.get('namespace', '')}/{meta.get('name', '')} "
+                      f"still depends on target Node {node_name}"
+                  )
+
+          for item in configs:
+              meta = item.get("metadata", {})
+              device_ref = item.get("spec", {}).get("deviceRef", {}).get("name", "")
+              if device_ref == device_name or (
+                  meta.get("namespace") == "cvk-system"
+                  and meta.get("name") == config_name
+              ):
+                  residues.append(
+                      f"NXOSConfig {meta.get('namespace', '')}/{meta.get('name', '')} "
+                      f"still references target device {device_ref}"
+                  )
+
+          for item in operations:
+              meta = item.get("metadata", {})
+              name = meta.get("name", "")
+              device_ref = item.get("spec", {}).get("deviceRef", {}).get("name", "")
+              post_name = re.fullmatch(
+                  rf"nxos-app-post-{re.escape(upstream_sha[:8])}-[0-9]+",
+                  name,
+              )
+              if device_ref == device_name or (
+                  meta.get("namespace") == "cvk-system"
+                  and (name in operation_names or post_name is not None)
+              ):
+                  residues.append(
+                      f"DeviceOperation {meta.get('namespace', '')}/{name} "
+                      f"still references target device {device_ref}"
+                  )
+
+          for item in devices:
+              meta = item.get("metadata", {})
+              is_current = (
+                  meta.get("namespace") == "cvk-system"
+                  and meta.get("name") == device_name
+              )
+              if str(item.get("spec", {}).get("address", "")) == host and not is_current:
+                  residues.append(
+                      f"CiscoDevice {meta.get('namespace', '')}/{meta.get('name', '')} "
+                      f"also targets {host}"
+                  )
+
+          address_line = re.compile(
+              r"(?m)^\s*address:\s*['\"]?" + re.escape(host) + r"['\"]?\s*$"
+          )
+          for item in configmaps:
+              meta = item.get("metadata", {})
+              if not address_line.search(item.get("data", {}).get("config.yaml", "")):
+                  continue
+              if not (
+                  meta.get("namespace") == "cvk-system"
+                  and meta.get("name") == f"{device_name}-config"
+              ):
+                  residues.append(
+                      f"ConfigMap {meta.get('namespace', '')}/{meta.get('name', '')} "
+                      f"also embeds {host}"
+                  )
+
+          if residues:
+              print(
+                  "NX-OS cleanup retained CiscoDevice because fresh dependencies exist:",
+                  file=sys.stderr,
+              )
+              for residue in sorted(set(residues)):
+                  print(f"  {residue}", file=sys.stderr)
+              raise SystemExit(1)
+          PY
+            then
+              failures=1
+            elif ! kubectl -n cvk-system delete ciscodevice "$CR_NAME" \
+                --ignore-not-found --wait=true --timeout=5m; then
+              failures=1
+            fi
+          else
+            echo "NX-OS device audit failed; retaining CiscoDevice and worker" >&2
+          fi
+
+          # The CiscoDevice finalizer must quiesce the per-device worker and
+          # unregister its virtual Node before the semaphore is released.
+          for i in $(seq 1 60); do
+            query_failed=0
+            if ! REMAIN_DEP=$(kubectl -n cvk-system get deployment \
+                --field-selector "metadata.name=${CR_NAME}-vk" -o name); then
+              REMAIN_DEP="query-error/deployment"
+              query_failed=1
+              failures=1
+            fi
+            if ! REMAIN_NODE=$(kubectl get node \
+                --field-selector "metadata.name=${CR_NAME}" -o name); then
+              REMAIN_NODE="query-error/node"
+              query_failed=1
+              failures=1
+            fi
+            if ! REMAIN_WORKER_POD=$(kubectl -n cvk-system get pod \
+                -l "app.kubernetes.io/instance=${CR_NAME}" -o name); then
+              REMAIN_WORKER_POD="query-error/worker-pod"
+              query_failed=1
+              failures=1
+            fi
+            [ "$query_failed" -eq 0 ] || break
+            [ -z "$REMAIN_DEP$REMAIN_NODE$REMAIN_WORKER_POD" ] && break
+            sleep 5
+          done
+
+          if [ "$failures" -eq 0 ]; then
+            kubectl -n cvk-system delete configmap "$AUTH_NAME" \
+              --wait=true --timeout=1m || failures=1
+          else
+            echo "NX-OS cleanup retained the authorization marker for operator audit" >&2
+          fi
+
+          if ! REMAIN_POD=$(kubectl -n default get pod \
+              -l "$RUN_SELECTOR" -o name); then
+            REMAIN_POD="query-error/pod"; failures=1
+          fi
+          if ! REMAIN_CFG=$(kubectl -n cvk-system get nxosconfig \
+              -l "$RUN_SELECTOR" -o name); then
+            REMAIN_CFG="query-error/nxosconfig"; failures=1
+          fi
+          if ! REMAIN_DEV=$(kubectl -n cvk-system get ciscodevice \
+              -l "$RUN_SELECTOR" -o name); then
+            REMAIN_DEV="query-error/ciscodevice"; failures=1
+          fi
+          if ! REMAIN_OP=$(kubectl -n cvk-system get deviceoperation \
+              -l "$RUN_SELECTOR" -o name); then
+            REMAIN_OP="query-error/deviceoperation"; failures=1
+          fi
+          if ! REMAIN_CM=$(kubectl -n cvk-system get configmap \
+              --field-selector "metadata.name=${CR_NAME}-config" -o name); then
+            REMAIN_CM="query-error/configmap"; failures=1
+          fi
+          if ! REMAIN_DEP=$(kubectl -n cvk-system get deployment \
+              --field-selector "metadata.name=${CR_NAME}-vk" -o name); then
+            REMAIN_DEP="query-error/deployment"; failures=1
+          fi
+          if ! REMAIN_NODE=$(kubectl get node \
+              --field-selector "metadata.name=${CR_NAME}" -o name); then
+            REMAIN_NODE="query-error/node"; failures=1
+          fi
+          if ! REMAIN_WORKER_POD=$(kubectl -n cvk-system get pod \
+              -l "app.kubernetes.io/instance=${CR_NAME}" -o name); then
+            REMAIN_WORKER_POD="query-error/worker-pod"; failures=1
+          fi
+          if ! REMAIN_AUTH=$(kubectl -n cvk-system get configmap \
+              --field-selector "metadata.name=${AUTH_NAME}" -o name); then
+            REMAIN_AUTH="query-error/authorization"; failures=1
+          fi
+          RESIDUE="$REMAIN_POD$REMAIN_CFG$REMAIN_DEV$REMAIN_OP$REMAIN_CM$REMAIN_DEP$REMAIN_NODE$REMAIN_WORKER_POD$REMAIN_AUTH"
+          if [ -n "$RESIDUE" ]; then
+            echo "NX-OS terminal cleanup audit failed" >&2
+            printf '%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n' \
+              "$REMAIN_POD" "$REMAIN_CFG" "$REMAIN_DEV" "$REMAIN_OP" \
+              "$REMAIN_CM" "$REMAIN_DEP" "$REMAIN_NODE" "$REMAIN_WORKER_POD" \
+              "$REMAIN_AUTH" >&2
+            failures=1
+          fi
+          [ "$failures" -eq 0 ]
+          REMOTE
+
+          run_ssh 20 "rm -rf \"\$HOME/cvk-pr-${RUN_NAME}\""
+          run_ssh 120 "docker image rm -f cvk-nxos-test:${UPSTREAM_SHA} >/dev/null 2>&1 || true"
+          if [ "$teardown_rc" -ne 0 ]; then
+            echo "NX-OS teardown failed or timed out (rc=$teardown_rc)" >&2
+            exit "$teardown_rc"
+          fi
+          echo "NX-OS teardown and terminal residue audit complete (workflow: $WORKFLOW_STATUS)"
+
+  onExit: cleanup

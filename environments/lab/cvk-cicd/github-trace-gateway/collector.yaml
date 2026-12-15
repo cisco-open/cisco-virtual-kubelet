@@ -1,0 +1,51 @@
+receivers:
+  github:
+    webhook:
+      endpoint: 0.0.0.0:19418
+      path: /events
+      health_path: /health
+      secret: ${env:GITHUB_WEBHOOK_SECRET}
+      service_name: cisco-virtual-kubelet-cicd
+      include_span_events: false
+    # v0.157.0 requires at least one scraper configuration even when this
+    # receiver instance is used only by a traces pipeline. No metrics pipeline
+    # is configured, so this does not perform repository scraping.
+    scrapers:
+      scraper:
+        github_org: cisco-open
+
+processors:
+  memory_limiter:
+    check_interval: 1s
+    limit_mib: 192
+    spike_limit_mib: 48
+  resource:
+    attributes:
+      - key: deployment.environment.name
+        value: validation
+        action: upsert
+      - key: k8s.cluster.name
+        value: svr-xl
+        action: upsert
+      - key: service.namespace
+        value: cisco-open
+        action: upsert
+  batch:
+    timeout: 5s
+    send_batch_size: 512
+
+exporters:
+  otlp_grpc/splunk-agent:
+    endpoint: splunk-otel-collector-agent.default.svc.cluster.local:4317
+    tls:
+      insecure: true
+
+service:
+  telemetry:
+    logs:
+      level: info
+  pipelines:
+    traces/github-actions:
+      receivers: [github]
+      processors: [memory_limiter, resource, batch]
+      exporters: [otlp_grpc/splunk-agent]

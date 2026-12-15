@@ -1,0 +1,68 @@
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: vk-ci-executor
+  namespace: virtual-kubelet-ci
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: vk-ci-executor
+  namespace: virtual-kubelet-ci
+rules:
+  # Argo's emissary executor records each script/container result here.
+  - apiGroups: ["argoproj.io"]
+    resources: ["workflowtaskresults"]
+    verbs: ["create", "patch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: vk-ci-executor
+  namespace: virtual-kubelet-ci
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: vk-ci-executor
+subjects:
+  - kind: ServiceAccount
+    name: vk-ci-executor
+    namespace: virtual-kubelet-ci
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: vk-ci-nightly-submitter
+  namespace: virtual-kubelet-ci
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: vk-ci-nightly-submitter
+  namespace: virtual-kubelet-ci
+rules:
+  # The parent CronWorkflow has one script step and therefore also records a
+  # task result.
+  - apiGroups: ["argoproj.io"]
+    resources: ["workflowtaskresults"]
+    verbs: ["create", "patch"]
+  # Its trusted script creates and polls one child Workflow. Delete is needed
+  # only for bounded INT/TERM cleanup so stopping the parent cannot leave a
+  # device-mutating child running.
+  - apiGroups: ["argoproj.io"]
+    resources: ["workflows"]
+    verbs: ["create", "get", "delete"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: vk-ci-nightly-submitter
+  namespace: virtual-kubelet-ci
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: vk-ci-nightly-submitter
+subjects:
+  - kind: ServiceAccount
+    name: vk-ci-nightly-submitter
+    namespace: virtual-kubelet-ci
