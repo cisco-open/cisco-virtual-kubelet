@@ -1,9 +1,11 @@
 # Optional SPIFFE product integration
 
 The optional SPIFFE integration now includes identity contracts, selection
-guards, protected record schemas and an in-process fake authorization boundary.
-The first slice is PR #230, based on main `44497a7f`; this record/boundary slice
-depends on its tested commit `70c7d1cf`. The implementation sequence and remaining gates
+guards, protected record schemas, a durable local transaction store, and a
+Kubernetes worker-authentication adapter for the in-process fake boundary.
+The contract slice is PR #230; protected records are PR #231. This storage and
+authentication slice builds on #231's tested commit `3bf5e83f`.
+The implementation sequence and remaining gates
 are recorded below so review does not depend on the separate feasibility branch.
 It does not issue SVIDs, deploy an authority, attest devices, or enable protected
 application startup. The existing lab implementation remains separate.
@@ -52,9 +54,13 @@ support.
 
 [Protected records and fake authorization](spiffe-protected-records.md) describes
 the new records, exact caller/placement/key checks, retained generation fences,
-and the distinction between CRD observations and transaction authority. A shared
-in-memory store preserves state across fake instance recreation only; durable
-process recovery, authenticated transport and live intent resolution remain gates.
+and the distinction between CRD observations and transaction authority. The
+[durable authority and worker-authentication slice](spiffe-durable-authority.md)
+builds on PR #231 (`3bf5e83f`): a local bbolt store retains transaction state across
+process restart, and TokenReview plus live object pins authenticate explicitly
+approved Standard workers. Neither component is wired into product startup.
+An authority service, protected worker/token delivery, automated approved intent,
+and a real verifier/issuer remain gates. The memory store remains test-only.
 Existing workers can read Secrets cluster-wide, so the protected test namespace
 must never be treated as isolation for issuer keys or credentials.
 
@@ -81,12 +87,13 @@ not be used as evidence of entitlement.
 
 ## Next focused changes
 
-1. Replace the injected authentication/resolution fixtures with a protected
-   service boundary and live, coherent intent resolution. Establish durable,
-   atomic generation/revocation/uncertainty storage with crash recovery; the CRD
-   status fields alone are not this transaction protocol. Qualify worker mutation,
-   enrollment token delivery, trusted administrators and authority secret isolation
-   before opening selection or any real issuance path.
+1. Construct the protected authority service around the qualified local store and
+   authentication adapter. Resolve live, coherent workload intent and populate
+   reviewed worker approvals without trusting request labels. Qualify persistent
+   volume lifecycle, recovery operations, worker mutation/exec restrictions,
+   enrollment token delivery and authority secret isolation before opening
+   selection. The local store is single-writer, not an HA or rollback-proof ledger;
+   the CRD status fields remain observations rather than transaction authority.
 2. Wire a complete IOS XE lifecycle using a fake authority and helper. Cover
    bootstrap-only start, cached/fallback install, status recovery, worker/runtime
    restart, Pod replacement and deletion without exposing an unprotected business
@@ -116,7 +123,8 @@ inventory readback. It is not a successful enrollment, renewal or mTLS claim.
 [Recorded results](evidence/spiffe-product-2026-12-09/README.md) include source hashes
 and the exact scope of the device check. The protected-record slice makes no new
 physical device or enrollment claim; its [qualification results](evidence/spiffe-records-2026-12-09/README.md)
-cover the API and fake boundary. To rerun offline and isolated API checks:
+cover the API and fake boundary. The subsequent [storage/authentication results](evidence/spiffe-durable-2026-12-09/README.md)
+add real TokenReview and disk/process recovery checks. To rerun offline and isolated API checks:
 
 ```sh
 go test -race -count=1 ./api/identity/v1alpha1 ./internal/workloadidentity/... ./internal/drivers ./internal/drivers/iosxe ./internal/provider ./cmd/cisco-vk

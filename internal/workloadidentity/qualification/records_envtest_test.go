@@ -66,7 +66,9 @@ func TestEnvtest_IdentityRecordsAndClosedAuthorizationBoundary(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
 	defer cancel()
+	ctx = privateIdentityTestContext(t, ctx)
 	applyFile(t, ctx, bootstrap, filepath.Join(root, "config/identity/rbac.yaml"))
+	applyFile(t, ctx, bootstrap, filepath.Join(root, "config/identity/worker-auth-rbac.yaml"))
 	for _, name := range []string{"identity-workloads", "identity-workers"} {
 		mustCreate(t, ctx, bootstrap, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: name}})
 	}
