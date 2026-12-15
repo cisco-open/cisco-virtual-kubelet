@@ -207,7 +207,7 @@ func TestRestconfClientErrorOmitsResponseSecretsAndPreservesTag(t *testing.T) {
 	const sentinel = "RESTCONF_SECRET_SENTINEL_DO_NOT_EXPOSE"
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusConflict)
-		fmt.Fprintf(w, `{"ietf-restconf:errors":{"error":[{"error-tag":"data-exists","error-message":"echoed %s"},{"error-tag":"%s"}]}}`, sentinel, sentinel)
+		fmt.Fprintf(w, `{"ietf-restconf:errors":{"error":[{"error-tag":"data-exists","error-message":"echoed %s","error-path":"/module:apps/app[name='%s']/module:run-opts"},{"error-tag":"%s"}]}}`, sentinel, sentinel, sentinel)
 	}))
 	defer server.Close()
 
@@ -221,6 +221,39 @@ func TestRestconfClientErrorOmitsResponseSecretsAndPreservesTag(t *testing.T) {
 	}
 	if !strings.Contains(err.Error(), "409 Conflict") || !HasRESTCONFErrorTag(err, "data-exists") {
 		t.Fatalf("RESTCONF error lost safe status/tag metadata: %v", err)
+	}
+	if strings.Contains(err.Error(), sentinel) || !strings.Contains(err.Error(), "error-path /module:apps/app[*]/module:run-opts") {
+		t.Fatalf("RESTCONF error did not preserve a sanitized error-path: %v", err)
+	}
+}
+
+func TestRESTCONFErrorPathIsSanitized(t *testing.T) {
+	body := []byte(`{"ietf-restconf:errors":{"error":[{"error-tag":"missing-element","error-path":"/Cisco-IOS-XE-app-hosting-cfg:app-hosting-cfg-data/apps/app[application-name='private-app']/run-opts"}]}}`)
+	tags, paths := restconfErrorDetails(body)
+	if !slices.Equal(tags, []string{"missing-element"}) {
+		t.Fatalf("tags=%v, want missing-element", tags)
+	}
+	want := []string{"/Cisco-IOS-XE-app-hosting-cfg:app-hosting-cfg-data/apps/app[*]/run-opts"}
+	if !slices.Equal(paths, want) {
+		t.Fatalf("paths=%v, want %v", paths, want)
+	}
+	if strings.Contains(strings.Join(paths, " "), "private-app") {
+		t.Fatalf("path retained a list key value: %v", paths)
+	}
+}
+
+func TestRESTCONFErrorPathRejectsMalformedAndUnboundedValues(t *testing.T) {
+	for _, path := range []string{
+		"/module:apps/app[name='unterminated",
+		"/module:apps/app[name='private']secret123",
+		"/module:apps/app[[nested]]",
+		"/module:apps//app",
+		"/module:apps/../app",
+		"/module:apps/" + strings.Repeat("a", 1025),
+	} {
+		if got := sanitizeRESTCONFErrorPath(path); got != "" {
+			t.Errorf("sanitizeRESTCONFErrorPath(%q)=%q, want empty", path, got)
+		}
 	}
 }
 
