@@ -89,6 +89,7 @@ type RESTCONFError struct {
 	StatusCode int
 	Status     string
 	ErrorTags  []string
+	ErrorPaths []string
 }
 
 // RESTCONFMutationAmbiguousError marks a mutation for which the client could
@@ -131,7 +132,14 @@ func (e *RESTCONFError) Error() string {
 		return "<nil>"
 	}
 	if len(e.ErrorTags) > 0 {
-		return fmt.Sprintf("request failed with status %s (RESTCONF error-tag %s)", e.Status, strings.Join(e.ErrorTags, ","))
+		message := fmt.Sprintf("request failed with status %s (RESTCONF error-tag %s)", e.Status, strings.Join(e.ErrorTags, ","))
+		if len(e.ErrorPaths) > 0 {
+			message += fmt.Sprintf(" (RESTCONF error-path %s)", strings.Join(e.ErrorPaths, ","))
+		}
+		return message
+	}
+	if len(e.ErrorPaths) > 0 {
+		return fmt.Sprintf("request failed with status %s (RESTCONF error-path %s)", e.Status, strings.Join(e.ErrorPaths, ","))
 	}
 	return fmt.Sprintf("request failed with status %s", e.Status)
 }
@@ -219,10 +227,12 @@ func (c *RestconfClient) doRequest(ctx context.Context, method, path string, pay
 
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		errBody, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+		tags, paths := restconfErrorDetails(errBody)
 		return &RESTCONFError{
 			StatusCode: resp.StatusCode,
 			Status:     canonicalHTTPStatus(resp.StatusCode),
-			ErrorTags:  restconfErrorTags(errBody),
+			ErrorTags:  tags,
+			ErrorPaths: paths,
 		}
 	}
 
@@ -269,12 +279,19 @@ func readLimitedRESTCONFBody(body io.Reader) ([]byte, error) {
 }
 
 func restconfErrorTags(body []byte) []string {
+	tags, _ := restconfErrorDetails(body)
+	return tags
+}
+
+func restconfErrorDetails(body []byte) ([]string, []string) {
 	var document map[string]json.RawMessage
 	if len(body) == 0 || json.Unmarshal(body, &document) != nil {
-		return nil
+		return nil, nil
 	}
-	seen := map[string]struct{}{}
+	seenTags := map[string]struct{}{}
 	tags := make([]string, 0, 1)
+	seenPaths := map[string]struct{}{}
+	paths := make([]string, 0, 1)
 	for _, envelopeName := range []string{"ietf-restconf:errors", "errors"} {
 		rawEnvelope, ok := document[envelopeName]
 		if !ok {
@@ -282,25 +299,89 @@ func restconfErrorTags(body []byte) []string {
 		}
 		var envelope struct {
 			Errors []struct {
-				Tag string `json:"error-tag"`
+				Tag  string `json:"error-tag"`
+				Path string `json:"error-path"`
 			} `json:"error"`
 		}
 		if json.Unmarshal(rawEnvelope, &envelope) != nil {
 			continue
 		}
 		for _, item := range envelope.Errors {
-			if _, allowed := standardRESTCONFErrorTags[item.Tag]; !allowed {
-				continue
+			if _, allowed := standardRESTCONFErrorTags[item.Tag]; allowed {
+				if _, exists := seenTags[item.Tag]; !exists {
+					seenTags[item.Tag] = struct{}{}
+					tags = append(tags, item.Tag)
+				}
 			}
-			if _, exists := seen[item.Tag]; exists {
-				continue
+			if len(paths) < 8 {
+				if path := sanitizeRESTCONFErrorPath(item.Path); path != "" {
+					if _, exists := seenPaths[path]; !exists {
+						seenPaths[path] = struct{}{}
+						paths = append(paths, path)
+					}
+				}
 			}
-			seen[item.Tag] = struct{}{}
-			tags = append(tags, item.Tag)
 		}
 	}
 	sort.Strings(tags)
-	return tags
+	sort.Strings(paths)
+	return tags, paths
+}
+
+// sanitizeRESTCONFErrorPath keeps schema-node names but replaces every list
+// predicate with [*]. Predicate values can contain device configuration, so
+// they must never be copied into an error string or CI log.
+func sanitizeRESTCONFErrorPath(path string) string {
+	if len(path) == 0 || len(path) > 1024 || path[0] != '/' {
+		return ""
+	}
+	var safe strings.Builder
+	for i := 0; i < len(path); i++ {
+		ch := path[i]
+		switch {
+		case ch == '[':
+			end := strings.IndexByte(path[i+1:], ']')
+			if end < 0 {
+				return ""
+			}
+			predicate := path[i+1 : i+1+end]
+			if predicate == "" || strings.ContainsAny(predicate, "[]") {
+				return ""
+			}
+			safe.WriteString("[*]")
+			i += end + 1
+		case ch == ']' || !(ch >= 'a' && ch <= 'z' || ch >= 'A' && ch <= 'Z' || ch >= '0' && ch <= '9' || strings.ContainsRune("/._:-", rune(ch))):
+			return ""
+		default:
+			safe.WriteByte(ch)
+		}
+	}
+	canonical := safe.String()
+	if strings.Contains(canonical, "//") || strings.HasSuffix(canonical, "/") {
+		return ""
+	}
+	for _, segment := range strings.Split(strings.TrimPrefix(canonical, "/"), "/") {
+		name, predicates, _ := strings.Cut(segment, "[")
+		if name == "" || !isRESTCONFSchemaNodeName(name) {
+			return ""
+		}
+		for predicates != "" {
+			if !strings.HasPrefix(predicates, "*]") {
+				return ""
+			}
+			predicates = strings.TrimPrefix(predicates, "*]")
+		}
+	}
+	return canonical
+}
+
+func isRESTCONFSchemaNodeName(name string) bool {
+	for i, ch := range name {
+		if !(ch >= 'a' && ch <= 'z' || ch >= 'A' && ch <= 'Z' || ch >= '0' && ch <= '9' && i > 0 || strings.ContainsRune("_.:-", ch) && i > 0) {
+			return false
+		}
+	}
+	return len(name) > 0
 }
 
 func canonicalHTTPStatus(statusCode int) string {
