@@ -1,0 +1,77 @@
+# Chaos: OTel collector outage WorkflowTemplate.
+#
+# Manual-only chaos drill that blocks egress from the cvk pods to the
+# OTel collector while IOSXETelemetry is streaming. The CVK provider
+# added an OTel-fail fallback path (see fix on 2026-05-09); this
+# workflow validates that the fallback engages, the subscriber stays
+# healthy, and signal drops are bounded and observable.
+#
+# Triggered manually because:
+#   - It blocks collector egress for ~3 min (disruptive to anyone else
+#     reading those metrics during the drill).
+#   - It assumes IOSXETelemetry is already streaming on the target
+#     device — set up the prerequisite CR before invoking.
+#
+# Run:
+#   argo submit --from WorkflowTemplate/chaos-otel-collector-down \
+#     -n virtual-kubelet-ci \
+#     -p collector_endpoint="splunk-otel-collector-agent.default.svc.cluster.local:4317"
+#
+# What it proves (when green):
+#   1. After collector egress is blocked, telemetry self-metrics show
+#      bounded drops attributed to the collector failure (rather than
+#      a runaway, unbounded queue growth).
+#   2. The subscriber stays in phase=Streaming on the IOSXETelemetry
+#      CR — the OTel-fail fallback prevents the gNMI session itself
+#      from being torn down.
+#   3. After egress is restored, telemetry resumes without operator
+#      action; the CR's MessagesReceived counter advances again.
+#
+# Implementation status: SCAFFOLDED. The block step is a placeholder
+# that depends on lab-network infra not yet declared here. Two viable
+# implementations:
+#   (a) iptables DROP on ubuntu12 against the collector IP, with a
+#       mandatory bounded timeout and onExit restoration
+#   (b) NetworkPolicy egress=deny on the cvk-system namespace that
+#       targets the in-cluster Splunk collector by its stable labels
+#
+# Tracking issue: TBD; this template currently fails fast with a
+# clear "not yet implemented" message rather than running a partial
+# version. Marking the gap so it's visible in the WorkflowTemplate
+# index, not buried in a backlog file.
+apiVersion: argoproj.io/v1alpha1
+kind: WorkflowTemplate
+metadata:
+  name: chaos-otel-collector-down
+  namespace: virtual-kubelet-ci
+  annotations:
+    cvk.observability/status: scaffolded
+spec:
+  entrypoint: not-yet-implemented
+  serviceAccountName: vk-ci-executor
+  activeDeadlineSeconds: 600
+  ttlStrategy:
+    secondsAfterCompletion: 604800
+  arguments:
+    parameters:
+      - name: collector_endpoint
+        value: "splunk-otel-collector-agent.default.svc.cluster.local:4317"
+  templates:
+    - name: not-yet-implemented
+      script:
+        image: alpine:3.19
+        command: [sh]
+        source: |
+          cat <<'EOF'
+          chaos-otel-collector-down: scaffolded but not yet runnable.
+
+          To finish this template we need ONE of:
+            * declarative iptables DROP from cvk-system worker IP to
+              the collector endpoint, with auto-revert on workflow
+              exit (mirrors chaos-unreachable's pattern), OR
+            * NetworkPolicy egress=deny against the labelled in-cluster
+              Splunk collector service
+
+          Until then, treat OTel collector-outage resilience as untested.
+          EOF
+          exit 1

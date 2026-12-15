@@ -1,0 +1,33 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: device-semaphore
+  namespace: virtual-kubelet-ci
+data:
+  # All hardware workflows mutate the same cvk Helm release on ubuntu12.
+  cvk-release: "1"
+  cat8kv-test: "1"
+  cat8kv-pool: "6"
+  cat8kv-01: "1"
+  cat8kv-02: "1"
+  cat8kv-03: "1"
+  cat8kv-04: "1"
+  cat8kv-05: "1"
+  cat8kv-06: "1"
+  cat8kv-07: "1"
+  cat8kv-08: "1"
+  cat8kv-09: "1"
+  cat8kv-10: "1"
+  cat8kv-11: "1"
+  cat8kv-12: "1"
+  cat8kv-13: "1"
+  cat8kv-14: "1"
+  cat8kv-15: "1"
+  cat8kv-16: "1"
+  cat8kv-17: "1"
+  cat8kv-18: "1"
+  cat8kv-19: "1"
+  cat8kv-20: "1"
+  cat9k-lab-switch-1: "1"
+  # One admitted NX-OS device; all config and app-hosting mutations serialize.
+  nxos-lab-switch-1: "1"

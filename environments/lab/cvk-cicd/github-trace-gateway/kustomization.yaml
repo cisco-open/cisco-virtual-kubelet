@@ -1,0 +1,20 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+# Opt-in only. The base cvk-cicd application deliberately excludes this
+# gateway until an operator has provisioned its out-of-band webhook Secret and
+# a public HTTPS/WAF route for /events.
+namespace: virtual-kubelet-ci
+
+resources:
+  - resources.yaml
+
+generatorOptions:
+  disableNameSuffixHash: true
+  labels:
+    app.kubernetes.io/managed-by: kustomize
+
+configMapGenerator:
+  - name: github-trace-gateway-config
+    files:
+      - collector.yaml=collector.yaml

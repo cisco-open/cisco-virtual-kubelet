@@ -1,0 +1,86 @@
+#!/bin/sh
+set -eu
+
+# OpenSSH does not forward arbitrary environment variables unless sshd is
+# changed to AcceptEnv. Keep the host configuration untouched: validate the
+# Argo/GitHub carriers, encode them, and prepend a small remote bootstrap to the
+# command already supplied by the WorkflowTemplate.
+
+helper_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+. "$helper_dir/trace-context.sh"
+cvk_trace_init "${CVK_TRACE_WINDOW_SECONDS:-}"
+
+quote_arg() {
+  # POSIX single-quote escaping. Arguments originate in reviewed workflow
+  # templates, but quoting them still prevents values becoming shell syntax.
+  escaped=$(printf '%s' "$1" | sed "s/'/'\\\\''/g")
+  printf "'%s'" "$escaped"
+}
+
+before_destination=
+destination=
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    --)
+      before_destination="$before_destination $(quote_arg "$1")"
+      shift
+      [ "$#" -gt 0 ] || break
+      destination=$1
+      shift
+      break
+      ;;
+    -b|-c|-D|-E|-e|-F|-I|-i|-J|-L|-l|-m|-O|-o|-P|-p|-Q|-R|-S|-W|-w)
+      option=$1
+      shift
+      [ "$#" -gt 0 ] || cvk_trace_fail "SSH option $option is missing its argument"
+      before_destination="$before_destination $(quote_arg "$option") $(quote_arg "$1")"
+      shift
+      ;;
+    -*)
+      before_destination="$before_destination $(quote_arg "$1")"
+      shift
+      ;;
+    *)
+      destination=$1
+      shift
+      break
+      ;;
+  esac
+done
+
+[ -n "$destination" ] || cvk_trace_fail "SSH destination is missing"
+
+# Interactive SSH is not used by these workflows. Preserve it for operator
+# compatibility, but there is no remote command into which context can safely
+# be injected.
+if [ "$#" -eq 0 ]; then
+  eval "set -- $before_destination $(quote_arg "$destination")"
+  exec /usr/bin/ssh "$@"
+fi
+
+remote_command=$1
+shift
+while [ "$#" -gt 0 ]; do
+  remote_command="$remote_command $1"
+  shift
+done
+
+encode() {
+  printf '%s' "$1" | base64 | tr -d '\n'
+}
+
+tp_b64=$(encode "$TRACEPARENT")
+ts_b64=$(encode "${TRACESTATE:-}")
+upstream_b64=$(encode "${CVK_UPSTREAM_TRACEPARENT:-}")
+window_b64=$(encode "$CVK_TRACE_WINDOW_END")
+lifecycle_b64=$(encode "$CVK_LIFECYCLE_ID")
+command_b64=$(encode "$remote_command")
+bootstrap_b64=$(base64 < "$helper_dir/remote-bootstrap.sh" | tr -d '\n')
+
+# Decode the trusted bootstrap inside a command substitution and eval it in
+# the remote shell. The substitution has its own pipe; fd 0 remains the SSH
+# stream so commands such as `bash -s` still receive their reviewed heredoc.
+remote_bootstrap="CVK_TP_B64=$tp_b64 CVK_TS_B64=$ts_b64 CVK_UPSTREAM_TP_B64=$upstream_b64 CVK_WINDOW_B64=$window_b64 CVK_LIFECYCLE_B64=$lifecycle_b64 CVK_COMMAND_B64=$command_b64 CVK_BOOTSTRAP_B64=$bootstrap_b64 /bin/bash -c 'eval \"\$(printf %s \"\$CVK_BOOTSTRAP_B64\" | base64 -d)\"'"
+
+eval "set -- $before_destination $(quote_arg "$destination") $(quote_arg "$remote_bootstrap")"
+exec /usr/bin/ssh "$@"
