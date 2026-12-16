@@ -41,6 +41,7 @@ package drivers
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"sort"
 	"sync"
@@ -52,6 +53,9 @@ import (
 	"github.com/cisco/virtual-kubelet-cisco/internal/drivers/common"
 	"github.com/cisco/virtual-kubelet-cisco/internal/workloadidentity"
 )
+
+// ErrPodTerminating indicates that the Pod UID is gone or is being deleted.
+var ErrPodTerminating = errors.New("Pod is gone or terminating")
 
 // CiscoKubernetesDeviceDriver is the apphosting-side contract every
 // platform must satisfy. The configdriver-side contract is

@@ -251,6 +251,10 @@ func TestStandardStatusRetainsPendingInstallAcrossCompletedCallbacks(t *testing.
 			if !d.hasPendingStatusOperation(appID) {
 				t.Fatal("new install did not retain pending state")
 			}
+			client.deleteHook = func(string) error {
+				configPresent = false
+				return nil
+			}
 			if err := d.DeletePod(context.Background(), pod); err != nil {
 				t.Fatal(err)
 			}

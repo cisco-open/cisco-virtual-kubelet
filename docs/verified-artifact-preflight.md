@@ -465,7 +465,10 @@ Healthy status observation validates the desired binding, complete installation
 identity, retained RUNNING journal and live RUNNING state without a device write
 Lease, package download or lifecycle RPC. An in-progress installation returns
 Pending rather than blocking a status read behind its runtime lock. Pending
-journal phases and stopped/deactivated apps still enter guarded recovery. A
+journal phases and stopped/deactivated apps still enter guarded recovery.
+A metadata store outage makes status Pending and clears readiness even if the
+application process is still running on the device. Readiness is restored after
+the worker can verify the metadata and observe the running installation again. A
 native RUNNING snapshot alone cannot complete an installPending record.
 
 Read-only preflight rejection is distinguished internally from an attempted
