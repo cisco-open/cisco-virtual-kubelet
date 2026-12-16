@@ -95,9 +95,7 @@ publication, using the approved release-signing identity and the gates below.
   the hashed MkDocs install and `mkdocs build --strict`, the website license,
   lint, build, and `npm audit --audit-level=high` gates. Use separately
   downloaded, checksum-verified Helm `v3.21.4` and `v4.2.4` binaries for the
-  Helm checks; an ambient `helm` is not release evidence. These documentation
-  checks must pass in the protected pre-merge `build-and-smoke` job; the
-  post-publication deployment is verification, not the first build attempt.
+  Helm checks; an ambient `helm` is not release evidence. Verify the separate `docs-build` job on the preparation PR when documentation changes.
 - [ ] Require the normal approval described above and every protected `main` check:
   `build-and-smoke`, `ygot-validate`, `terraform-provider`, `govulncheck`,
   `helm4-compat`, `lab-ci-next / cat8kv`, and `lab-ci-next / cat9k`.
@@ -135,7 +133,7 @@ publication, using the approved release-signing identity and the gates below.
 
 ### Wait for CI on the frozen merge
 
-- [ ] Before creating the draft or tag, wait for the `smoke` workflow triggered
+- [ ] Before creating the draft or tag, wait for both `smoke` and `docs-smoke-check-validation` triggered
   by the push to `main` on the **exact frozen merge commit**. Passing PR checks
   do not replace this post-merge run. The helper polls automatically for up to
   60 minutes and stops on failed CI, ambiguous successful runs, invalid metadata
@@ -148,7 +146,8 @@ publication, using the approved release-signing identity and the gates below.
     --commit "$release_commit"
   ```
 
-  Record the accepted run URL, ID and attempt with the release evidence. If
+  Tag preflight validates both workflows again. Record the run URLs, IDs and
+  attempts reported by the helper with the release evidence. If
   CI fails, resolve that failure through the normal process before proceeding;
   if the candidate changes, return to the protected PR and freeze steps above.
   Keep the frozen commit even if `main` advances while waiting.

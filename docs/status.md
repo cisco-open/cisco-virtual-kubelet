@@ -4,8 +4,7 @@ This is the capability summary for **v2026.12.0**. The
 [Releases page](https://github.com/cisco-open/cisco-virtual-kubelet/releases)
 determines publication status and identifies installable versions and artifacts.
 Preparation notes alone do not establish publication. Earlier records remain
-available in the [release archive](releases/index.md). Published November
-`v2026.11.1` remains the baseline until December is published. The original
+available in the [release archive](releases/index.md). December was published on 4 December 2026. The original
 November candidate `v2026.11.0` was rejected before publication for an incomplete
 embedded-source bundle; its staged artifacts are not an approved release.
 

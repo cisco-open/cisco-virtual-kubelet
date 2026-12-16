@@ -72,12 +72,16 @@ def timestamp(value: Any) -> dt.datetime:
         raise ReleaseCIError("invalid updated_at timestamp") from error
 
 
+RELEASE_WORKFLOWS = ("smoke.yml", "docs-smoke.yml")
+
+
 def evaluate_runs(
     repository: str,
     commit: str,
     runs: list[dict[str, Any]],
     *,
     completed_before: dt.datetime,
+    workflow: str = "smoke.yml",
 ) -> Readiness:
     """Validate exact candidate metadata, then classify without network or waits."""
     validate_identity(repository, commit)
@@ -106,7 +110,7 @@ def evaluate_runs(
             not isinstance(repo, dict)
             or repo.get("full_name") != repository
             or not isinstance(path, str)
-            or path.split("@", 1)[0] != ".github/workflows/smoke.yml"
+            or path.split("@", 1)[0] != f".github/workflows/{workflow}"
             or run.get("event") != "push"
             or run.get("head_branch") != "main"
             or run.get("head_sha") != commit
@@ -186,7 +190,11 @@ def github_api(path: str) -> Any:
 
 
 def load_runs(
-    repository: str, commit: str, *, api_call: Callable[[str], Any] = github_api
+    repository: str,
+    commit: str,
+    *,
+    workflow: str = "smoke.yml",
+    api_call: Callable[[str], Any] = github_api
 ) -> list[dict[str, Any]]:
     """Bound search results and verify that each listed attempt is still current."""
     validate_identity(repository, commit)
@@ -197,7 +205,7 @@ def load_runs(
     total: int | None = None
     for page in range(1, MAX_PAGES + 1):
         response = api_call(
-            f"/repos/{repository}/actions/workflows/smoke.yml/runs?{query}&page={page}"
+            f"/repos/{repository}/actions/workflows/{workflow}/runs?{query}&page={page}"
         )
         if not isinstance(response, dict) or not isinstance(
             response.get("workflow_runs"), list
@@ -256,6 +264,7 @@ def wait_for_release_ci(
     repository: str,
     commit: str,
     *,
+    workflows: tuple[str, ...] = RELEASE_WORKFLOWS,
     timeout: float = 3600,
     interval: float = 15,
     check: bool = False,
@@ -279,18 +288,27 @@ def wait_for_release_ci(
 
     previous = ""
     while True:
-        runs = load_runs(repository, commit, api_call=bounded_api)
-        if not check and timeout > 0 and monotonic() > deadline:
-            raise ReleaseCIError("main CI wait timed out during metadata reads")
-        state = evaluate_runs(repository, commit, runs, completed_before=now())
-        if state.state == "ready":
-            assert state.run is not None
-            return state.run
-        if state.state == "failed":
-            raise ReleaseCIError(state.reason)
-        if state.reason != previous:
-            report(state.reason)
-            previous = state.reason
+        ready = {}
+        waiting = []
+        for workflow in workflows:
+            runs = load_runs(repository, commit, workflow=workflow, api_call=bounded_api)
+            if not check and timeout > 0 and monotonic() > deadline:
+                raise ReleaseCIError("main CI wait timed out during metadata reads")
+            state = evaluate_runs(
+                repository, commit, runs, completed_before=now(), workflow=workflow
+            )
+            if state.state == "failed":
+                raise ReleaseCIError(f"{workflow}: {state.reason}")
+            if state.state == "ready":
+                ready[workflow] = state.run
+            else:
+                waiting.append(f"{workflow}: {state.reason}")
+        if not waiting:
+            return ready
+        reason = "; ".join(waiting)
+        if reason != previous:
+            report(reason)
+            previous = reason
         remaining = deadline - monotonic()
         if check or remaining <= 0:
             raise ReleaseCIError(
@@ -310,7 +328,7 @@ def main() -> int:
     )
     args = parser.parse_args()
     try:
-        run = wait_for_release_ci(
+        runs = wait_for_release_ci(
             args.repository,
             args.commit,
             timeout=args.timeout,
@@ -325,10 +343,15 @@ def main() -> int:
             {
                 "repository": args.repository,
                 "commit": args.commit,
-                "run_id": run["id"],
-                "run_attempt": run["run_attempt"],
-                "completed_at": run["updated_at"],
-                "url": f'https://github.com/{args.repository}/actions/runs/{run["id"]}',
+                "workflows": {
+                    workflow: {
+                        "run_id": run["id"],
+                        "run_attempt": run["run_attempt"],
+                        "completed_at": run["updated_at"],
+                        "url": f'https://github.com/{args.repository}/actions/runs/{run["id"]}',
+                    }
+                    for workflow, run in runs.items()
+                },
             }
         )
     )

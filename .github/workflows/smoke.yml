@@ -38,23 +38,12 @@
 
 name: smoke
 
+# Required checks must be reported for docs-only changes as well.
 on:
   push:
     branches: [main]
-    paths-ignore:
-      - 'README.md'
-      - 'docs/**'
-      - 'mkdocs.yml'
-      - 'requirements.txt'
-      - 'requirements.in'
   pull_request:
     branches: [main]
-    paths-ignore:
-      - 'README.md'
-      - 'docs/**'
-      - 'mkdocs.yml'
-      - 'requirements.txt'
-      - 'requirements.in'
   workflow_dispatch: {}
 
 jobs:

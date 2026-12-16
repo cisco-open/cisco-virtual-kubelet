@@ -12,19 +12,13 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-# Documentation related workflow. Runs when README.md, docs/, or the MkDocs configuration changes.
+# Validate every main push and pull requests that change documentation inputs.
 
 name: docs-smoke-check-validation
 
 on:
   push:
     branches: [main]
-    paths:
-      - 'README.md'
-      - 'docs/**'
-      - 'mkdocs.yml'
-      - 'requirements.txt'
-      - 'requirements.in'
   pull_request:
     branches: [main]
     paths:
