@@ -299,45 +299,70 @@ class ReleaseContractTests(unittest.TestCase):
                 repository="cisco-open/cisco-virtual-kubelet",
             )
 
-    def test_december_release_preparation_metadata_and_upgrade_scope(self) -> None:
+    def test_release_preparation_metadata_and_upgrade_scope(self) -> None:
         chart = (ROOT / "charts/cisco-virtual-kubelet/Chart.yaml").read_text()
         runbook = (ROOT / "RELEASE.md").read_text()
-        self.assertRegex(chart, r'(?m)^appVersion: "v2026\.12\.0"$')
-        self.assertRegex(chart, r"(?m)^version: 0\.1\.0$")  # packaging stamps CalVer
-        self.assertIn("release_version=v2026.12.0", runbook)
-        self.assertIn("v2026.11.1..HEAD", runbook)
-        self.assertIn("docs/releases/v2026.12.0.md", runbook)
-        self.assertIn("docs/releases/v2026.12.0-readiness.md", runbook)
-        self.assertIn("2026.12.1", runbook)  # immutable-tag recovery version
-        # Helm does not update CRDs; keep the complete reviewed-directory procedure
-        # to install the December CiscoDevice AP driver enum before using it.
-        self.assertRegex(
-            runbook,
-            r"kubectl apply[^\n]*\\\n\s+-f cisco-virtual-kubelet/crds/",
-        )
-        self.assertRegex(
-            runbook,
-            r"kubectl wait --for=condition=Established[^\n]*\\\n"
-            r"\s+-f cisco-virtual-kubelet/crds/",
-        )
-        relative = pathlib.PurePosixPath("docs/releases/v2026.12.0.md")
+        self.assertRegex(chart, r"(?m)^version: 0\.1\.0$")
+        candidate = re.search(r'(?m)^appVersion: "(v[0-9.]+)"$', chart)
+        self.assertIsNotNone(candidate)
+        tag = candidate.group(1)
+        version = tag[1:]
+        baseline = "v2026.12.0"
+        self.assertIn(f"release_version={tag}", runbook)
+        self.assertIn(f"{baseline}..HEAD", runbook)
+        self.assertIn(f"--version {version} --untar", runbook)
+        major_minor, patch = version.rsplit(".", 1)
+        self.assertIn(f"v{major_minor}.{int(patch) + 1}", runbook)
+        for action in (r"apply", r"wait --for=condition=Established"):
+            self.assertRegex(runbook, rf"kubectl {action}[^\n]*\\\n\s+-f cisco-virtual-kubelet/crds/")
+        for name in ("README.md", "docs/getting-started.md", "docs/installation-maintenance.md"):
+            guide = (ROOT / name).read_text()
+            with self.subTest(guide=name):
+                self.assertEqual(set(re.findall(r"--version ([0-9]+\.[0-9]+\.[0-9]+)", guide)), {version})
+                self.assertIn(baseline[1:], guide)
+                self.assertNotIn("until December", guide)
+        relative = pathlib.PurePosixPath(f"docs/releases/{tag}.md")
         source = (ROOT / relative).read_text()
-        readiness = (ROOT / "docs/releases/v2026.12.0-readiness.md").read_text()
-        for text in (source, readiness):
-            self.assertIn("v2026.12.0", text)
-            self.assertIn("v2026.11.1", text)
-        self.assertIn("](v2026.12.0-readiness.md)", source)
-        self.assertIn("](v2026.12.0.md)", readiness)
+        readiness = (ROOT / f"docs/releases/{tag}-readiness.md").read_text()
+        for suffix, text in (("", source), ("-readiness", readiness)):
+            self.assertIn(f"docs/releases/{tag}{suffix}.md", runbook)
+            self.assertIn(f"releases/{tag}{suffix}.md", (ROOT / "mkdocs.yml").read_text())
+            self.assertIn(tag, text)
+            self.assertIn(baseline, text)
+        self.assertIn(f"]({tag}-readiness.md)", source)
+        self.assertIn(f"]({tag}.md)", readiness)
         rendered = render_release_notes(
-            source,
-            source_relative=relative,
-            tag="v2026.12.0",
-            repository="cisco-open/cisco-virtual-kubelet",
+            source, source_relative=relative, tag=tag, repository="cisco-open/cisco-virtual-kubelet",
         )
         self.assertNotIn("](../", rendered)
-        self.assertIn("blob/v2026.12.0/docs/topology-awareness.md", rendered)
-        self.assertIn("blob/v2026.12.0/docs/installation-maintenance.md", rendered)
+        for link in ("topology-awareness", "installation-maintenance", "worker-endpoint-access"):
+            self.assertIn(f"blob/{tag}/docs/{link}.md", rendered)
         self.assertIn("](../topology-awareness.md)", source)
+
+    def test_upgrade_rehearsal_uses_scanned_image_and_published_baseline(self) -> None:
+        smoke = (ROOT / ".github/workflows/smoke.yml").read_text()
+        script = "charts/cisco-virtual-kubelet/tests/january-upgrade-kind-test.sh"
+        self.assertIn(f"run: {script}", smoke)
+        self.assertIn("CVK_TEST_IMAGE: cisco-vk:smoke", smoke)
+        self.assertLess(smoke.index("Verify controller image provenance"), smoke.index(f"run: {script}"))
+        self.assertIn("promtool test rules app-convergence.test.yaml", smoke)
+        rehearsal = (ROOT / script).read_text()
+        self.assertIn('export KUBECONFIG="$tmp/kubeconfig"', rehearsal)
+        self.assertIn("ghcr.io/cisco-open/cisco-virtual-kubelet:v2026.12.0", rehearsal)
+        self.assertIn("--version 2026.12.0", rehearsal)
+        self.assertIn('continuity "$baseline"', rehearsal)
+
+    def test_january_year_boundary(self) -> None:
+        def render(tag):
+            return render_release_notes(
+                "[guide](../status.md)", source_relative=pathlib.PurePosixPath(f"docs/releases/{tag}.md"),
+                tag=tag, repository="cisco-open/cisco-virtual-kubelet",
+            )
+        for tag in ("v2026.12.0", "v2027.1.0", "v2027.1.1"):
+            self.assertIn(f"/blob/{tag}/docs/status.md", render(tag))
+        for tag in ("v2027.01.0", "v2027.0.0", "v2026.13.0"):
+            with self.assertRaises(ReleaseNotesError):
+                render(tag)
 
     def test_rejected_november_candidate_is_preserved_not_reused(self) -> None:
         notes = (ROOT / "docs/releases/v2026.11.0.md").read_text()

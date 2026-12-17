@@ -1,11 +1,17 @@
 # Releases and archive
 
 Match images, chart versions and signed artifacts to the version you install.
-This documentation targets **v2026.12.0**. Check the GitHub Releases page
-for publication status. Until December is published, use the signed
-**v2026.11.1** November artifacts and their matching documentation.
+
+## January 2027
+
+[January v2027.1.0 notes](v2027.1.0.md) cover application delivery and the
+worker access migration. Check the [preparation record](v2027.1.0-readiness.md)
+and [public releases](https://github.com/cisco-open/cisco-virtual-kubelet/releases).
+Use the published December artifacts until the January release is available.
 
 ## December 2026
+
+**Published** on 4 December 2026 as [v2026.12.0](https://github.com/cisco-open/cisco-virtual-kubelet/releases/tag/v2026.12.0).
 
 [December release notes](v2026.12.0.md) cover opt-in Alpha
 [Catalyst AP app hosting](../configuration-ap.md), security updates and CI
@@ -36,8 +42,8 @@ or install that candidate. Read its [historical notes](v2026.11.0.md) and
 
 ## Published releases
 
-The December comparison baseline is
-[November v2026.11.1](https://github.com/cisco-open/cisco-virtual-kubelet/releases/tag/v2026.11.1).
+The January comparison baseline is
+[December v2026.12.0](https://github.com/cisco-open/cisco-virtual-kubelet/releases/tag/v2026.12.0).
 [October v2026.10.0](https://github.com/cisco-open/cisco-virtual-kubelet/releases/tag/v2026.10.0)
 remains available for installations using that version.
 The [GitHub release list](https://github.com/cisco-open/cisco-virtual-kubelet/releases)
@@ -50,6 +56,8 @@ the record at that time; it does not override the published release.
 
 | Record | Context |
 | --- | --- |
+| [v2026.12.0 notes](v2026.12.0.md) | Published December baseline. |
+| [v2026.12.0 preparation record](v2026.12.0-readiness.md) | December approval and test evidence. |
 | [v2026.11.1 notes](v2026.11.1.md) | Scope and migration notes for the published November release. |
 | [v2026.11.1 preparation record](v2026.11.1-readiness.md) | Historical pre-publication checks and embedded-source packaging correction. |
 | [v2026.11.0 notes](v2026.11.0.md) | Rejected, unpublished November candidate; embedded-source bundle failed the licensing gate. |

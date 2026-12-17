@@ -226,6 +226,45 @@ for worker discovery, namespaces and device-side checks.
 
 **CDP** (Cisco Discovery Protocol) and **OSPF** (Open Shortest Path First) are referenced throughout this page. Both are neighbor-discovery protocols the device participates in — CDP at Layer 2 for directly-connected Cisco gear, OSPF at Layer 3 for routing peers.
 
+## Monitor IOS-XE application convergence
+
+For each established Standard workload, run the [preflight check](installation-maintenance.md#inspect-a-workload-namespace)
+on a schedule. The JSON report lists the Pod name and UID, Ready state and
+`appImageConverged` separately. For example, with a one-minute interval,
+alert on five consecutive False or Unknown observations for the same Pod.
+Treat a missing condition or failed inventory as an evidence gap. Check a
+fresh Pod UID after replacement before correlating historical alerts.
+
+```bash
+set -o pipefail
+kubectl cisco-vk preflight -n apps --node edge-a -o json --require-converged |
+  jq -c '.pods[] | select(.appImageConverged != "True" or .ready != "True")'
+```
+
+For Prometheus, use the optional [alert rules](https://github.com/cisco-open/cisco-virtual-kubelet/blob/v2027.1.0/examples/observability/app-convergence.rules.yaml).
+Run the following once per minute on a trusted host with the node exporter
+textfile collector enabled. Set `TEXTFILE_DIR` to its protected collector
+directory. Use a distinct filename for each namespace and Node.
+
+```bash
+set -eu
+file="$TEXTFILE_DIR/cvk-apps-edge-a.prom"
+tmp=$(mktemp "$file.XXXXXX")
+trap 'rm -f "$tmp"' EXIT
+kubectl cisco-vk preflight -n apps --node edge-a -o prometheus > "$tmp"
+chmod 0640 "$tmp"
+mv "$tmp" "$file"
+```
+
+Ensure the exporter can read the file. The last successful sample remains on
+API failures. The rules detect stale data, missing observations and an empty
+scope. Monitor exporter availability separately and remove files for retired
+scopes. Only use these rules where Standard apps are expected to be running.
+
+The previous release may still be serving normally. Verify the app's own
+version endpoint and [inspect image recovery](CONFIGURATION.md#updating-standard-app-images)
+before promotion. Do not trigger automatic deletion on this alert.
+
 ## Metrics
 
 ### Manager scraping and MDT dashboards

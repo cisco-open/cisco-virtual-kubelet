@@ -14,15 +14,15 @@ contracts needed for review.
 | Reviewing or delegating access | [Authorization and worker identities](security-authorization.md) | Bindings and admission rules match the approved runtime and namespace boundaries |
 
 For the first installation, follow [Getting Started](getting-started.md).
-Keep the chart, CRDs and runtime image matched. These pages target December
-`v2026.12.0`, which updates security dependencies and adds
-opt-in Alpha AP app hosting. The AP worker connects directly to CAF over HTTPS.
+Keep the chart, CRDs and runtime image matched. These pages target January
+`v2027.1.0`. Prepare [worker endpoint access](worker-endpoint-access.md)
+before upgrading the collector and workers. AP hosting remains opt-in Alpha. The AP worker connects directly to CAF over HTTPS.
 Use a server certificate that matches the AP address and a CA trusted by the
 worker. See the [AP enrollment guide](configuration-ap.md). Managed public-CA Secret projection and the
 Alpha controller adapters were introduced in `v2026.11.1`. When upgrading from
 October `v2026.10.0`, follow their prerequisites; a newer documentation example
-does not upgrade an installed release. Use published November `v2026.11.1`
-until December's artifacts are available.
+does not upgrade an installed release. Use published December `v2026.12.0`
+until January's artifacts are available.
 
 ## Decisions to make before deployment
 

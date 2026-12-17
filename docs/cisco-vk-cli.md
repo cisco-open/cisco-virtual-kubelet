@@ -10,10 +10,13 @@ Cisco Virtual Kubelet exposes two command-line surfaces:
   internal `controller-worker` subcommand starts one registered network-
   controller adapter. Helm and the manager normally own these invocations.
 
-This reference targets `v2026.12.0`. The signed-archive example below pins that
+For read-only Standard application inventory and convergence checks, see
+[plugin preflight](installation-maintenance.md#inspect-a-workload-namespace).
+
+This reference targets `v2027.1.0`. The signed-archive example below pins that
 version; use it only after its assets appear on the
 [Releases page](https://github.com/cisco-open/cisco-virtual-kubelet/releases).
-Until then, select the published November `v2026.11.1` baseline and its matching
+Until then, select the published December `v2026.12.0` baseline and its matching
 reference. November controller adapters and public-CA projection need the
 matching binary, CRDs and chart. Check `cisco-vk <command> --help` for the
 installed version.
@@ -58,7 +61,7 @@ set -euo pipefail
 
 # Set this to an asset-bearing release shown on the Releases page.
 # Use the December version after its signed assets are published.
-VERSION=v2026.12.0
+VERSION=v2027.1.0
 OS="$(uname -s | tr '[:upper:]' '[:lower:]')"
 case "$OS" in
   darwin|linux) ;;
@@ -137,6 +140,25 @@ The plugin invokes the `kubectl` binary from `PATH`. By default it inherits
 `KUBECONFIG` and the active context. Pass `--context` and/or `--kubeconfig` to
 select a target explicitly without changing the user's active context; the
 plugin forwards both options to pod discovery and port-forwarding.
+
+### Check Standard application convergence
+
+```bash
+kubectl cisco-vk preflight --context lab -n apps --node edge-a
+kubectl cisco-vk preflight --context lab -n apps --node edge-a -o json --require-converged
+```
+
+Supply one workload namespace and virtual Node. The command uses the selected
+kubectl context and supports `--kubeconfig`. Default output is a table.
+JSON includes Pod UIDs for correlating replacements. For a node exporter textfile
+collector, use [Prometheus output](observability.md#monitor-ios-xe-application-convergence).
+
+Ordinary inventory succeeds when the two API reads and report complete.
+`--require-converged` returns a nonzero exit after printing the report if
+the schema field or active Pods are missing, any active Pod is terminating,
+has reserved identity annotations, or lacks a True Ready or AppImageConverged
+condition. A fixed destination is advisory because it can be valid on initial
+installation. Confirm the application release independently.
 
 ### Execute a read-only IOS-XE command
 
@@ -305,7 +327,7 @@ cisco-vk --version
 Both print the same release provenance:
 
 ```text
-cisco-vk v2026.12.0 (commit=<full-git-commit>, built=<RFC3339-time>)
+cisco-vk v2027.1.0 (commit=<full-git-commit>, built=<RFC3339-time>)
 ```
 
 A direct development build reports `devel` and may report `unknown` metadata.

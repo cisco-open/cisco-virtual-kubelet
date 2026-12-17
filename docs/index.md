@@ -14,13 +14,13 @@ using familiar Kubernetes workflows. Start with device setup and app hosting.
 [Get started](getting-started.md){ .md-button .md-button--primary }
 [Understand the basics](concepts.md){ .md-button }
 
-**Documentation for v2026.12.0.** The
+**Documentation for v2027.1.0.** The
 [Releases page](https://github.com/cisco-open/cisco-virtual-kubelet/releases)
 determines publication status and artifact availability. Match your installed
 version to the [feature availability](status.md) and upgrade guidance. Use
-published November `v2026.11.1` until December is available. December adds opt-in Alpha
-[Catalyst AP app hosting](configuration-ap.md), security updates and CI reliability
-fixes. See the [December release notes](releases/v2026.12.0.md).
+published December `v2026.12.0` until January is available. Review
+[January release notes](releases/v2027.1.0.md) before upgrading IOS-XE app
+delivery or worker monitoring.
 { .cvk-version-note }
 
 </div>
@@ -98,7 +98,7 @@ controllers use separate adapter workers.
 
 ## Status
 
-This documentation covers `v2026.12.0`. The [status page](status.md)
+This documentation covers `v2027.1.0`. The [status page](status.md)
 separates implemented capabilities, feature maturity and qualification limits.
 Check [release records](releases/index.md) for publication and installed-version
 context.
@@ -125,8 +125,8 @@ App-Hosting, Network as Code and device protocols.
 
 ### Release records { #what-is-new-for-october }
 
-The [release archive](releases/index.md) separates December preparation
-from the published November baseline, historical October notes, readiness records
+The [release archive](releases/index.md) separates January preparation
+from the published December baseline, historical October notes, readiness records
 and dated handoffs.
 
 </div>

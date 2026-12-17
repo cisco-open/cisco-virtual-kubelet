@@ -139,6 +139,10 @@ jobs:
             prometheus-3.15.1.linux-amd64/promtool
           echo "$RUNNER_TEMP/cvk-promtool" >> "$GITHUB_PATH"
 
+      - name: Check application convergence alert behavior
+        working-directory: examples/observability
+        run: promtool test rules app-convergence.test.yaml
+
       - name: Unit tests
         env:
           CVK_REQUIRE_PROMTOOL: '1'
@@ -411,6 +415,14 @@ jobs:
             "cisco-vk devel (commit=unknown, built=unknown)"
           test "$(docker run --rm cisco-vk:smoke --version)" = \
             "cisco-vk devel (commit=unknown, built=unknown)"
+
+      # Reuse the scanned controller, with a separate kubeconfig and cluster.
+      # Exercise the published baseline on main and on manual rehearsals.
+      - name: Preserve Pod and Node UIDs through a December chart upgrade and rollback
+        if: github.event_name != 'pull_request'
+        env:
+          CVK_TEST_IMAGE: cisco-vk:smoke
+        run: charts/cisco-virtual-kubelet/tests/january-upgrade-kind-test.sh
 
       - name: Side-load image into kind
         # Non-destructive — kind copies the image into the node.

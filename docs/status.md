@@ -1,6 +1,6 @@
 # Status and feature maturity
 
-This is the capability summary for **v2026.12.0**. The
+This is the capability summary for **v2027.1.0**. The
 [Releases page](https://github.com/cisco-open/cisco-virtual-kubelet/releases)
 determines publication status and identifies installable versions and artifacts.
 Preparation notes alone do not establish publication. Earlier records remain
@@ -16,6 +16,14 @@ The project is open source under `cisco-open`. Device and operational CRDs use
 Managed topology separates app-hosting and network-management ServiceAccounts.
 Native admission and exact worker binding complement RBAC; see the
 [security boundary](security.md) before enabling operational changes.
+
+## January capabilities
+
+Standard IOS-XE delivery adds copy-before-install, source tracking and the
+`AppImageConverged` Pod condition. Verified delivery remains experimental.
+[Worker metrics](worker-endpoint-access.md) require authenticated HTTPS.
+See the [compatibility matrix](releases/v2027.1.0.md#compatibility)
+and [qualification record](releases/v2027.1.0-readiness.md) before upgrading.
 
 ## December capabilities
 
@@ -52,11 +60,8 @@ not implemented device integrations. For the exact topology boundary, read the
 
 For a deployed system, match the image and chart to a
 [published release](https://github.com/cisco-open/cisco-virtual-kubelet/releases).
-The previous published baseline is November
-[v2026.11.1](https://github.com/cisco-open/cisco-virtual-kubelet/releases/tag/v2026.11.1),
-published on 30 October 2026. December updates security dependencies and
-CI/release reliability. Existing November capabilities retain their maturity
-classifications and runtime feature gates. See the [December release notes](releases/v2026.12.0.md).
+The previous published baseline is [December v2026.12.0](releases/v2026.12.0.md).
+January retains the maturity levels and feature gates for existing capabilities.
 The controller adapters, managed public-CA projection and staged topology
 activation/evidence/recovery extensions described here were introduced in
 `v2026.11.1`. When upgrading from October, update the matching CRDs, admission
