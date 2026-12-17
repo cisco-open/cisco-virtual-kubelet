@@ -1,0 +1,40 @@
+rule_files: [app-convergence.rules.yaml]
+evaluation_interval: 1m
+tests:
+  - interval: 1m
+    input_series:
+      - series: 'cvk_preflight_app_image_status{namespace="apps",node="edge",pod="demo",uid="a",status="False"}'
+        values: '1 1 1 stale'
+      - series: 'cvk_preflight_app_image_status{namespace="apps",node="edge",pod="demo",uid="a",status="Unknown"}'
+        values: '_ _ _ 1 1 1 stale'
+      - series: 'cvk_preflight_app_image_status{namespace="apps",node="edge",pod="demo",uid="b",status="False"}'
+        values: '_ _ _ _ _ _ 1'
+      - series: 'cvk_preflight_last_success_timestamp_seconds{namespace="apps",node="edge"}'
+        values: '0x6'
+      - series: 'cvk_preflight_active_pods{namespace="apps",node="other"}'
+        values: '0x6'
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: CVKAppImageUnconfirmed
+        exp_alerts: []
+      - eval_time: 5m
+        alertname: CVKAppImageUnconfirmed
+        exp_alerts:
+          - exp_labels: {namespace: apps, node: edge, pod: demo, uid: a, severity: warning}
+            exp_annotations:
+              summary: Check the serving version of apps/demo on edge
+      - eval_time: 6m
+        alertname: CVKAppImageUnconfirmed
+        exp_alerts: []
+      - eval_time: 6m
+        alertname: CVKAppInventoryStale
+        exp_alerts:
+          - exp_labels: {namespace: apps, node: edge, severity: warning}
+            exp_annotations:
+              summary: Check preflight collection on edge in apps
+      - eval_time: 5m
+        alertname: CVKAppObservationMissing
+        exp_alerts:
+          - exp_labels: {namespace: apps, node: other, severity: warning}
+            exp_annotations:
+              summary: Check Standard app inventory on other in apps

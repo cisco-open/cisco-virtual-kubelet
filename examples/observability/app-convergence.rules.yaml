@@ -1,0 +1,23 @@
+groups:
+  - name: cvk-standard-apps
+    rules:
+      - alert: CVKAppImageUnconfirmed
+        expr: max without (status) (cvk_preflight_app_image_status{status=~"False|Unknown"} == 1)
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: Check the serving version of {{ $labels.namespace }}/{{ $labels.pod }} on {{ $labels.node }}
+      - alert: CVKAppObservationMissing
+        expr: cvk_preflight_app_image_status{status="Missing"} == 1 or cvk_preflight_active_pods == 0
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: Check Standard app inventory on {{ $labels.node }} in {{ $labels.namespace }}
+      - alert: CVKAppInventoryStale
+        expr: time() - cvk_preflight_last_success_timestamp_seconds > 300
+        labels:
+          severity: warning
+        annotations:
+          summary: Check preflight collection on {{ $labels.node }} in {{ $labels.namespace }}
