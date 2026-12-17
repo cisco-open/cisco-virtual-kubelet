@@ -79,7 +79,6 @@ func (d *XEDriver) GetContainerStatus(ctx context.Context, pod *v1.Pod,
 		containerStatus := v1.ContainerStatus{
 			Name:        containerName,
 			Image:       containerSpec.Image,
-			ImageID:     containerSpec.Image,
 			ContainerID: fmt.Sprintf("cisco://%s", appID),
 			Ready:       false,
 		}
@@ -164,10 +163,9 @@ func (d *XEDriver) GetContainerStatus(ctx context.Context, pod *v1.Pod,
 			continue
 		}
 		pod.Status.ContainerStatuses = append(pod.Status.ContainerStatuses, v1.ContainerStatus{
-			Name:    name,
-			Image:   pod.Spec.Containers[i].Image,
-			ImageID: pod.Spec.Containers[i].Image,
-			Ready:   false,
+			Name:  name,
+			Image: pod.Spec.Containers[i].Image,
+			Ready: false,
 			State: v1.ContainerState{
 				Waiting: &v1.ContainerStateWaiting{
 					Reason:  "ContainerCreating",
@@ -195,4 +193,66 @@ func (d *XEDriver) GetContainerStatus(ctx context.Context, pod *v1.Pod,
 		len(pod.Status.ContainerStatuses), len(pod.Spec.Containers))
 
 	return nil
+}
+
+// setStandardImageStatus reports a package identity only when it is supported
+// by device observations. Application readiness continues to reflect the app
+// that is actually running, even if a replacement has yet to converge.
+func setStandardImageStatus(pod *v1.Pod, ids map[string]string, configured []*Cisco_IOS_XEAppHostingCfg_AppHostingCfgData_Apps_App, oper map[string]*Cisco_IOS_XEAppHostingOper_AppHostingOperData_App) {
+	configs := make(map[string]*Cisco_IOS_XEAppHostingCfg_AppHostingCfgData_Apps_App, len(configured))
+	for _, app := range configured {
+		if app != nil && app.ApplicationName != nil {
+			configs[*app.ApplicationName] = app
+		}
+	}
+	// A legacy shared destination can carry two valid bindings for different
+	// sources. The path alone cannot identify which copy each install read.
+	owners := make(map[string]string)
+	ambiguous := make(map[string]bool)
+	for _, id := range ids {
+		installed, remote, err := standardNativePackageReference(oper[id])
+		if err != nil || remote {
+			continue
+		}
+		binding, err := readStandardImageIdentity(configs[id])
+		if err != nil || binding == nil {
+			continue
+		}
+		key := standardPathKey(installed)
+		if prior, ok := owners[key]; ok && prior != binding.source {
+			ambiguous[key] = true
+		}
+		owners[key] = binding.source
+	}
+	condition := v1.PodCondition{Type: "AppImageConverged", Status: v1.ConditionTrue, Reason: "InstalledImagesMatch", LastTransitionTime: metav1.Now()}
+	for i := range pod.Status.ContainerStatuses {
+		status := &pod.Status.ContainerStatuses[i]
+		id := ids[status.Name]
+		installed, _, nativeErr := standardNativePackageReference(oper[id])
+		changed, compareErr := standardAppImageChanged(status.Image, configs[id], oper[id])
+		if nativeErr == nil && ambiguous[standardPathKey(installed)] {
+			compareErr = fmt.Errorf("shared installed path has conflicting image bindings")
+		}
+		switch {
+		case compareErr == nil && !changed:
+			status.ImageID = standardStatusImageID(status.Image)
+		case nativeErr == nil:
+			status.ImageID = standardStatusImageID(installed)
+		}
+		if compareErr == nil && changed {
+			condition.Status, condition.Reason = v1.ConditionFalse, "InstalledImageDiffers"
+		} else if compareErr != nil && condition.Status == v1.ConditionTrue {
+			condition.Status, condition.Reason = v1.ConditionUnknown, "InstalledImageUnconfirmed"
+		}
+	}
+	pod.Status.Conditions = append(pod.Status.Conditions, condition)
+}
+
+// Keep sensitive URL details out of ImageID without collapsing distinct
+// references that differ only by a redacted field.
+func standardStatusImageID(reference string) string {
+	if safe := imageReferenceForLog(reference); safe == reference {
+		return safe
+	}
+	return "sha256:" + standardImageDigest(reference)
 }

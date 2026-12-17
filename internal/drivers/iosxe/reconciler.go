@@ -106,6 +106,10 @@ func (d *XEDriver) ReconcileApp(ctx context.Context, appConfig *AppHostingConfig
 
 	// ── Forward path: drive toward RUNNING ────────────────────────────
 	if desired == AppDesiredStateRunning {
+		if err := d.checkRecoveryPod(appConfig.Metadata.Pod); err != nil {
+			appConfig.Status.Phase, appConfig.Status.Message = AppPhaseError, err.Error()
+			return
+		}
 		switch state {
 		case "RUNNING":
 			d.standardStagesConsumed(operation)
@@ -196,6 +200,10 @@ func (d *XEDriver) ReconcileApp(ctx context.Context, appConfig *AppHostingConfig
 				appConfig.Status.Message = fmt.Sprintf("image transfer failed: %v", err)
 				return
 			}
+			if err := d.checkRecoveryPod(appConfig.Metadata.Pod); err != nil {
+				appConfig.Status.Phase, appConfig.Status.Message = AppPhaseError, err.Error()
+				return
+			}
 			if err := d.recordStandardRecoveryImage(ctx, appConfig, localPath); err != nil {
 				appConfig.Status.Phase = AppPhaseError
 				appConfig.Status.Message = fmt.Sprintf("record image identity: %v", err)
@@ -204,12 +212,18 @@ func (d *XEDriver) ReconcileApp(ctx context.Context, appConfig *AppHostingConfig
 			appConfig.Status.Phase = AppPhaseConverging
 			appConfig.Status.Message = "Re-issuing install"
 			log.G(ctx).Debugf("ReconcileApp %s: no oper data; re-issuing install (image: %s)", appID, imageReferenceForLog(imagePath))
+			if err := d.checkRecoveryPod(appConfig.Metadata.Pod); err != nil {
+				appConfig.Status.Phase, appConfig.Status.Message = AppPhaseError, err.Error()
+				return
+			}
 			d.standardStageInstallPending(localPath)
 			if err := d.InstallApp(ctx, appID, localPath); !recordPendingAppOperation(ctx, appConfig, "install", obs, err) {
 				log.G(ctx).Warnf("ReconcileApp %s: install failed: %v", appID, err)
 				appConfig.Status.Phase = AppPhaseError
 				appConfig.Status.Message = fmt.Sprintf("install failed: %v", err)
+				return
 			}
+			d.markStandardPathPending(operation)
 			return
 		}
 	}

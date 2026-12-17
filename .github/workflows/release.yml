@@ -134,57 +134,59 @@ jobs:
             and (.path | split("@")[0]) == ".github/workflows/release.yml"
             and (.created_at | utc_timestamp)
           ' "$release_run" > /dev/null
-          gh api --paginate --slurp \
-            "repos/${GITHUB_REPOSITORY}/actions/workflows/smoke.yml/runs?branch=main&event=push&head_sha=${RELEASE_COMMIT}&per_page=100" > "$summaries"
-          jq -e '
-            .[0].total_count as $total
-            | type == "array" and length > 0 and length <= 5
-            and all(.[]; type == "object" and (.workflow_runs | type) == "array"
-              and (.workflow_runs | length) <= 100
-              and (.total_count | type) == "number" and .total_count >= 0
-              and .total_count <= 500 and .total_count == (.total_count | floor)
-              and .total_count == $total)
-            and all(.[:-1][]; (.workflow_runs | length) == 100)
-            and ([.[].workflow_runs[]] | length) == $total
-            and all(.[].workflow_runs[]; type == "object"
-              and (.id | type) == "number" and .id > 0 and .id == (.id | floor)
-              and (.run_attempt | type) == "number" and .run_attempt > 0
-              and .run_attempt == (.run_attempt | floor))
-            and ([.[].workflow_runs[].id] | length)
-              == ([.[].workflow_runs[].id] | unique | length)
-          ' "$summaries" > /dev/null
-          : > "$candidates"
-          while IFS=$'\t' read -r run_id attempt; do
-            gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${run_id}" \
-              | jq -ce --argjson id "$run_id" --argjson attempt "$attempt" '
-                  if .id == $id and .run_attempt == $attempt then .
-                  else error("main CI run/attempt changed during lookup") end
-                ' >> "$candidates"
-          done < <(jq -r '.[].workflow_runs[] | [.id, .run_attempt] | @tsv' "$summaries")
-          jq -se --arg repo "$GITHUB_REPOSITORY" --arg sha "$RELEASE_COMMIT" \
-            --slurpfile origin "$release_run" '
-            def utc_timestamp:
-              . as $value | type == "string"
-              and test("^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$")
-              and ((fromdateiso8601 | todateiso8601) == $value);
-            ($origin[0].created_at | fromdateiso8601) as $cutoff
-            | all(.[];
-                .repository.full_name == $repo and .head_sha == $sha
-                and .head_branch == "main" and .event == "push"
-                and (.path | split("@")[0]) == ".github/workflows/smoke.yml"
-                and .status == "completed"
-                and (.conclusion | IN("success", "failure", "cancelled", "timed_out",
-                  "action_required", "neutral", "skipped", "stale", "startup_failure"))
-                and (.updated_at | utc_timestamp)
-                and (.updated_at | fromdateiso8601) <= $cutoff)
-              and ([.[] | select(.conclusion == "success")] as $success
-                | ($success | length) == 1
-                and all(.[] | select(.conclusion != "success");
-                        .updated_at < $success[0].updated_at))
-          ' "$candidates" > /dev/null || {
-            echo "::error::A unique successful smoke push on main must follow all other outcomes for the frozen commit and finish before tagging; run wait_for_release_ci.py before creating a new tag."
-            exit 1
-          }
+          for required_workflow in smoke.yml docs-smoke.yml; do
+            gh api --paginate --slurp \
+              "repos/${GITHUB_REPOSITORY}/actions/workflows/${required_workflow}/runs?branch=main&event=push&head_sha=${RELEASE_COMMIT}&per_page=100" > "$summaries"
+            jq -e '
+              .[0].total_count as $total
+              | type == "array" and length > 0 and length <= 5
+              and all(.[]; type == "object" and (.workflow_runs | type) == "array"
+                and (.workflow_runs | length) <= 100
+                and (.total_count | type) == "number" and .total_count >= 0
+                and .total_count <= 500 and .total_count == (.total_count | floor)
+                and .total_count == $total)
+              and all(.[:-1][]; (.workflow_runs | length) == 100)
+              and ([.[].workflow_runs[]] | length) == $total
+              and all(.[].workflow_runs[]; type == "object"
+                and (.id | type) == "number" and .id > 0 and .id == (.id | floor)
+                and (.run_attempt | type) == "number" and .run_attempt > 0
+                and .run_attempt == (.run_attempt | floor))
+              and ([.[].workflow_runs[].id] | length)
+                == ([.[].workflow_runs[].id] | unique | length)
+            ' "$summaries" > /dev/null
+            : > "$candidates"
+            while IFS=$'\t' read -r run_id attempt; do
+              gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${run_id}" \
+                | jq -ce --argjson id "$run_id" --argjson attempt "$attempt" '
+                    if .id == $id and .run_attempt == $attempt then .
+                    else error("main CI run/attempt changed during lookup") end
+                  ' >> "$candidates"
+            done < <(jq -r '.[].workflow_runs[] | [.id, .run_attempt] | @tsv' "$summaries")
+            jq -se --arg repo "$GITHUB_REPOSITORY" --arg sha "$RELEASE_COMMIT" --arg workflow "$required_workflow" \
+              --slurpfile origin "$release_run" '
+              def utc_timestamp:
+                . as $value | type == "string"
+                and test("^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$")
+                and ((fromdateiso8601 | todateiso8601) == $value);
+              ($origin[0].created_at | fromdateiso8601) as $cutoff
+              | all(.[];
+                  .repository.full_name == $repo and .head_sha == $sha
+                  and .head_branch == "main" and .event == "push"
+                  and (.path | split("@")[0]) == (".github/workflows/" + $workflow)
+                  and .status == "completed"
+                  and (.conclusion | IN("success", "failure", "cancelled", "timed_out",
+                    "action_required", "neutral", "skipped", "stale", "startup_failure"))
+                  and (.updated_at | utc_timestamp)
+                  and (.updated_at | fromdateiso8601) <= $cutoff)
+                and ([.[] | select(.conclusion == "success")] as $success
+                  | ($success | length) == 1
+                  and all(.[] | select(.conclusion != "success");
+                          .updated_at < $success[0].updated_at))
+            ' "$candidates" > /dev/null || {
+              echo "::error::A unique successful ${required_workflow} push on main must follow all other outcomes for the frozen commit and finish before tagging; run wait_for_release_ci.py before creating a new tag."
+              exit 1
+            }
+          done
 
   build-and-sign:
     needs: release-preflight

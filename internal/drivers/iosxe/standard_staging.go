@@ -17,6 +17,7 @@ import (
 	"github.com/cisco/virtual-kubelet-cisco/internal/drivers/common"
 	"github.com/google/uuid"
 	"github.com/virtual-kubelet/virtual-kubelet/log"
+	"k8s.io/apimachinery/pkg/labels"
 )
 
 const standardFilesystemPath = "/restconf/data/Cisco-IOS-XE-platform-software-oper:cisco-platform-software/q-filesystem"
@@ -38,8 +39,9 @@ type standardStageReceipt struct {
 // Capture inactive receipts before observing native state so a delayed RUNNING
 // or teardown observation cannot authorize cleanup of a newer installation.
 type standardStageOperation struct {
-	appID    string
-	observed map[*standardStageReceipt]struct{}
+	appID        string
+	observed     map[*standardStageReceipt]struct{}
+	observedUses []*standardStageOperation
 }
 
 func (d *XEDriver) beginStandardStageOperation(appID string) *standardStageOperation {
@@ -51,16 +53,111 @@ func (d *XEDriver) beginStandardStageOperation(appID string) *standardStageOpera
 			operation.observed[receipt] = struct{}{}
 		}
 	}
+	for owner, use := range d.standardPathUses {
+		if owner.appID == appID && use.finished {
+			operation.observedUses = append(operation.observedUses, owner)
+		}
+	}
 	return operation
 }
 
 func (d *XEDriver) finishStandardStageOperation(operation *standardStageOperation) {
 	d.standardStagingMu.Lock()
 	defer d.standardStagingMu.Unlock()
+	if use, ok := d.standardPathUses[operation]; ok {
+		if use.pending {
+			use.finished = true
+			d.standardPathUses[operation] = use
+		} else {
+			delete(d.standardPathUses, operation)
+		}
+	}
 	for _, receipt := range d.standardStaging {
 		if receipt.owner == operation {
 			receipt.owner = nil
 		}
+	}
+}
+
+// Caller files never acquire a cleanup receipt. A write must exclude other
+// copies and local readers until the device consumes the file. An async
+// install keeps its reservation across status passes.
+type standardPathUse struct {
+	key                      string
+	write, pending, finished bool
+}
+
+func standardPathKey(source string) string {
+	ref, _, _ := standardPackageReference(source)
+	// Some platforms expose flash under both names.
+	ref = strings.ToLower(ref)
+	if strings.HasPrefix(ref, "bootflash:") {
+		return "flash:" + strings.TrimPrefix(ref, "bootflash:")
+	}
+	return ref
+}
+
+func (d *XEDriver) checkStandardDestination(appID, source string) error {
+	if source == "" || d.podLister == nil {
+		return nil
+	}
+	key := standardPathKey(source)
+	// Check the node's desired paths too. This covers an offline source
+	// or another Pod's explicit destination across worker restarts.
+	pods, err := d.podLister.List(labels.Everything())
+	if err != nil {
+		return fmt.Errorf("check package destination: %w", err)
+	}
+	for _, pod := range pods {
+		dest, _ := getPackageDest(pod)
+		ids := common.GenerateContainerAppIDs(pod)
+		for _, c := range pod.Spec.Containers {
+			id := ids[c.Name]
+			if id == appID {
+				continue
+			}
+			other := c.Image
+			if _, remote, _ := standardPackageReference(other); remote {
+				other = standardAppDestination(dest, id, pod)
+			}
+			if other != "" && standardPathKey(other) == key {
+				return fmt.Errorf("package destination belongs to another app; use automatic staging")
+			}
+		}
+	}
+	return nil
+}
+
+func (d *XEDriver) reserveStandardPath(op *standardStageOperation, source string, write bool) error {
+	key := standardPathKey(source)
+	if key == "" || op == nil {
+		return fmt.Errorf("unrecognized Standard package path or missing operation")
+	}
+	if write {
+		if err := d.checkStandardDestination(op.appID, source); err != nil {
+			return err
+		}
+	}
+	d.standardStagingMu.Lock()
+	defer d.standardStagingMu.Unlock()
+	for _, use := range d.standardPathUses {
+		if use.key == key && (write || use.write) {
+			return fmt.Errorf("package path is in use; retry after installation completes")
+		}
+	}
+	if d.standardPathUses == nil {
+		d.standardPathUses = make(map[*standardStageOperation]standardPathUse)
+	}
+	d.standardPathUses[op] = standardPathUse{key: key, write: write}
+	return nil
+}
+
+func (d *XEDriver) markStandardPathPending(op *standardStageOperation) {
+	d.standardStagingMu.Lock()
+	defer d.standardStagingMu.Unlock()
+	if use, ok := d.standardPathUses[op]; ok {
+		use.pending = true
+		d.standardPathUses[op] = use
 	}
 }
 
@@ -85,6 +182,12 @@ type standardFileInfo struct {
 }
 
 func (d *XEDriver) standardFlashPartition(ctx context.Context) (string, error) {
+	return d.standardPartition(ctx, "flash:", true)
+}
+
+// Offline packages may reside on a read-only partition. A writable flash
+// partition remains mandatory for file ownership and staging cleanup.
+func (d *XEDriver) standardPartition(ctx context.Context, filesystem string, writable bool) (string, error) {
 	var inventory standardFilesystemInventory
 	// Do not retrieve the recursive filesystem inventory: it can exceed the
 	// response bound. The exact file key is queried separately below.
@@ -98,11 +201,11 @@ func (d *XEDriver) standardFlashPartition(ctx context.Context) (string, error) {
 			continue
 		}
 		for _, part := range loc.Partitions {
-			if part.Name != "flash:" || part.Writable == nil || !*part.Writable {
+			if part.Name != filesystem || writable && (part.Writable == nil || !*part.Writable) {
 				continue
 			}
 			key := url.PathEscape(loc.FRU) + "," + strconv.Itoa(*loc.Slot) + "," + strconv.Itoa(*loc.Bay) + "," + strconv.Itoa(*loc.Chassis)
-			candidate := standardFilesystemPath + "=" + key + "/partitions=flash%3A"
+			candidate := standardFilesystemPath + "=" + key + "/partitions=" + strings.ReplaceAll(url.PathEscape(filesystem), ":", "%3A")
 			candidates = append(candidates, candidate)
 			if part.Primary {
 				primary = append(primary, candidate)
@@ -115,7 +218,39 @@ func (d *XEDriver) standardFlashPartition(ctx context.Context) (string, error) {
 	if len(primary) == 1 {
 		return primary[0], nil
 	}
-	return "", fmt.Errorf("cannot identify one writable Standard staging flash partition")
+	return "", fmt.Errorf("cannot identify one suitable Standard partition for %s", filesystem)
+}
+
+func standardFileQuery(partition, name string) string {
+	return partition + "/partition-content=" + url.PathEscape(name) + "?" + url.Values{"fields": {"full-path;type"}}.Encode()
+}
+
+// Check an exact regular file before replacing a healthy app. A missing
+// model, ambiguous partition, directory or malformed response cannot prove
+// availability. Never adopt or delete a preloaded file during this check.
+func (d *XEDriver) checkStandardLocalPackage(ctx context.Context, source string) error {
+	ref, remote, valid := standardPackageReference(source)
+	fs, name, qualified := strings.Cut(ref, ":")
+	if !valid || remote || !qualified || name == "" || path.Clean(name) != name || strings.HasPrefix(name, "/") {
+		return fmt.Errorf("offline replacement requires a device filesystem and an exact file path")
+	}
+	for _, segment := range strings.Split(name, "/") {
+		if segment == "." || segment == ".." || !isSafeIOSXEPackagePathSegment(segment) {
+			return fmt.Errorf("invalid offline package path")
+		}
+	}
+	partition, err := d.standardPartition(ctx, fs+":", false)
+	if err != nil {
+		return err
+	}
+	exists, regular, err := d.standardStageFile(ctx, standardFileQuery(partition, name), name)
+	if err != nil {
+		return err
+	}
+	if !exists || !regular {
+		return fmt.Errorf("offline replacement package is missing or is not a regular file")
+	}
+	return nil
 }
 
 func (d *XEDriver) standardStageFile(ctx context.Context, statPath, name string) (exists bool, regular bool, err error) {
@@ -148,7 +283,7 @@ func (d *XEDriver) allocateStandardStage(ctx context.Context, operation *standar
 			return "", fmt.Errorf("allocate Standard staging identity: %w", err)
 		}
 		name := "cvk-stage-" + strings.ReplaceAll(id.String(), "-", "") + ".tar"
-		statPath := partition + "/partition-content=" + url.PathEscape(name) + "?" + url.Values{"fields": {"full-path;type"}}.Encode()
+		statPath := standardFileQuery(partition, name)
 		exists, _, err := d.standardStageFile(ctx, statPath, name)
 		if err != nil {
 			return d.unownedStandardStage(ctx, err)
@@ -241,6 +376,10 @@ func (d *XEDriver) standardStageInstallPending(file string) {
 func (d *XEDriver) standardStagesConsumed(operation *standardStageOperation) {
 	d.standardStagingMu.Lock()
 	defer d.standardStagingMu.Unlock()
+	delete(d.standardPathUses, operation)
+	for _, prior := range operation.observedUses {
+		delete(d.standardPathUses, prior)
+	}
 	for _, r := range d.standardStaging {
 		_, observed := operation.observed[r]
 		if r.appID == operation.appID && r.copied && !r.quarantined &&
@@ -252,6 +391,11 @@ func (d *XEDriver) standardStagesConsumed(operation *standardStageOperation) {
 func (d *XEDriver) hasStandardStageCleanup(appID string) bool {
 	d.standardStagingMu.Lock()
 	defer d.standardStagingMu.Unlock()
+	for op, use := range d.standardPathUses {
+		if op.appID == appID && use.finished {
+			return true
+		}
+	}
 	for _, r := range d.standardStaging {
 		if r.appID == appID && !r.quarantined {
 			return true

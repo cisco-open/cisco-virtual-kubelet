@@ -16,6 +16,7 @@ package iosxe
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -31,6 +32,7 @@ import (
 	"go.opentelemetry.io/otel/codes"
 	oteltrace "go.opentelemetry.io/otel/trace"
 	v1 "k8s.io/api/core/v1"
+	"k8s.io/apimachinery/pkg/labels"
 	"k8s.io/apimachinery/pkg/types"
 	corev1listers "k8s.io/client-go/listers/core/v1"
 
@@ -45,42 +47,8 @@ func (d *XEDriver) DeployPod(ctx context.Context, pod *v1.Pod, secretLister core
 	if d.verifiedMode() {
 		return d.deployVerified(ctx, pod, secretLister, configMapLister)
 	}
-	if err := common.RequireStandardAppArtifacts(d.config); err != nil {
-		return err
-	}
-	log.G(ctx).WithFields(log.Fields{
-		"pod_namespace": pod.Namespace,
-		"pod_name":      pod.Name,
-		"pod_uid":       pod.UID,
-	}).Debug("Pod DeployContainer request received")
-
-	log.G(ctx).Infof("Deploying pod: %s/%s", pod.Namespace, pod.Name)
-
 	d.rememberPodResourceListers(pod.Namespace, secretLister, configMapLister)
-
-	// Convert pod spec to app hosting configurations
-	appConfigs, err := d.ConvertPodToAppConfigs(pod)
-	if err != nil {
-		return fmt.Errorf("failed to convert pod to app configs: %w", err)
-	}
-
-	// Deploy each app configuration sequentially. CreateAppHostingApp owns the
-	// full lifecycle through to RUNNING, including package staging, so no
-	// separate DEPLOYED wait is needed here.
-	for i := range appConfigs {
-		appConfig := &appConfigs[i]
-		log.G(ctx).Infof("Deploying app: %s for container: %s", appConfig.AppName(), appConfig.ContainerName())
-
-		err = d.CreateAppHostingApp(ctx, appConfig)
-		if err != nil {
-			return fmt.Errorf("failed to deploy app for container %s: %w", appConfig.ContainerName(), err)
-		}
-
-		log.G(ctx).Infof("Successfully deployed app %s for container %s", appConfig.AppName(), appConfig.ContainerName())
-	}
-
-	log.G(ctx).Infof("Successfully deployed all apps for pod: %s/%s", pod.Namespace, pod.Name)
-	return nil
+	return d.reconcileStandardPod(ctx, pod)
 }
 
 // UpdatePod handles pod update requests.
@@ -97,45 +65,41 @@ func (d *XEDriver) UpdatePod(ctx context.Context, pod *v1.Pod) error {
 	if d.verifiedMode() {
 		return d.deployVerified(ctx, pod, nil, nil)
 	}
+	return d.reconcileStandardPod(ctx, pod)
+}
+
+func (d *XEDriver) reconcileStandardPod(ctx context.Context, pod *v1.Pod) (outcome error) {
+	deviceWorkStarted := false
+	defer func() {
+		if outcome != nil && !deviceWorkStarted {
+			outcome = devicecoordination.NoDeviceMutation(outcome)
+		}
+	}()
 	if err := common.RequireStandardAppArtifacts(d.config); err != nil {
 		return err
 	}
-
-	discoveredContainers, err := d.GetPodContainers(ctx, pod)
-	if err != nil || len(discoveredContainers) == 0 {
-		log.G(ctx).Infof("UpdatePod: no existing apps found for pod %s/%s, deploying fresh", pod.Namespace, pod.Name)
-		if err := d.DeletePod(ctx, pod); err != nil {
-			log.G(ctx).Warnf("UpdatePod: cleanup had errors (will attempt redeploy): %v", err)
-		}
-		secrets, configMaps := d.podResourceListers(pod.Namespace)
-		return d.DeployPod(ctx, pod, secrets, configMaps)
+	appIDs := common.GenerateContainerAppIDs(pod)
+	release, err := d.reservePodApps(appIDs)
+	if err != nil {
+		return err
 	}
-
-	// Hold the same per-app slots used by status recovery so a status poll
-	// cannot reinstall an app while this update is replacing it.
-	var reserved []string
-	defer func() {
-		for _, appID := range reserved {
-			d.clearInstallInFlight(appID)
-		}
-	}()
-	for _, appID := range discoveredContainers {
-		if !d.tryMarkInstallInFlight(appID) {
-			return fmt.Errorf("UpdatePod: app %s has an active lifecycle operation; retry after it completes", appID)
-		}
-		reserved = append(reserved, appID)
+	defer release()
+	if err := d.checkRecoveryPod(pod); err != nil {
+		return err
+	}
+	for _, appID := range appIDs {
 		if d.hasPendingStatusOperation(appID) {
 			return fmt.Errorf("UpdatePod: app %s has an accepted lifecycle operation; retry after it completes", appID)
 		}
+	}
+	configuredApps, err := d.ListAppHostingApps(ctx)
+	if err != nil {
+		return fmt.Errorf("UpdatePod: cannot observe image bindings: %w", err)
 	}
 
 	allOperData, err := d.GetAppOperationalData(ctx)
 	if err != nil {
 		return fmt.Errorf("UpdatePod: cannot observe installed images: %w", err)
-	}
-	configuredApps, err := d.ListAppHostingApps(ctx)
-	if err != nil {
-		return fmt.Errorf("UpdatePod: cannot observe image bindings: %w", err)
 	}
 	byAppID := make(map[string]*Cisco_IOS_XEAppHostingCfg_AppHostingCfgData_Apps_App, len(configuredApps))
 	for _, app := range configuredApps {
@@ -144,15 +108,28 @@ func (d *XEDriver) UpdatePod(ctx context.Context, pod *v1.Pod) error {
 		}
 	}
 
-	var appsNeedingRedeploy []string
-	expectedContainerNames := make(map[string]string)
-	for containerName, appID := range common.GenerateContainerAppIDs(pod) {
-		expectedContainerNames[appID] = containerName
+	needsInstall := make(map[string]bool)
+	needsTeardown := make(map[string]bool)
+	discovered, err := mapPodContainers(ctx, pod, configuredApps)
+	if err != nil && !errors.Is(err, errIncompleteAppInventory) {
+		return err
 	}
-	for containerName, appID := range discoveredContainers {
-		if expectedName, exists := expectedContainerNames[appID]; exists {
-			containerName = expectedName
+	expectedIDs := make(map[string]bool, len(appIDs))
+	for _, id := range appIDs {
+		expectedIDs[id] = true
+	}
+	for _, id := range discovered {
+		if !expectedIDs[id] {
+			return fmt.Errorf("UpdatePod: observed unexpected app identity %s; cannot determine replacement targets", id)
 		}
+	}
+	for containerName, appID := range appIDs {
+		_, installed := allOperData[appID]
+		if !installed && byAppID[appID] == nil {
+			needsInstall[appID] = true
+			continue
+		}
+
 		operData := allOperData[appID]
 		if operData == nil || operData.Details == nil || operData.Details.State == nil || *operData.Details.State == "INSTALLING" {
 			// Returning an error keeps the image edit retryable. Reporting
@@ -172,10 +149,11 @@ func (d *XEDriver) UpdatePod(ctx context.Context, pod *v1.Pod) error {
 		default:
 			log.G(ctx).Infof("UpdatePod: app %s is in state %q, scheduling redeploy", appID, state)
 		}
-		appsNeedingRedeploy = append(appsNeedingRedeploy, appID)
+		needsTeardown[appID] = true
+		needsInstall[appID] = true
 	}
 
-	if len(appsNeedingRedeploy) == 0 {
+	if len(needsInstall) == 0 {
 		log.G(ctx).Debugf("UpdatePod: all apps RUNNING for pod %s/%s, skipping redeploy", pod.Namespace, pod.Name)
 		return nil
 	}
@@ -186,14 +164,24 @@ func (d *XEDriver) UpdatePod(ctx context.Context, pod *v1.Pod) error {
 	if err != nil {
 		return fmt.Errorf("failed to convert pod to app configs: %w", err)
 	}
-	needsRedeploy := make(map[string]bool, len(appsNeedingRedeploy))
-	for _, id := range appsNeedingRedeploy {
-		needsRedeploy[id] = true
-	}
 	for i := range appConfigs {
-		if needsRedeploy[appConfigs[i].AppName()] {
-			if _, err := validateStandardPackageSource(&appConfigs[i]); err != nil {
+		if needsInstall[appConfigs[i].AppName()] {
+			remote, err := validateStandardPackageSource(&appConfigs[i])
+			if err != nil {
 				return err
+			}
+			if !remote && needsTeardown[appConfigs[i].AppName()] {
+				if err := d.checkStandardLocalPackage(ctx, appConfigs[i].ImagePath()); err != nil {
+					return fmt.Errorf("preflight app %s: %w", appConfigs[i].AppName(), err)
+				}
+			}
+			if remote && needsTeardown[appConfigs[i].AppName()] && appConfigs[i].PackageDest() != "" {
+				return fmt.Errorf("remove %s before an in-place remote image replacement so CVK can use an owned staging file", annotationPackageDest)
+			}
+			if remote {
+				if err := d.checkStandardDestination(appConfigs[i].AppName(), appConfigs[i].PackageDest()); err != nil {
+					return err
+				}
 			}
 			if isHTTPURL(appConfigs[i].ImagePath()) {
 				// Resolve credentials from this Pod's namespace before teardown.
@@ -209,21 +197,79 @@ func (d *XEDriver) UpdatePod(ctx context.Context, pod *v1.Pod) error {
 			}
 		}
 	}
-	for _, appID := range appsNeedingRedeploy {
-		if err := d.DeleteApp(ctx, appID); err != nil {
-			return fmt.Errorf("UpdatePod: failed to remove app %s before redeploy: %w", appID, err)
+	// Stage all affected packages while the current apps are still serving.
+	// Keep receipts owned across teardown so cleanup cannot remove a new file.
+	type stagedApp struct {
+		config    *AppHostingConfig
+		path      string
+		operation *standardStageOperation
+	}
+	var staged []stagedApp
+	defer func() {
+		for _, app := range staged {
+			d.finishStandardStageOperation(app.operation)
+			if err := d.cleanupStandardStages(ctx, app.config.AppName()); err != nil {
+				outcome = errors.Join(outcome, err)
+			}
+		}
+	}()
+	for i := range appConfigs {
+		cfg := &appConfigs[i]
+		id := cfg.AppName()
+		if !needsTeardown[id] {
+			continue
+		}
+		if err := d.checkRecoveryPod(pod); err != nil {
+			return err
+		}
+		operation := d.beginStandardStageOperation(id)
+		staged = append(staged, stagedApp{config: cfg, operation: operation})
+		// Copy and cleanup RPCs may mutate the filesystem even before teardown.
+		deviceWorkStarted = true
+		pkg, err := d.stageStandardPackage(ctx, cfg, operation)
+		if err != nil {
+			return fmt.Errorf("stage replacement for app %s: %w", id, err)
+		}
+		staged[len(staged)-1].path = pkg
+		if err := addStandardImageIdentity(cfg, pkg); err != nil {
+			return err
 		}
 	}
 
-	containerAppIDs := common.GenerateContainerAppIDs(pod)
+	for _, app := range staged {
+		if err := d.checkRecoveryPod(pod); err != nil {
+			return err
+		}
+		id := app.config.AppName()
+		// Other packages may have taken minutes to transfer since preflight.
+		if _, remote, _ := standardPackageReference(app.config.ImagePath()); !remote {
+			if err := d.checkStandardLocalPackage(ctx, app.path); err != nil {
+				return fmt.Errorf("recheck app %s: %w", id, err)
+			}
+		}
+		if err := d.DeleteApp(ctx, id); err != nil {
+			return fmt.Errorf("remove app %s before replacement: %w", id, err)
+		}
+		if err := d.installStandardPackage(ctx, app.config, app.path, app.operation); err != nil {
+			return fmt.Errorf("install app %s: %w", id, err)
+		}
+		if err := d.confirmStandardReplacement(ctx, app.config, app.path); err != nil {
+			return fmt.Errorf("confirm replacement of app %s: %w", id, err)
+		}
+	}
+
 	for i := range appConfigs {
-		appConfig := &appConfigs[i]
-		appID := containerAppIDs[appConfig.ContainerName()]
-		if !needsRedeploy[appID] {
+		cfg := &appConfigs[i]
+		id := cfg.AppName()
+		if !needsInstall[id] || needsTeardown[id] {
 			continue
 		}
-		if err := d.CreateAppHostingApp(ctx, appConfig); err != nil {
-			return fmt.Errorf("UpdatePod: failed to redeploy app %s: %w", appConfig.AppName(), err)
+		if err := d.checkRecoveryPod(pod); err != nil {
+			return err
+		}
+		deviceWorkStarted = true
+		if err := d.CreateAppHostingApp(ctx, cfg); err != nil {
+			return fmt.Errorf("install missing app %s: %w", id, err)
 		}
 	}
 
@@ -251,7 +297,7 @@ func (d *XEDriver) GetPodContainers(ctx context.Context, pod *v1.Pod) (map[strin
 	// are still visible in oper data.
 	hasMatch := false
 	for _, app := range apps {
-		if app.ApplicationName != nil && strings.Contains(*app.ApplicationName, cleanUID) {
+		if app != nil && app.ApplicationName != nil && strings.Contains(*app.ApplicationName, cleanUID) {
 			hasMatch = true
 			break
 		}
@@ -269,6 +315,18 @@ func (d *XEDriver) GetPodContainers(ctx context.Context, pod *v1.Pod) (map[strin
 				}
 			}
 		}
+	}
+
+	return mapPodContainers(ctx, pod, apps)
+}
+
+var errIncompleteAppInventory = errors.New("incomplete app inventory")
+
+func mapPodContainers(ctx context.Context, pod *v1.Pod, apps []*Cisco_IOS_XEAppHostingCfg_AppHostingCfgData_Apps_App) (map[string]string, error) {
+	cleanUID := strings.ReplaceAll(string(pod.UID), "-", "")
+	expected := make(map[string]string, len(pod.Spec.Containers))
+	for name, id := range common.GenerateContainerAppIDs(pod) {
+		expected[id] = name
 	}
 
 	containerToAppID := make(map[string]string)
@@ -295,7 +353,7 @@ func (d *XEDriver) GetPodContainers(ctx context.Context, pod *v1.Pod) (map[strin
 		var runOptsLines []string
 		if app.RunOptss != nil {
 			for _, opt := range app.RunOptss.RunOpts {
-				if opt.LineRunOpts != nil {
+				if opt != nil && opt.LineRunOpts != nil {
 					runOptsLines = append(runOptsLines, *opt.LineRunOpts)
 				}
 			}
@@ -316,7 +374,9 @@ func (d *XEDriver) GetPodContainers(ctx context.Context, pod *v1.Pod) (map[strin
 		// apps stuck in DEPLOYED/ACTIVATED states where RunOpts haven't
 		// materialised yet.
 		if containerName == "" {
-			if idx, _, isCVK := common.ParseCVKAppName(appName); isCVK {
+			if name := expected[appName]; name != "" {
+				containerName = name
+			} else if idx, _, isCVK := common.ParseCVKAppName(appName); isCVK {
 				containerName = fmt.Sprintf("container-%d", idx)
 				log.G(ctx).Infof("App %s has no RunOpts labels; derived synthetic container name %s from CVK naming convention", appName, containerName)
 			}
@@ -346,7 +406,7 @@ func (d *XEDriver) GetPodContainers(ctx context.Context, pod *v1.Pod) (map[strin
 		if len(missingContainers) > 0 {
 			log.G(ctx).Warnf("Container count mismatch for pod %s/%s: expected %d, found %d. Missing: %v",
 				pod.Namespace, pod.Name, expectedCount, foundCount, missingContainers)
-			return containerToAppID, fmt.Errorf("missing containers: %v", missingContainers)
+			return containerToAppID, fmt.Errorf("%w: missing containers: %v", errIncompleteAppInventory, missingContainers)
 		}
 	}
 
@@ -389,6 +449,15 @@ func (d *XEDriver) DeletePod(ctx context.Context, pod *v1.Pod) error {
 	}
 	deletionTargets := podDeletionTargets(ctx, pod, discoveredContainers)
 
+	if !d.verifiedMode() {
+		targets := common.GenerateContainerAppIDs(pod)
+		release, err := d.reservePodApps(targets, deletionTargets)
+		if err != nil {
+			return devicecoordination.NoDeviceMutation(err)
+		}
+		defer release()
+	}
+
 	deletionErrors := []string{}
 
 	for containerName, appID := range deletionTargets {
@@ -409,6 +478,37 @@ func (d *XEDriver) DeletePod(ctx context.Context, pod *v1.Pod) error {
 	if len(deletionErrors) > 0 {
 		return fmt.Errorf("encountered %d errors during pod cleanup: %s",
 			len(deletionErrors), strings.Join(deletionErrors, "; "))
+	}
+
+	// Confirm neither inventory still contains the deleted application. A
+	// failed inventory read cannot establish successful deletion.
+	oper, err := d.GetAppOperationalData(ctx)
+	if err != nil {
+		return fmt.Errorf("confirm app deletion: %w", err)
+	}
+	configs, err := d.ListAppHostingApps(ctx)
+	if err != nil {
+		return fmt.Errorf("confirm app configuration deletion: %w", err)
+	}
+	confirmedTargets, _ := mapPodContainers(ctx, pod, configs)
+	if len(confirmedTargets) != 0 {
+		return fmt.Errorf("Pod %s/%s still has app configuration after deletion", pod.Namespace, pod.Name)
+	}
+	cleanUID := strings.ReplaceAll(string(pod.UID), "-", "")
+	for id := range oper {
+		if _, uid, managed := common.ParseCVKAppName(id); managed && uid == cleanUID {
+			return fmt.Errorf("app %s is still present after deletion", id)
+		}
+	}
+	for _, id := range deletionTargets {
+		if _, present := oper[id]; present {
+			return fmt.Errorf("app %s is still present after deletion", id)
+		}
+		for _, app := range configs {
+			if app != nil && app.ApplicationName != nil && *app.ApplicationName == id {
+				return fmt.Errorf("app %s still has configuration after deletion", id)
+			}
+		}
 	}
 
 	log.G(ctx).Infof("Pod %s/%s cleanup successfully completed", pod.Namespace, pod.Name)
@@ -452,45 +552,30 @@ func (d *XEDriver) GetPodStatus(ctx context.Context, pod *v1.Pod) (*v1.Pod, erro
 	// a Pending pod with the in-flight containers as ContainerCreating
 	// instead of returning NotFound, which the VK framework would otherwise
 	// interpret as a missing pod and try to recreate.
-	discoveredContainers, err := d.GetPodContainers(ctx, pod)
-	if err != nil {
-		log.G(ctx).Debugf("partial container discovery for pod %s/%s: %v", pod.Namespace, pod.Name, err)
+	configured, configErr := d.ListAppHostingApps(ctx)
+	oper, operErr := d.GetAppOperationalData(ctx)
+	if configErr != nil || operErr != nil {
+		statusPod := pod.DeepCopy()
+		_ = d.GetContainerStatus(ctx, statusPod, nil, nil)
+		statusPod.Status.Reason = "DeviceInventoryUnavailable"
+		return statusPod, nil
 	}
-
-	if len(discoveredContainers) == 0 {
-		// All containers are missing. If the pod is still alive in K8s and the
-		// driver has the listers it needs, spawn recovery installs and surface a
-		// synthesised Pending pod so the VK framework does not loop on
-		// NotFound. The next status cycle will pick up the apps via normal
-		// discovery once installs land.
-		if pod.DeletionTimestamp == nil && d.hasPodResourceListers(pod.Namespace) {
-			log.G(ctx).Infof("All containers missing for pod %s/%s; driving full recovery", pod.Namespace, pod.Name)
-			d.recoverMissingContainers(ctx, pod, discoveredContainers)
-			statusPod := pod.DeepCopy()
-			if statusErr := d.GetContainerStatus(ctx, statusPod, discoveredContainers, nil); statusErr != nil {
-				return nil, fmt.Errorf("failed to synthesise status for recovering pod: %w", statusErr)
+	discoveredContainers, _ := mapPodContainers(ctx, pod, configured)
+	for name, id := range common.GenerateContainerAppIDs(pod) {
+		if _, exists := oper[id]; exists {
+			if _, mapped := discoveredContainers[name]; !mapped {
+				discoveredContainers[name] = id
 			}
-			return statusPod, nil
 		}
-		log.G(ctx).Warnf("No containers found on device for pod %s/%s", pod.Namespace, pod.Name)
-		return nil, fmt.Errorf("no containers found for pod %s/%s", pod.Namespace, pod.Name)
 	}
-
-	// Fetch operational data for all apps.
-	// A failure here (e.g. device returns 404 while an app is still installing)
-	// is transient — treat it the same way ListPods does: continue with an empty
-	// map so the pod remains Pending rather than being erroneously deleted by the
-	// VK library interpreting a hard error as "pod not found".
-	allAppOperData, err := d.GetAppOperationalData(ctx)
-	if err != nil {
-		log.G(ctx).Warnf("Failed to fetch app operational data for pod %s/%s, will retry: %v", pod.Namespace, pod.Name, err)
-		allAppOperData = make(map[string]*Cisco_IOS_XEAppHostingOper_AppHostingOperData_App)
+	if len(discoveredContainers) == 0 && (pod.DeletionTimestamp != nil || !d.hasPodResourceListers(pod.Namespace)) {
+		return nil, fmt.Errorf("no containers found for pod %s/%s", pod.Namespace, pod.Name)
 	}
 
 	// Filter operational data to only the apps for this pod
 	appOperDataMap := make(map[string]*Cisco_IOS_XEAppHostingOper_AppHostingOperData_App)
 	for containerName, appID := range discoveredContainers {
-		if operData, ok := allAppOperData[appID]; ok {
+		if operData, ok := oper[appID]; ok {
 			appOperDataMap[appID] = operData
 		} else {
 			log.G(ctx).Warnf("App %s for container %s configured but no operational data found", appID, containerName)
@@ -536,10 +621,10 @@ func (d *XEDriver) GetPodStatus(ctx context.Context, pod *v1.Pod) (*v1.Pod, erro
 	// Create a copy of the pod and update its status
 	statusPod := pod.DeepCopy()
 
-	err = d.GetContainerStatus(ctx, statusPod, discoveredContainers, appOperDataMap)
-	if err != nil {
+	if err := d.GetContainerStatus(ctx, statusPod, discoveredContainers, appOperDataMap); err != nil {
 		return nil, fmt.Errorf("failed to get container status: %w", err)
 	}
+	setStandardImageStatus(statusPod, discoveredContainers, configured, oper)
 
 	return statusPod, nil
 }
@@ -574,7 +659,7 @@ func statusAppConfig(pod *v1.Pod, containerName, appID string) (*AppHostingConfi
 				ImagePath:        container.Image,
 				DesiredState:     AppDesiredStateRunning,
 				ImagePullPolicy:  container.ImagePullPolicy,
-				PackageDest:      packageDest,
+				PackageDest:      standardAppDestination(packageDest, appID, pod),
 				PackageTimeout:   getPackageTimeout(pod),
 				ImagePullSecrets: pod.Spec.ImagePullSecrets,
 			},
@@ -582,6 +667,14 @@ func statusAppConfig(pod *v1.Pod, containerName, appID string) (*AppHostingConfi
 		}, nil
 	}
 	return nil, fmt.Errorf("container %s is absent from the Pod spec", containerName)
+}
+
+func (d *XEDriver) checkRecoveryPackage(cfg *AppHostingConfig) error {
+	remote, err := validateStandardPackageSource(cfg)
+	if err != nil || !remote {
+		return err
+	}
+	return d.checkStandardDestination(cfg.AppName(), cfg.PackageDest())
 }
 
 // recoverMissingContainers kicks off a background install for any container
@@ -653,6 +746,13 @@ func (d *XEDriver) recoverMissingContainers(ctx context.Context, pod *v1.Pod, di
 			d.launchStatusRecovery(ctx, cfgCopy)
 			continue
 		}
+		// Reject deterministic policy errors before acquiring a mutation
+		// Lease. A previously dispatched operation must still be observed.
+		if err := d.checkRecoveryPackage(&cfgCopy); err != nil {
+			d.clearInstallInFlight(cfgCopy.AppName())
+			log.G(ctx).WithError(err).Warnf("Skipping invalid recovery for %s", cfgCopy.AppName())
+			continue
+		}
 		detachedCtx := correlation.DetachedContext(ctx)
 		podNamespace, podName, podUID := pod.Namespace, pod.Name, string(pod.UID)
 		log.G(ctx).Infof("Recovery: spawning install for missing container %s (appID=%s) of pod %s/%s",
@@ -675,6 +775,9 @@ func (d *XEDriver) recoverMissingContainers(ctx context.Context, pod *v1.Pod, di
 			)
 			defer span.End()
 			if err := d.withMaintenanceMutation(traceCtx, func(writeCtx context.Context) error {
+				if err := d.checkRecoveryPod(cfgCopy.Metadata.Pod); err != nil {
+					return devicecoordination.NoDeviceMutation(err)
+				}
 				return d.CreateAppHostingApp(writeCtx, &cfgCopy)
 			}); err != nil {
 				span.SetAttributes(attribute.String("cisco.vk.recovery.outcome", "error"))
@@ -713,10 +816,22 @@ func (d *XEDriver) launchStatusRecovery(ctx context.Context, copy AppHostingConf
 		bgCtx, cancel := context.WithTimeout(correlation.DetachedContext(ctx), 30*time.Minute)
 		defer cancel()
 		if d.maintenanceMutationGuard == nil {
+			if d.checkRecoveryPod(copy.Metadata.Pod) != nil {
+				return
+			}
 			d.ReconcileApp(bgCtx, &copy)
 			return
 		}
+		if copy.Status.PendingOperation == "" && !d.hasStandardStageCleanup(copy.AppName()) {
+			if err := d.checkRecoveryPackage(&copy); err != nil {
+				log.G(bgCtx).WithError(err).Warnf("Skipping invalid recovery for %s", copy.AppName())
+				return
+			}
+		}
 		err := d.withMaintenanceMutation(bgCtx, func(writeCtx context.Context) error {
+			if err := d.checkRecoveryPod(copy.Metadata.Pod); err != nil {
+				return devicecoordination.NoDeviceMutation(err)
+			}
 			return d.convergeStatusApp(writeCtx, &copy, 4*time.Second)
 		})
 		if err != nil {
@@ -728,6 +843,9 @@ func (d *XEDriver) launchStatusRecovery(ctx context.Context, copy AppHostingConf
 func (d *XEDriver) convergeStatusApp(ctx context.Context, cfg *AppHostingConfig, interval time.Duration) error {
 	for {
 		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if err := d.checkRecoveryPod(cfg.Metadata.Pod); err != nil {
 			return err
 		}
 		d.ReconcileApp(ctx, cfg)
@@ -772,6 +890,9 @@ func podDeletionTargets(ctx context.Context, pod *v1.Pod, discoveredContainers m
 			continue
 		}
 		log.G(ctx).Infof("DeletePod: adding deterministic cleanup target for container %s (app: %s)", containerName, appID)
+		if _, present := targets[containerName]; present {
+			containerName = appID
+		}
 		targets[containerName] = appID
 		seenAppIDs[appID] = struct{}{}
 	}
@@ -782,7 +903,35 @@ func podDeletionTargets(ctx context.Context, pod *v1.Pod, discoveredContainers m
 // ListPods discovers all pods currently running on the device by analyzing app configurations.
 // It reconstructs skeleton pods from the device state including namespace, name, UID, and container status.
 func (d *XEDriver) ListPods(ctx context.Context) ([]*v1.Pod, error) {
-	return d.listPods(ctx, false)
+	observed, err := d.listPods(ctx, false)
+	if err != nil || d.podLister == nil || len(observed) == 0 {
+		return observed, err
+	}
+	// VK orphan cleanup looks up names, while operational-only entries have
+	// only the app ID. Resolve the UID without starting status recovery.
+	live, err := d.podLister.List(labels.Everything())
+	if err != nil {
+		return nil, fmt.Errorf("resolve device inventory against Pod UIDs: %w", err)
+	}
+	byUID := make(map[types.UID]*v1.Pod, len(live))
+	byName := make(map[types.NamespacedName]types.UID, len(live))
+	for _, pod := range live {
+		if pod.UID == "" || byUID[pod.UID] != nil {
+			return nil, fmt.Errorf("cannot resolve ambiguous live Pod identity")
+		}
+		byUID[pod.UID] = pod
+		byName[types.NamespacedName{Namespace: pod.Namespace, Name: pod.Name}] = pod.UID
+	}
+	for _, app := range observed {
+		if current := byUID[app.UID]; current != nil {
+			app.Namespace, app.Name = current.Namespace, current.Name
+		} else if byName[types.NamespacedName{Namespace: app.Namespace, Name: app.Name}] != "" {
+			// A replacement with the same name must not hide an orphan.
+			// Keep the old UID as the sole device cleanup target.
+			app.Name = "cvk-" + string(app.UID)
+		}
+	}
+	return observed, nil
 }
 
 // ListPodsForDrain is the strict inventory capability used as destructive
@@ -867,7 +1016,7 @@ func (d *XEDriver) listPods(ctx context.Context, requireComplete bool) ([]*v1.Po
 			return nil, fmt.Errorf("complete app inventory contains an app without CVK workload identity")
 		}
 		canonicalAppUID := appUID
-		if requireComplete && appIsCVK {
+		if appIsCVK {
 			parsed, err := uuid.Parse(appUID)
 			if err != nil {
 				return nil, fmt.Errorf("complete app inventory contains an invalid CVK workload UID")
@@ -881,7 +1030,7 @@ func (d *XEDriver) listPods(ctx context.Context, requireComplete bool) ([]*v1.Po
 		if app.RunOptss != nil {
 			lines := make([]string, 0, len(app.RunOptss.RunOpts))
 			for _, opt := range app.RunOptss.RunOpts {
-				if opt.LineRunOpts != nil {
+				if opt != nil && opt.LineRunOpts != nil {
 					lines = append(lines, *opt.LineRunOpts)
 				}
 			}
@@ -891,8 +1040,8 @@ func (d *XEDriver) listPods(ctx context.Context, requireComplete bool) ([]*v1.Po
 		} else {
 			log.G(ctx).Debugf("Discovery: App %s has no RunOptss", appName)
 		}
-		if requireComplete && podUID != "" && strings.ReplaceAll(podUID, "-", "") != appUID {
-			return nil, fmt.Errorf("complete app inventory contains CVK app identity that disagrees with its workload labels")
+		if appIsCVK && podUID != "" && strings.ReplaceAll(podUID, "-", "") != appUID {
+			return nil, fmt.Errorf("app inventory contains CVK app identity that disagrees with its workload labels")
 		}
 		if requireComplete {
 			// The app name is the only IOS XE identity that survives every
@@ -927,6 +1076,9 @@ func (d *XEDriver) listPods(ctx context.Context, requireComplete bool) ([]*v1.Po
 			containerName = fmt.Sprintf("container-%d", appIndex)
 		}
 
+		if appIsCVK {
+			podUID = canonicalAppUID
+		}
 		// Group by pod UID
 		if _, exists := podGroups[podUID]; !exists {
 			podGroups[podUID] = &podDiscoveryInfo{

@@ -27,6 +27,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/cisco/virtual-kubelet-cisco/internal/drivers"
 	"github.com/cisco/virtual-kubelet-cisco/internal/drivers/common"
 	"github.com/cisco/virtual-kubelet-cisco/internal/workloadidentity"
 	"github.com/virtual-kubelet/virtual-kubelet/log"
@@ -57,10 +58,6 @@ func (d *XEDriver) CreateAppHostingApp(ctx context.Context, appConfig *AppHostin
 		d.finishStandardStageOperation(operation)
 		outcome = errors.Join(outcome, d.cleanupStandardStages(ctx, appConfig.AppName()))
 	}()
-	timeout := appConfig.PackageTimeout()
-	if timeout == 0 {
-		timeout = defaultPackageTimeout
-	}
 	packagePath, err := d.stageStandardPackage(ctx, appConfig, operation)
 	if err != nil {
 		return err
@@ -68,6 +65,26 @@ func (d *XEDriver) CreateAppHostingApp(ctx context.Context, appConfig *AppHostin
 	if err := addStandardImageIdentity(appConfig, packagePath); err != nil {
 		return err
 	}
+	return d.installStandardPackage(ctx, appConfig, packagePath, operation)
+}
+
+func (d *XEDriver) installStandardPackage(ctx context.Context, appConfig *AppHostingConfig, packagePath string, operation *standardStageOperation) (outcome error) {
+	timeout := appConfig.PackageTimeout()
+	if timeout == 0 {
+		timeout = defaultPackageTimeout
+	}
+	if err := d.checkRecoveryPod(appConfig.Metadata.Pod); err != nil {
+		return err
+	}
+	// If deletion wins immediately after an acknowledged write, finish cleanup
+	// while this callback still owns the lifecycle slot. An uncertain install
+	// retains its fence and staging receipt for normal recovery.
+	configured, installDispatched, settled := false, false, false
+	defer func() {
+		if configured && (!installDispatched || settled) && errors.Is(d.checkRecoveryPod(appConfig.Metadata.Pod), drivers.ErrPodTerminating) {
+			outcome = errors.Join(outcome, drivers.ErrPodTerminating, d.DeleteApp(ctx, appConfig.AppName()))
+		}
+	}()
 	cfgPath := "/restconf/data/Cisco-IOS-XE-app-hosting-cfg:app-hosting-cfg-data/apps"
 	if err := d.client.Post(ctx, cfgPath, appConfig.Spec.DeviceConfig, d.marshaller); err != nil {
 		if !isRESTCONFDataExists(err) {
@@ -78,24 +95,37 @@ func (d *XEDriver) CreateAppHostingApp(ctx context.Context, appConfig *AppHostin
 		}
 		// Existing config without an installed app needs the same durable
 		// source/path binding as a fresh deployment before recovery installs.
+		if err := d.checkRecoveryPod(appConfig.Metadata.Pod); err != nil {
+			return err
+		}
 		if err := d.recordStandardRecoveryImage(ctx, appConfig, packagePath); err != nil {
 			return err
 		}
 	}
+	configured = true
+	if err := d.checkRecoveryPod(appConfig.Metadata.Pod); err != nil {
+		return err
+	}
 	d.standardStageInstallPending(packagePath)
+	installDispatched = true
 	if err := d.InstallApp(ctx, appConfig.AppName(), packagePath); !acceptedOrAmbiguousAppHostingRPC(ctx, appConfig.AppName(), "install", err) {
 		return fmt.Errorf("failed to install app %s: %w", appConfig.AppName(), err)
 	}
+	// The active operation already holds the path during the RPC.
+	// Only accepted or uncertain installs need it after this callback.
+	d.markStandardPathPending(operation)
 	if appConfig.Spec.RequiresTwoPhaseStart {
 		if err := d.WaitForAppStatus(ctx, appConfig.AppName(), "DEPLOYED", timeout); err != nil {
 			return fmt.Errorf("app %s did not reach DEPLOYED state: %w", appConfig.AppName(), err)
 		}
 		if err := d.activateAndStart(ctx, appConfig, timeout); err != nil {
+			settled = errors.Is(err, drivers.ErrPodTerminating)
 			return err
 		}
 	} else if err := d.WaitForAppStatus(ctx, appConfig.AppName(), "RUNNING", timeout); err != nil {
 		return fmt.Errorf("app %s did not reach RUNNING after local install: %w", appConfig.AppName(), err)
 	}
+	settled = true
 	d.standardStagesConsumed(operation)
 	log.G(ctx).Infof("Successfully installed app %s from device-local package", appConfig.AppName())
 	return nil
@@ -113,6 +143,9 @@ func (d *XEDriver) stageStandardPackage(ctx context.Context, appConfig *AppHosti
 		return "", err
 	}
 	if !remote {
+		if err := d.reserveStandardPath(operation, source, false); err != nil {
+			return "", err
+		}
 		if err := d.preserveStandardPath(source); err != nil {
 			return "", err
 		}
@@ -132,8 +165,13 @@ func (d *XEDriver) stageStandardPackage(ctx context.Context, appConfig *AppHosti
 		if err != nil {
 			return "", err
 		}
-	} else if err := d.preserveStandardPath(dest); err != nil {
-		return "", err
+	} else {
+		if err := d.reserveStandardPath(operation, dest, true); err != nil {
+			return "", err
+		}
+		if err := d.preserveStandardPath(dest); err != nil {
+			return "", err
+		}
 	}
 	d.emitEvent(appConfig, v1.EventTypeNormal, "Pulling", "Pulling image %s", imageReferenceForLog(source))
 	err = d.copyRPC(ctx, authenticated, dest)
@@ -163,11 +201,17 @@ func validateStandardPackageSource(appConfig *AppHostingConfig) (bool, error) {
 // activateAndStart performs the activate → wait ACTIVATED → start → wait RUNNING sequence
 // required for all DockerResource (two-phase) apps.
 func (d *XEDriver) activateAndStart(ctx context.Context, appConfig *AppHostingConfig, timeout time.Duration) error {
+	if err := d.checkRecoveryPod(appConfig.Metadata.Pod); err != nil {
+		return err
+	}
 	if err := d.ActivateApp(ctx, appConfig.AppName()); !acceptedOrAmbiguousAppHostingRPC(ctx, appConfig.AppName(), "activate", err) {
 		return fmt.Errorf("failed to activate app %s: %w", appConfig.AppName(), err)
 	}
 	if err := d.waitForAppStatuses(ctx, appConfig.AppName(), timeout, "ACTIVATED", "STOPPED"); err != nil {
 		return fmt.Errorf("app %s did not reach ACTIVATED or STOPPED after activate: %w", appConfig.AppName(), err)
+	}
+	if err := d.checkRecoveryPod(appConfig.Metadata.Pod); err != nil {
+		return err
 	}
 	if err := d.StartApp(ctx, appConfig.AppName()); !acceptedOrAmbiguousAppHostingRPC(ctx, appConfig.AppName(), "start", err) {
 		return fmt.Errorf("failed to start app %s: %w", appConfig.AppName(), err)
@@ -179,6 +223,9 @@ func (d *XEDriver) activateAndStart(ctx context.Context, appConfig *AppHostingCo
 }
 
 func (d *XEDriver) startAndWait(ctx context.Context, appConfig *AppHostingConfig, timeout time.Duration) error {
+	if err := d.checkRecoveryPod(appConfig.Metadata.Pod); err != nil {
+		return err
+	}
 	if err := d.StartApp(ctx, appConfig.AppName()); !acceptedOrAmbiguousAppHostingRPC(ctx, appConfig.AppName(), "start", err) {
 		return fmt.Errorf("failed to start app %s: %w", appConfig.AppName(), err)
 	}
@@ -203,6 +250,27 @@ func (d *XEDriver) convergeExistingApp(ctx context.Context, appConfig *AppHostin
 	obs := d.getAppObservation(ctx, appConfig.AppName())
 	if !obs.Valid {
 		return true, fmt.Errorf("cannot reconcile existing app %s without a valid device-state observation", appConfig.AppName())
+	}
+	if obs.Present && appConfig.Metadata.Pod != nil {
+		configs, err := d.ListAppHostingApps(ctx)
+		if err != nil {
+			return true, err
+		}
+		oper, err := d.GetAppOperationalData(ctx)
+		if err != nil {
+			return true, err
+		}
+		var configured *Cisco_IOS_XEAppHostingCfg_AppHostingCfgData_Apps_App
+		for _, app := range configs {
+			if app != nil && app.ApplicationName != nil && *app.ApplicationName == appConfig.AppName() {
+				configured = app
+				break
+			}
+		}
+		changed, err := standardAppImageChanged(appConfig.ImagePath(), configured, oper[appConfig.AppName()])
+		if err != nil || changed {
+			return true, fmt.Errorf("existing app %s does not have a confirmed matching image", appConfig.AppName())
+		}
 	}
 	switch obs.State {
 	case "RUNNING":

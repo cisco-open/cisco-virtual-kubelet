@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"path"
 	"strings"
+	"time"
 
 	"github.com/cisco/virtual-kubelet-cisco/internal/drivers/common"
 )
@@ -198,6 +199,63 @@ func standardAppImageChanged(desired string, configuredApp *Cisco_IOS_XEAppHosti
 	return true, nil
 }
 
+// A successful install RPC and RUNNING can precede publication of the new
+// native package path. Require both fresh inventories to describe this exact
+// installation before interrupting the next serving app.
+func (d *XEDriver) confirmStandardReplacement(ctx context.Context, cfg *AppHostingConfig, installed string) error {
+	ref, _, valid := standardPackageReference(installed)
+	if !valid {
+		return fmt.Errorf("unrecognized replacement path")
+	}
+	var lastErr error
+	for attempt := 0; attempt < 3; attempt++ {
+		if attempt > 0 {
+			select {
+			case <-ctx.Done():
+				return ctx.Err()
+			case <-time.After(time.Second):
+			}
+		}
+		if err := d.checkRecoveryPod(cfg.Metadata.Pod); err != nil {
+			return err
+		}
+		apps, err := d.ListAppHostingApps(ctx)
+		if err != nil {
+			lastErr = err
+			continue
+		}
+		var configured *Cisco_IOS_XEAppHostingCfg_AppHostingCfgData_Apps_App
+		for _, app := range apps {
+			if app != nil && app.ApplicationName != nil && *app.ApplicationName == cfg.AppName() {
+				if configured != nil {
+					return fmt.Errorf("duplicate replacement configuration")
+				}
+				configured = app
+			}
+		}
+		binding, err := readStandardImageIdentity(configured)
+		if err != nil {
+			return err
+		}
+		if binding == nil || binding.source != standardImageDigest(cfg.ImagePath()) || binding.installed != standardImageDigest(ref) {
+			lastErr = fmt.Errorf("replacement image binding not confirmed")
+			continue
+		}
+		oper, err := d.GetAppOperationalData(ctx)
+		if err != nil {
+			lastErr = err
+			continue
+		}
+		app := oper[cfg.AppName()]
+		native, _, err := standardNativePackageReference(app)
+		if err == nil && native == ref && app.Details.State != nil && *app.Details.State == "RUNNING" {
+			return nil
+		}
+		lastErr = fmt.Errorf("running replacement package path not confirmed")
+	}
+	return lastErr
+}
+
 // recordStandardRecoveryImage binds a new recovery install without changing
 // user options. It must not relabel an already installed or installing app.
 func (d *XEDriver) recordStandardRecoveryImage(ctx context.Context, appConfig *AppHostingConfig, packagePath string) error {
@@ -227,6 +285,9 @@ func (d *XEDriver) recordStandardRecoveryImage(ctx context.Context, appConfig *A
 	patch := &Cisco_IOS_XEAppHostingCfg_AppHostingCfgData_Apps{App: map[string]*Cisco_IOS_XEAppHostingCfg_AppHostingCfgData_Apps_App{
 		name: {ApplicationName: &name, RunOptss: &Cisco_IOS_XEAppHostingCfg_AppHostingCfgData_Apps_App_RunOptss{RunOpts: map[uint16]*Cisco_IOS_XEAppHostingCfg_AppHostingCfgData_Apps_App_RunOptss_RunOpts{index: option}}},
 	}}
+	if err := d.checkRecoveryPod(appConfig.Metadata.Pod); err != nil {
+		return err
+	}
 	patchErr := d.client.Patch(ctx, "/restconf/data/Cisco-IOS-XE-app-hosting-cfg:app-hosting-cfg-data/apps", patch, d.marshaller)
 	if patchErr != nil && !common.IsRESTCONFMutationAmbiguous(patchErr) {
 		return fmt.Errorf("record recovery image identity: %w", patchErr)

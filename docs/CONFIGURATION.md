@@ -461,7 +461,39 @@ digests of the source reference and installation path. It stores no raw URL or
 credentials and does not verify package contents. CVK checks the binding against
 native package information before using it, including after a worker restart.
 Missing, inconsistent or unsettled observations return an error and preserve
-the existing app instead of guessing its image.
+the existing app instead of guessing its image. A failed inventory read
+leaves running apps untouched. For partial inventory, CVK can install only the
+containers confirmed absent from both device inventories.
+
+For a remote image replacement, CVK stages all replacement packages before it
+stops any app. It then replaces apps one at a time. Before moving to the next app, CVK re-reads the
+device configuration and the native package path. If the binding or RUNNING
+state remains unconfirmed after three observations, replacement pauses.
+If flash space or transfer fails during staging, the installed apps keep running. Remove the
+`cisco.io/apphost-package-dest` annotation for in-place remote replacement so
+CVK can use an isolated staging path. Initial installs can still use an
+explicit destination. If installation fails after teardown, restore the prior
+immutable image reference through Kubernetes once the device operation is
+settled.
+
+For offline replacement, use a qualified device path such as
+`flash:/packages/app-v2.tar`. CVK checks for a regular file before staging
+and again before stopping the serving app. Missing files, ambiguous partitions
+and unsupported filesystem queries leave that app running. Verify that the
+worker can read the device's exact file inventory before an offline rollout.
+File presence alone does not establish package integrity.
+
+On startup, CVK matches device app IDs to live Pod UIDs even when the first
+configuration inventory is empty. A change to an unrelated label or annotation
+can proceed during replacement. Changes to lifecycle settings, managed device
+identity, referenced environment values or workload eligibility still interrupt
+a stale callback.
+
+The `AppImageConverged` Pod condition describes whether the installed references
+match the requested images. A running previous version can stay Ready while an
+image change is pending. If conflicting source bindings share a native package
+path, CVK reports the image as unconfirmed. Verify the application version
+independently before promoting a rollout.
 
 Older remote installations may report only a local staging path or explicit
 package destination, without a binding to the original source. CVK cannot safely
@@ -476,6 +508,16 @@ with the intended image; a worker upgrade alone does not replace the app.
     Passing unit tests alone does not establish this device behavior.
 
 ### Standard staging cleanup
+
+Prefer automatic destinations for remote installs and recovery. With
+`cisco.io/apphost-package-dest`, a single-container Pod uses the exact path.
+For a multi-container Pod, CVK inserts the app ID before the final extension
+of each remote package filename. For example, `flash:/bundle.tar` becomes
+`flash:/bundle-<appID>.tar` for each app. The directory stays the same.
+These files remain caller-owned. Provide separate destinations for different
+Pods on the same device. CVK rejects an explicit copy if another app claims
+the same destination or uses it as an offline source. It treats `flash:`
+and `bootflash:` as potential aliases when checking for collisions.
 
 For a new remote installation without `cisco.io/apphost-package-dest`, CVK uses a
 fresh random `flash:/cvk-stage-<uuid>.tar` destination. Qualified filesystem
@@ -543,7 +585,7 @@ Two optional annotations tune the delivery path; neither is required for Standar
 
 | Annotation | Default | Description |
 |---|---|---|
-| `cisco.io/apphost-package-dest` | Automatic unique `flash:/cvk-stage-<uuid>.tar` | An explicit destination is caller-owned and retained. The automatic path requires no directory creation and is eligible for ownership-safe cleanup; custom parent directories must already exist. Must use an IOS-XE filesystem prefix (`flash:`, `bootflash:`, `harddisk:`, `usb:`, `nvram:`); each path segment may contain only ASCII letters, digits, `-`, `.`, `_`, or `~`. |
+| `cisco.io/apphost-package-dest` | Automatic unique `flash:/cvk-stage-<uuid>.tar` | Explicit destinations are retained. Multi-container Pods add the app ID to each remote filename as described under [Standard staging cleanup](#standard-staging-cleanup). The automatic path requires no directory creation and is eligible for ownership-safe cleanup; custom parent directories must already exist. Must use an IOS-XE filesystem prefix (`flash:`, `bootflash:`, `harddisk:`, `usb:`, `nvram:`); each path segment may contain only ASCII letters, digits, `-`, `.`, `_`, or `~`. |
 | `cisco.io/apphost-package-timeout` | `180s` (3 min) | Per-status wait limit for each app-hosting lifecycle transition (for example, `DEPLOYED`, `ACTIVATED`, then `RUNNING`); a multi-stage install can therefore take more than this value overall. Accepts Go duration strings (`3m`, `300s`) or bare seconds (`180`). Clamped to [10s, 30m]. |
 
 ```yaml

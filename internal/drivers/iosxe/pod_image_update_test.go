@@ -282,10 +282,10 @@ func TestExistingRunningCreatePreservesInstalledImageIdentity(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		// A create can race with an existing config and converge its RUNNING
-		// app. That must not relabel the old installed package as the new image.
-		if err := driver.CreateAppHostingApp(testCtx(), &configs[0]); err != nil {
-			t.Fatal(err)
+		// If configuration appears during create, the existing app must prove
+		// the requested image before create can report success.
+		if err := driver.CreateAppHostingApp(testCtx(), &configs[0]); err == nil {
+			t.Fatal("create accepted a different installed image")
 		}
 		currentConfig, err := json.Marshal(device.configs[id])
 		if err != nil {
@@ -350,6 +350,7 @@ func TestUpdatePodLegacyLocalImageUsesInstalledPackagePath(t *testing.T) {
 		if got := device.recordedWrites(); len(got) != 0 {
 			t.Fatalf("equivalent local device paths caused replacement: %v", got)
 		}
+		device.client.stageFiles = map[string]bool{"alpha-v2.tar": true}
 		pod.Spec.Containers[0].Image = "flash:/alpha-v2.tar"
 		if err := driver.UpdatePod(testCtx(), pod); err != nil {
 			t.Fatal(err)

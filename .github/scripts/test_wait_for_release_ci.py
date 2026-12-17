@@ -319,6 +319,7 @@ class PollTests(unittest.TestCase):
             monotonic=clock.monotonic,
             now=lambda: CUTOFF,
             report=lambda message: None,
+            workflows=options.pop("workflows", ("smoke.yml",)),
             **options,
         )
 
@@ -327,8 +328,25 @@ class PollTests(unittest.TestCase):
             [[], [make_run(status="in_progress", conclusion=None)], [make_run()]]
         )
         clock = FakeClock()
-        self.assertEqual(self.invoke(api, clock, timeout=60, interval=15)["id"], 123)
+        self.assertEqual(self.invoke(api, clock, timeout=60, interval=15)["smoke.yml"]["id"], 123)
         self.assertEqual(clock.sleeps, [15, 15])
+
+    def test_release_waits_for_documentation_on_the_frozen_commit(self):
+        smoke = FakeAPI([[make_run()]])
+        docs = FakeAPI([[], [make_run(id=456, path=".github/workflows/docs-smoke.yml")]])
+        clock = FakeClock()
+
+        def api(path):
+            if "/docs-smoke.yml/runs?" in path:
+                return docs(path.replace("/docs-smoke.yml/", "/smoke.yml/"))
+            if path.endswith("/runs/456"):
+                return docs(path)
+            return smoke(path)
+
+        runs = self.invoke(api, clock, workflows=guard.RELEASE_WORKFLOWS, timeout=60)
+        self.assertEqual(clock.sleeps, [15])
+        self.assertEqual(runs["smoke.yml"]["id"], 123)
+        self.assertEqual(runs["docs-smoke.yml"]["id"], 456)
 
     def test_success_plus_active_waits_and_detects_later_ambiguity(self):
         api = FakeAPI(

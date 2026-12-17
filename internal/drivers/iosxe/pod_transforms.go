@@ -17,6 +17,7 @@ package iosxe
 import (
 	"fmt"
 	"net"
+	"path"
 	"strconv"
 	"strings"
 	"time"
@@ -72,6 +73,17 @@ func getPackageDest(pod *v1.Pod) (string, error) {
 		}
 	}
 	return dest, nil
+}
+
+// A Pod annotation is shared by every sibling. Scope the filename to the
+// app ID for multi-container Pods so each install consumes its own copy.
+// Single-container Pods retain the caller's exact destination.
+func standardAppDestination(dest, appID string, pod *v1.Pod) string {
+	if dest == "" || len(pod.Spec.Containers) < 2 {
+		return dest
+	}
+	ext := path.Ext(dest)
+	return strings.TrimSuffix(dest, ext) + "-" + appID + ext
 }
 
 func isSafeIOSXEPackagePathSegment(segment string) bool {
@@ -331,7 +343,7 @@ func (d *XEDriver) ConvertPodToAppConfigs(pod *v1.Pod) ([]AppHostingConfig, erro
 				DesiredState:          AppDesiredStateRunning,
 				DeviceConfig:          apps,
 				ImagePullPolicy:       container.ImagePullPolicy,
-				PackageDest:           packageDest,
+				PackageDest:           standardAppDestination(packageDest, appName, pod),
 				PackageTimeout:        packageTimeout,
 				ImagePullSecrets:      pod.Spec.ImagePullSecrets,
 				RequiresTwoPhaseStart: hasDockerResource, // Set flag for two-phase deployment

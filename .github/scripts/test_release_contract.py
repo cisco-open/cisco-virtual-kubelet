@@ -1037,7 +1037,8 @@ class ReleasePreflightShellTests(unittest.TestCase):
             raise RuntimeError("jq is required to execute the release preflight contract")
 
     def run_guard(
-        self, runs, *, origin_overrides=None, pages=None, refetch=None, fail_stage=None
+        self, runs, *, origin_overrides=None, pages=None, refetch=None, fail_stage=None,
+        docs_run=None
     ):
         origin = {
             "id": 900,
@@ -1063,6 +1064,10 @@ class ReleasePreflightShellTests(unittest.TestCase):
         }
         if refetch is not None:
             current_runs.update(refetch)
+        docs = make_ci_run(id=654, path=".github/workflows/docs-smoke.yml")
+        if docs_run is not None:
+            docs.update(docs_run)
+        current_runs["654"] = docs
         fixture = {
             "origin": origin, "pages": pages, "current_runs": current_runs,
             "repository": CI_REPOSITORY, "commit": CI_COMMIT,
@@ -1153,8 +1158,19 @@ class ReleasePreflightShellTests(unittest.TestCase):
                 self.assertEqual(result.returncode == 0, ready, result.stderr)
                 if accepted:
                     self.assertEqual(
-                        sum(call["stage"] == "refetch" for call in calls), len(runs)
+                        sum(call["stage"] == "refetch" for call in calls), len(runs) + 1
                     )
+
+    def test_shell_requires_docs_on_the_frozen_commit_before_tagging(self) -> None:
+        for overrides in (
+            {"conclusion": "failure"}, {"head_sha": "a" * 40},
+            {"updated_at": "2026-10-30T12:00:01Z"},
+            {"path": ".github/workflows/smoke.yml"},
+        ):
+            with self.subTest(docs=overrides):
+                result, calls = self.run_guard([make_ci_run()], docs_run=overrides)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertTrue(any("docs-smoke.yml/runs" in call["path"] for call in calls))
 
     def test_shell_rejects_invalid_release_origin(self) -> None:
         for field, value in [
@@ -1223,7 +1239,10 @@ repo = fixture["repository"]
 if path == f"repos/{repo}/actions/runs/900/attempts/1":
     stage = "origin"
     response = lambda: fixture["origin"]
-elif path.startswith(f"repos/{repo}/actions/workflows/smoke.yml/runs?"):
+elif path.startswith((
+    f"repos/{repo}/actions/workflows/smoke.yml/runs?",
+    f"repos/{repo}/actions/workflows/docs-smoke.yml/runs?",
+)):
     stage = "search"
     assert "--paginate" in args and "--slurp" in args
     query = urllib.parse.parse_qs(path.split("?", 1)[1])
@@ -1231,7 +1250,10 @@ elif path.startswith(f"repos/{repo}/actions/workflows/smoke.yml/runs?"):
         "branch": ["main"], "event": ["push"],
         "head_sha": [fixture["commit"]], "per_page": ["100"],
     }, "search must pin source and include pending/failed runs"
-    response = lambda: fixture["pages"]
+    if "/docs-smoke.yml/" in path:
+        response = lambda: [{"total_count": 1, "workflow_runs": [{"id": 654, "run_attempt": 1}]}]
+    else:
+        response = lambda: fixture["pages"]
 else:
     stage = "refetch"
     prefix = f"repos/{repo}/actions/runs/"

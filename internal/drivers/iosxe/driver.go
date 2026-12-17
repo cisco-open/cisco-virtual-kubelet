@@ -33,6 +33,7 @@ import (
 	"github.com/openconfig/ygot/ygot"
 	"github.com/openconfig/ygot/ytypes"
 	"github.com/virtual-kubelet/virtual-kubelet/log"
+	v1 "k8s.io/api/core/v1"
 	corev1listers "k8s.io/client-go/listers/core/v1"
 	"k8s.io/client-go/tools/record"
 )
@@ -57,12 +58,16 @@ type XEDriver struct {
 	recoveryMu             sync.RWMutex
 	recoveringPods         map[string]bool // keyed by pod UID
 
+	podLister        corev1listers.PodLister
+	recoveryPodCheck func(*v1.Pod) error
+
 	installMu       sync.Mutex
 	installInFlight map[string]bool                   // keyed by appID; prevents duplicate background recovery installs
 	statusPending   map[string]pendingStatusOperation // accepted status RPCs survive later status polls
 
 	standardStagingMu sync.Mutex
 	standardStaging   map[string]*standardStageReceipt
+	standardPathUses  map[*standardStageOperation]standardPathUse
 
 	eventRecorder record.EventRecorder
 	// Set before callbacks start. Status-triggered asynchronous recovery owns
@@ -335,4 +340,46 @@ func (d *XEDriver) clearPendingStatusOperation(appID string) {
 // emit pod-scoped events visible via kubectl describe pod.
 func (d *XEDriver) SetEventRecorder(r record.EventRecorder) {
 	d.eventRecorder = r
+}
+
+// SetRecoveryPodCheck supplies the provider's informer check before callbacks start.
+func (d *XEDriver) SetRecoveryPodCheck(pods corev1listers.PodLister, check func(*v1.Pod) error) {
+	d.podLister = pods
+	d.recoveryPodCheck = check
+}
+
+func (d *XEDriver) checkRecoveryPod(pod *v1.Pod) error {
+	if pod != nil && d.recoveryPodCheck != nil {
+		return d.recoveryPodCheck(pod)
+	}
+	return nil
+}
+
+// reservePodApps makes explicit lifecycle callbacks mutually exclusive with
+// status recovery. Acquiring every slot at once leaves siblings untouched
+// when any app is busy.
+func (d *XEDriver) reservePodApps(groups ...map[string]string) (func(), error) {
+	ids := make(map[string]struct{})
+	for _, group := range groups {
+		for _, id := range group {
+			ids[id] = struct{}{}
+		}
+	}
+	d.installMu.Lock()
+	defer d.installMu.Unlock()
+	for id := range ids {
+		if d.installInFlight[id] {
+			return nil, fmt.Errorf("app %s has an active lifecycle operation; retry after it completes", id)
+		}
+	}
+	for id := range ids {
+		d.tryMarkInstallInFlightLocked(id)
+	}
+	return func() {
+		d.installMu.Lock()
+		defer d.installMu.Unlock()
+		for id := range ids {
+			delete(d.installInFlight, id)
+		}
+	}, nil
 }

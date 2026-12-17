@@ -22,7 +22,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -147,7 +149,7 @@ func NewAppHostingProvider(
 	if setter, ok := driver.(drivers.PodResourceListerSetter); ok {
 		setter.SetPodResourceListers(vkCfg.Secrets, vkCfg.ConfigMaps)
 	}
-	return &AppHostingProvider{
+	p := &AppHostingProvider{
 		ctx:                    ctx,
 		deviceSpec:             deviceSpec,
 		driver:                 driver,
@@ -160,7 +162,90 @@ func NewAppHostingProvider(
 		podPollInterval:        defaultPodPollInterval,
 		lastNotified:           make(map[types.UID]string),
 		deleteRecoveryInFlight: make(map[types.UID]struct{}),
-	}, nil
+	}
+	if setter, ok := driver.(interface {
+		SetRecoveryPodCheck(corev1listers.PodLister, func(*v1.Pod) error)
+	}); ok && p.podsLister != nil {
+		setter.SetRecoveryPodCheck(p.podsLister, p.checkRecoveryPod)
+	}
+	return p, nil
+}
+
+func (p *AppHostingProvider) checkRecoveryPod(pod *v1.Pod) error {
+	p.deleteRecoveryMu.Lock()
+	_, deleting := p.deleteRecoveryInFlight[pod.UID]
+	p.deleteRecoveryMu.Unlock()
+	current, err := p.podsLister.Pods(pod.Namespace).Get(pod.Name)
+	if deleting || apierrors.IsNotFound(err) || (err == nil && (current.UID != pod.UID || current.DeletionTimestamp != nil)) {
+		return drivers.ErrPodTerminating
+	}
+	if err != nil {
+		return fmt.Errorf("check live Pod before device write: %w", err)
+	}
+	if current.Generation != pod.Generation || recoveryMetadataChanged(pod, current) {
+		return fmt.Errorf("Pod changed before device write")
+	}
+	// VK can resolve environment variables in its callback copy. Compare image
+	// intent separately from the whole spec, including on clusters that leave
+	// Pod generation unset.
+	if len(current.Spec.Containers) != len(pod.Spec.Containers) {
+		return fmt.Errorf("Pod containers changed before device write")
+	}
+	for i, container := range current.Spec.Containers {
+		if stale := pod.Spec.Containers[i]; container.Name != stale.Name || container.Image != stale.Image || container.ImagePullPolicy != stale.ImagePullPolicy {
+			return fmt.Errorf("Pod images changed before device write")
+		}
+	}
+	return workloadidentity.RejectSelection(current)
+}
+
+// Only metadata that can change device inputs or lifecycle authority should
+// interrupt replacement. VK may already have resolved FieldRefs in the callback
+// copy, so read the selectors from the live spec.
+func recoveryMetadataChanged(old, current *v1.Pod) bool {
+	if slices.Contains(old.Finalizers, managedprotocol.DrainPodFinalizer) != slices.Contains(current.Finalizers, managedprotocol.DrainPodFinalizer) {
+		return true
+	}
+	changed := func(before, after map[string]string, key string) bool {
+		a, aok := before[key]
+		b, bok := after[key]
+		return aok != bok || a != b
+	}
+	for _, annotations := range []map[string]string{old.Annotations, current.Annotations} {
+		for key := range annotations {
+			if strings.HasPrefix(key, "cisco.io/apphost-") || strings.HasPrefix(key, "topology.cisco.vk/") || key == managedprotocol.AnnotationDrainSession {
+				if changed(old.Annotations, current.Annotations, key) {
+					return true
+				}
+			}
+		}
+	}
+	for _, c := range current.Spec.Containers {
+		for _, env := range c.Env {
+			if env.ValueFrom == nil || env.ValueFrom.FieldRef == nil {
+				continue
+			}
+			field := env.ValueFrom.FieldRef.FieldPath
+			name, key, indexed := strings.Cut(field, "['")
+			var before, after map[string]string
+			switch name {
+			case "metadata.annotations":
+				before, after = old.Annotations, current.Annotations
+			case "metadata.labels":
+				before, after = old.Labels, current.Labels
+			default:
+				continue
+			}
+			if indexed {
+				if changed(before, after, strings.TrimSuffix(key, "']")) {
+					return true
+				}
+			} else if !maps.Equal(before, after) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // SetTraceCorrelation attaches the per-process pod/app trace correlation cache.
@@ -585,6 +670,7 @@ func podStateFingerprint(pod *v1.Pod) string {
 
 	type stableContainerStatus struct {
 		Name         string `json:"name"`
+		ImageID      string `json:"imageID"`
 		Ready        bool   `json:"ready"`
 		Started      *bool  `json:"started"`
 		RestartCount int32  `json:"restartCount"`
@@ -618,6 +704,7 @@ func podStateFingerprint(pod *v1.Pod) string {
 		}
 		containers = append(containers, stableContainerStatus{
 			Name:         status.Name,
+			ImageID:      status.ImageID,
 			Ready:        status.Ready,
 			Started:      started,
 			RestartCount: status.RestartCount,
@@ -730,16 +817,17 @@ func (p *AppHostingProvider) CreatePod(ctx context.Context, pod *v1.Pod) (outcom
 	}
 	outcome = devicecoordination.ErrMutationIncomplete
 	defer func() { finish(outcome) }()
-	if err := p.withUIDMutation(writeCtx, func(mutationCtx context.Context) error {
+	outcome = p.withUIDMutation(writeCtx, func(mutationCtx context.Context) error {
 		current, err := p.currentPodForForwardMutation(pod)
 		if err != nil {
 			return err
 		}
 		return p.driver.DeployPod(mutationCtx, current, p.secretNamespaceLister(current.Namespace), p.configMapNamespaceLister(current.Namespace))
-	}); err != nil {
-		span.RecordError(err)
+	})
+	if outcome != nil {
+		span.RecordError(outcome)
 		span.SetStatus(codes.Error, "deploy pod")
-		return errdefs.AsInvalidInput(err)
+		return errdefs.AsInvalidInput(outcome)
 	}
 
 	// Trigger node status update to reflect potentially changed resources
