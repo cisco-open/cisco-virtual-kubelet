@@ -186,6 +186,68 @@ func (d *XEDriver) standardC8000V() bool {
 	return d.deviceInfo != nil && strings.EqualFold(strings.TrimSpace(d.deviceInfo.ProductID), "C8000V")
 }
 
+// On C8000V, overlapping installs of different apps can leave a RUNNING
+// guest with neither native package path. Serialize Standard installs per
+// worker, from staging through startup. Do not hold the staging mutex over
+// network I/O or block observation and teardown behind a long download.
+func (d *XEDriver) acquireStandardInstall(ctx context.Context, missingApp string) (func(), error) {
+	if !d.standardC8000V() {
+		return func() {}, nil
+	}
+	d.standardStagingMu.Lock()
+	if d.routerInstall == nil {
+		d.routerInstall = make(chan struct{}, 1)
+	}
+	gate := d.routerInstall
+	d.standardStagingMu.Unlock()
+
+	select {
+	case gate <- struct{}{}:
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+	release := func() { <-gate }
+	if err := d.checkRouterInstall(ctx, missingApp); err != nil {
+		release()
+		return nil, err
+	}
+	return release, nil
+}
+
+func (d *XEDriver) checkRouterInstall(ctx context.Context, missingApp string) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	// A single status pass or a timed-out callback can return before the
+	// device finishes. Only a fresh RUNNING or deletion observation consumes
+	// the pending path use. Those passes do not need the install slot.
+	d.standardStagingMu.Lock()
+	for op, use := range d.standardPathUses {
+		if use.pending {
+			d.standardStagingMu.Unlock()
+			return fmt.Errorf("C8000V install for %s is still pending; retry after observation", op.appID)
+		}
+	}
+	d.standardStagingMu.Unlock()
+	// A replacement worker has no in-memory reservations. Check the device
+	// too, including installations started outside this worker.
+	apps, err := d.GetAppOperationalData(ctx)
+	if err != nil {
+		return fmt.Errorf("check C8000V install state: %w", err)
+	}
+	// A recovery observation made before queuing may now be stale.
+	// Reconcile the new state before touching the destination file.
+	if _, present := apps[missingApp]; missingApp != "" && present {
+		return fmt.Errorf("C8000V app %s appeared before recovery; observe again", missingApp)
+	}
+	for id, app := range apps {
+		if app != nil && app.Details != nil && app.Details.State != nil && *app.Details.State == "INSTALLING" {
+			return fmt.Errorf("C8000V app %s is installing; retry after observation", id)
+		}
+	}
+	return nil
+}
+
 // Only an observed C8000V with one primary bootflash and no distinct
 // flash partition can use this mapping. Never infer identity from a
 // filename, a platform supplied by a Pod or the collision key.
@@ -370,6 +432,13 @@ func (d *XEDriver) allocateStandardStage(ctx context.Context, operation *standar
 			continue
 		}
 		receipt := &standardStageReceipt{appID: operation.appID, path: d.standardStageRoot() + name, statPath: statPath, owner: operation}
+		// Track router-generated paths across asynchronous install passes,
+		// just like explicit destinations and offline sources.
+		if d.standardC8000V() {
+			if err := d.reserveStandardPath(operation, receipt.path, true); err != nil {
+				return "", err
+			}
+		}
 		d.standardStagingMu.Lock()
 		if d.standardStaging == nil {
 			d.standardStaging = make(map[string]*standardStageReceipt)

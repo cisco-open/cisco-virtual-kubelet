@@ -515,6 +515,18 @@ with the intended image; a worker upgrade alone does not replace the app.
 
 ### Standard staging cleanup
 
+On a Catalyst 8000V (C8000V), a worker queues Standard installs for the
+same router, even when Pods use different destination files. Allow time
+for earlier copies and installs to finish. Status checks and deletion
+can still run. If an install response is uncertain, CVK waits for device
+evidence before allowing another install.
+
+If a Pod is Ready but `AppImageConverged` is `Unknown`, check
+`show app-hosting detail appid <app-id>` on the router. A running guest
+with both **Path** and **URL Path** blank cannot confirm the installed
+image. Keep the rollout on hold until the identity is confirmed. A file
+checksum alone only identifies the archive.
+
 Prefer automatic destinations for remote installs and recovery. With
 `cisco.io/apphost-package-dest`, a single-container Pod uses the exact path.
 For a multi-container Pod, CVK inserts the app ID before the final extension

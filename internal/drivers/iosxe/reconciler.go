@@ -194,6 +194,16 @@ func (d *XEDriver) ReconcileApp(ctx context.Context, appConfig *AppHostingConfig
 				appConfig.Status.Message = "no image path available for install"
 				return
 			}
+			release, err := d.acquireStandardInstall(ctx, appID)
+			if err != nil {
+				appConfig.Status.Phase, appConfig.Status.Message = AppPhaseError, err.Error()
+				return
+			}
+			defer release()
+			if err := d.checkRecoveryPod(appConfig.Metadata.Pod); err != nil {
+				appConfig.Status.Phase, appConfig.Status.Message = AppPhaseError, err.Error()
+				return
+			}
 			localPath, err := d.stageStandardPackage(ctx, appConfig, operation)
 			if err != nil {
 				appConfig.Status.Phase = AppPhaseError

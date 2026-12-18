@@ -266,7 +266,7 @@ func (d *XEDriver) standardAppImageChanged(ctx context.Context, desired string, 
 // A successful install RPC and RUNNING can precede publication of the new
 // native package path. Require both fresh inventories to describe this exact
 // installation before interrupting the next serving app.
-func (d *XEDriver) confirmStandardReplacement(ctx context.Context, cfg *AppHostingConfig, installed string) error {
+func (d *XEDriver) confirmStandardInstall(ctx context.Context, cfg *AppHostingConfig, installed string) error {
 	ref, _, valid := standardPackageReference(installed)
 	if !valid {
 		return fmt.Errorf("unrecognized replacement path")
@@ -302,7 +302,7 @@ func (d *XEDriver) confirmStandardReplacement(ctx context.Context, cfg *AppHosti
 			return err
 		}
 		if binding == nil || binding.source != standardImageDigest(cfg.ImagePath()) || binding.installed != standardImageDigest(ref) {
-			lastErr = fmt.Errorf("replacement image binding not confirmed")
+			lastErr = fmt.Errorf("installed image binding not confirmed")
 			continue
 		}
 		oper, err := d.GetAppOperationalData(ctx)
@@ -321,7 +321,7 @@ func (d *XEDriver) confirmStandardReplacement(ctx context.Context, cfg *AppHosti
 				return nil
 			}
 		}
-		lastErr = fmt.Errorf("running replacement package path not confirmed")
+		lastErr = fmt.Errorf("running package path not confirmed")
 	}
 	return lastErr
 }
