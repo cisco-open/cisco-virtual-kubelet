@@ -492,8 +492,14 @@ a stale callback.
 The `AppImageConverged` Pod condition describes whether the installed references
 match the requested images. A running previous version can stay Ready while an
 image change is pending. If conflicting source bindings share a native package
-path, CVK reports the image as unconfirmed. Verify the application version
-independently before promoting a rollout.
+path, CVK reports the image as unconfirmed.
+
+Immediately after an edit, Kubernetes can still show a positive condition
+from the previous image. The preflight command reports that match as
+`Unknown` if the names or images in `status.containerStatuses` differ from
+`spec.containers`, the Pod is Pending, or the provider reports a failure.
+Wait for the current spec to be reflected in status and verify the application
+version independently before promoting a rollout.
 
 Older remote installations may report only a local staging path or explicit
 package destination, without a binding to the original source. CVK cannot safely
