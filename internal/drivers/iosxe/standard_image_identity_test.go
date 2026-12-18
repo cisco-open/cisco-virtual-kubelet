@@ -60,7 +60,7 @@ func TestStandardImageIdentityBindsSourceToInstalledPath(t *testing.T) {
 		{"different-installed-path", source, "flash:/another.tar", false, true},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			changed, err := standardAppImageChanged(test.desired, app, standardIdentityNative(test.installed))
+			changed, err := (&XEDriver{}).standardAppImageChanged(t.Context(), test.desired, app, standardIdentityNative(test.installed))
 			if changed != test.changed || (err != nil) != test.fail {
 				t.Fatalf("changed=%v err=%v", changed, err)
 			}
@@ -84,7 +84,7 @@ func TestStandardImageIdentityLegacyReferences(t *testing.T) {
 		{"unpacked-path-unknown", "flash:/v1.tar", "/iox_data/app/package", false, true},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			changed, err := standardAppImageChanged(test.desired, nil, standardIdentityNative(test.installed))
+			changed, err := (&XEDriver{}).standardAppImageChanged(t.Context(), test.desired, nil, standardIdentityNative(test.installed))
 			if changed != test.changed || (err != nil) != test.fail {
 				t.Fatalf("changed=%v err=%v", changed, err)
 			}
@@ -93,13 +93,13 @@ func TestStandardImageIdentityLegacyReferences(t *testing.T) {
 	app := standardIdentityNative("flash:/v1.tar")
 	unpacked := "/iox_data/app/package"
 	app.Details.PackageInformation.Path = &unpacked
-	if changed, err := standardAppImageChanged("flash:v1.tar", nil, app); err != nil || changed {
+	if changed, err := (&XEDriver{}).standardAppImageChanged(t.Context(), "flash:v1.tar", nil, app); err != nil || changed {
 		t.Fatalf("url-path was not preferred: changed=%v err=%v", changed, err)
 	}
 	app.Details.PackageInformation.UrlPath = nil
 	local := "flash:/v1.tar"
 	app.Details.PackageInformation.Path = &local
-	if changed, err := standardAppImageChanged("flash:v1.tar", nil, app); err != nil || changed {
+	if changed, err := (&XEDriver{}).standardAppImageChanged(t.Context(), "flash:v1.tar", nil, app); err != nil || changed {
 		t.Fatalf("recognizable path fallback failed: changed=%v err=%v", changed, err)
 	}
 }
@@ -127,7 +127,7 @@ func TestStandardImageIdentityRejectsMalformedAndDuplicateBindings(t *testing.T)
 			}
 			app := cfg.Spec.DeviceConfig.App[cfg.AppName()]
 			test.edit(app)
-			if _, err := standardAppImageChanged(cfg.ImagePath(), app, standardIdentityNative("flash:/v1.tar")); err == nil {
+			if _, err := (&XEDriver{}).standardAppImageChanged(t.Context(), cfg.ImagePath(), app, standardIdentityNative("flash:/v1.tar")); err == nil {
 				t.Fatal("accepted malformed/duplicate identity")
 			}
 		})

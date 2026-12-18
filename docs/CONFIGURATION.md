@@ -520,7 +520,8 @@ the same destination or uses it as an offline source. It treats `flash:`
 and `bootflash:` as potential aliases when checking for collisions.
 
 For a new remote installation without `cisco.io/apphost-package-dest`, CVK uses a
-fresh random `flash:/cvk-stage-<uuid>.tar` destination. Qualified filesystem
+fresh random `flash:/cvk-stage-<uuid>.tar` destination (on the Catalyst 8000V,
+`bootflash:/cvk-stage-<uuid>.tar`). Qualified filesystem
 observations must prove it absent before CVK records ownership. CVK automatically
 removes the owned temporary file after native RUNNING or confirmed app teardown;
 a definitive synchronous HTTP 4xx rejection also permits partial-download cleanup.
@@ -530,6 +531,21 @@ cannot authorize cleanup of a newer attempt's package.
 Deletion uses the existing RESTCONF `delete` RPC and confirms exact-file absence.
 Automatic cleanup requires permission for that RPC; a cleanup failure retains
 the receipt/file and reports an error instead of assuming deletion succeeded.
+
+On the **Catalyst 8000V**, IOS XE can return `bootflash:` for an installation
+requested through `flash:`. CVK checks the chassis product ID and the device
+partition inventory before accepting that alias. It requires a single primary
+`bootflash:`, no separate `flash:`, and an exact case-sensitive path. The
+worker reads the partition's names and types and checks the full path locally.
+It stops automatic staging when the partition or file inventory is ambiguous,
+unavailable or exceeds the response limit. Verify the running app and
+`show file systems` before retrying. An alias alone never grants permission to
+delete a file.
+
+If a Pod reports `ProviderFailed`, its previous conditions can still appear
+while Kubernetes catches up. The preflight command treats stale positive
+conditions as unknown. Check the actual service and wait for a fresh observation
+before proceeding.
 
 Historical [C9K staging qualification](evidence/standard-iosxe-2026-11-06-staging-cleanup/README.md)
 documents earlier upgrade, rollback and cleanup behavior. It does not qualify
@@ -543,7 +559,7 @@ CVK never sweeps a directory or adopts legacy files by prefix. Normal device mut
 guards also cover cleanup. Copy/delete uncertainty and unconsumed installs retain
 the file; cleanup failures are logged and preserve normal safety fences.
 Ownership receipts exist only in the live worker: a replacement worker preserves
-unreceipted files for operator inspection. If ownership cannot be established
+unreceipted files for operator inspection. On other platforms, if ownership cannot be established
 because qualified filesystem observations are unavailable, ordinary copy-first
 delivery proceeds to a unique unowned destination, logs a warning and retains it.
 No additional staging configuration is required.
@@ -585,7 +601,7 @@ Two optional annotations tune the delivery path; neither is required for Standar
 
 | Annotation | Default | Description |
 |---|---|---|
-| `cisco.io/apphost-package-dest` | Automatic unique `flash:/cvk-stage-<uuid>.tar` | Explicit destinations are retained. Multi-container Pods add the app ID to each remote filename as described under [Standard staging cleanup](#standard-staging-cleanup). The automatic path requires no directory creation and is eligible for ownership-safe cleanup; custom parent directories must already exist. Must use an IOS-XE filesystem prefix (`flash:`, `bootflash:`, `harddisk:`, `usb:`, `nvram:`); each path segment may contain only ASCII letters, digits, `-`, `.`, `_`, or `~`. |
+| `cisco.io/apphost-package-dest` | Automatic unique stage under `flash:` or C8000V `bootflash:` | Explicit destinations are retained. Multi-container Pods add the app ID to each remote filename as described under [Standard staging cleanup](#standard-staging-cleanup). The automatic path requires no directory creation and is eligible for ownership-safe cleanup; custom parent directories must already exist. Must use an IOS-XE filesystem prefix (`flash:`, `bootflash:`, `harddisk:`, `usb:`, `nvram:`); each path segment may contain only ASCII letters, digits, `-`, `.`, `_`, or `~`. |
 | `cisco.io/apphost-package-timeout` | `180s` (3 min) | Per-status wait limit for each app-hosting lifecycle transition (for example, `DEPLOYED`, `ACTIVATED`, then `RUNNING`); a multi-stage install can therefore take more than this value overall. Accepts Go duration strings (`3m`, `300s`) or bare seconds (`180`). Clamped to [10s, 30m]. |
 
 ```yaml

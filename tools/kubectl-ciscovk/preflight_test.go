@@ -32,6 +32,8 @@ func TestPreflightInventory(t *testing.T) {
 		schema, valid, pass bool
 	}{
 		{"converged", pod, true, true, true},
+		{"stale after update", strings.Replace(pod, `"conditions"`, `"phase":"Pending","reason":"ProviderFailed","conditions"`, 1), true, true, false},
+		{"failed with serving sibling", pod + "," + strings.Replace(strings.Replace(pod, `"uid-1"`, `"uid-2"`, 1), `"conditions"`, `"phase":"Failed","reason":"ProviderFailed","conditions"`, 1), true, true, false},
 		{"old CRD", pod, false, true, false},
 		{"missing", strings.Replace(pod, "AppImageConverged", "Other", 1), true, true, false},
 		{"pending", strings.Replace(pod, `"status":"True"}]`, `"status":"False"}]`, 1), true, true, false},

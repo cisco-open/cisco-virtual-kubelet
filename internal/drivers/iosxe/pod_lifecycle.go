@@ -138,7 +138,7 @@ func (d *XEDriver) reconcileStandardPod(ctx context.Context, pod *v1.Pod) (outco
 		}
 		switch state := *operData.Details.State; state {
 		case "RUNNING", "ACTIVATED", "DEPLOYED":
-			changed, err := standardAppImageChanged(containerImagePath(pod, containerName), byAppID[appID], operData)
+			changed, err := d.standardAppImageChanged(ctx, containerImagePath(pod, containerName), byAppID[appID], operData)
 			if err != nil {
 				return fmt.Errorf("UpdatePod: cannot establish installed image for app %s: %w", appID, err)
 			}
@@ -624,7 +624,7 @@ func (d *XEDriver) GetPodStatus(ctx context.Context, pod *v1.Pod) (*v1.Pod, erro
 	if err := d.GetContainerStatus(ctx, statusPod, discoveredContainers, appOperDataMap); err != nil {
 		return nil, fmt.Errorf("failed to get container status: %w", err)
 	}
-	setStandardImageStatus(statusPod, discoveredContainers, configured, oper)
+	d.setStandardImageStatus(ctx, statusPod, discoveredContainers, configured, oper)
 
 	return statusPod, nil
 }

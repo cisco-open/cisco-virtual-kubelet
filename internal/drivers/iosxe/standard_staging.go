@@ -174,11 +174,48 @@ type standardFilesystemInventory struct {
 		} `json:"partitions"`
 	} `json:"Cisco-IOS-XE-platform-software-oper:q-filesystem"`
 }
+type standardEntry struct {
+	Name string `json:"full-path"`
+	Type string `json:"type"`
+}
 type standardFileInfo struct {
-	Entries []struct {
-		Name string `json:"full-path"`
-		Type string `json:"type"`
-	} `json:"Cisco-IOS-XE-platform-software-oper:partition-content"`
+	Entries []standardEntry `json:"Cisco-IOS-XE-platform-software-oper:partition-content"`
+}
+
+func (d *XEDriver) standardC8000V() bool {
+	return d.deviceInfo != nil && strings.EqualFold(strings.TrimSpace(d.deviceInfo.ProductID), "C8000V")
+}
+
+// Only an observed C8000V with one primary bootflash and no distinct
+// flash partition can use this mapping. Never infer identity from a
+// filename, a platform supplied by a Pod or the collision key.
+func (inv *standardFilesystemInventory) routerBootflash(writable bool) (string, error) {
+	var result string
+	for _, loc := range inv.Locations {
+		for _, part := range loc.Partitions {
+			if part.Name == "" || (part.Primary && part.Name != "bootflash:") || strings.TrimSpace(strings.ToLower(part.Name)) != part.Name {
+				return "", fmt.Errorf("ambiguous C8000V partition inventory")
+			}
+			switch part.Name {
+			case "flash:":
+				return "", fmt.Errorf("distinct flash partition prevents C8000V alias resolution")
+			case "bootflash:":
+				if result != "" || !part.Primary || loc.FRU == "" || loc.Slot == nil || loc.Bay == nil || loc.Chassis == nil || (writable && (part.Writable == nil || !*part.Writable)) {
+					return "", fmt.Errorf("cannot identify one suitable primary C8000V bootflash")
+				}
+				result = standardPartitionPath(loc.FRU, *loc.Slot, *loc.Bay, *loc.Chassis, part.Name)
+			}
+		}
+	}
+	if result == "" {
+		return "", fmt.Errorf("C8000V primary bootflash is unavailable")
+	}
+	return result, nil
+}
+
+func standardPartitionPath(fru string, slot, bay, chassis int, filesystem string) string {
+	key := url.PathEscape(fru) + "," + strconv.Itoa(slot) + "," + strconv.Itoa(bay) + "," + strconv.Itoa(chassis)
+	return standardFilesystemPath + "=" + key + "/partitions=" + strings.ReplaceAll(url.PathEscape(filesystem), ":", "%3A")
 }
 
 func (d *XEDriver) standardFlashPartition(ctx context.Context) (string, error) {
@@ -190,10 +227,16 @@ func (d *XEDriver) standardFlashPartition(ctx context.Context) (string, error) {
 func (d *XEDriver) standardPartition(ctx context.Context, filesystem string, writable bool) (string, error) {
 	var inventory standardFilesystemInventory
 	// Do not retrieve the recursive filesystem inventory: it can exceed the
-	// response bound. The exact file key is queried separately below.
+	// response bound. Inspect files only after selecting the partition.
 	query := url.Values{"fields": {"fru;slot;bay;chassis;partitions(name;is-writable;is-primary)"}}
 	if err := d.client.Get(ctx, standardFilesystemPath+"?"+query.Encode(), &inventory, json.Unmarshal); err != nil {
 		return "", fmt.Errorf("read Standard staging filesystem: %w", err)
+	}
+	if d.standardC8000V() {
+		if filesystem != "flash:" && filesystem != "bootflash:" {
+			return "", fmt.Errorf("unsupported C8000V offline filesystem")
+		}
+		return inventory.routerBootflash(writable)
 	}
 	var candidates, primary []string
 	for _, loc := range inventory.Locations {
@@ -204,8 +247,7 @@ func (d *XEDriver) standardPartition(ctx context.Context, filesystem string, wri
 			if part.Name != filesystem || writable && (part.Writable == nil || !*part.Writable) {
 				continue
 			}
-			key := url.PathEscape(loc.FRU) + "," + strconv.Itoa(*loc.Slot) + "," + strconv.Itoa(*loc.Bay) + "," + strconv.Itoa(*loc.Chassis)
-			candidate := standardFilesystemPath + "=" + key + "/partitions=" + strings.ReplaceAll(url.PathEscape(filesystem), ":", "%3A")
+			candidate := standardPartitionPath(loc.FRU, *loc.Slot, *loc.Bay, *loc.Chassis, filesystem)
 			candidates = append(candidates, candidate)
 			if part.Primary {
 				primary = append(primary, candidate)
@@ -221,7 +263,12 @@ func (d *XEDriver) standardPartition(ctx context.Context, filesystem string, wri
 	return "", fmt.Errorf("cannot identify one suitable Standard partition for %s", filesystem)
 }
 
-func standardFileQuery(partition, name string) string {
+func (d *XEDriver) standardFileQuery(partition, name string) string {
+	if d.standardC8000V() {
+		// Avoid keyed queries for absent files on C8000V. Request only the
+		// selected partition's names and types. RESTCONF bounds the reply.
+		return partition + "?" + url.Values{"fields": {"name;is-primary;partition-content(full-path;type)"}}.Encode()
+	}
 	return partition + "/partition-content=" + url.PathEscape(name) + "?" + url.Values{"fields": {"full-path;type"}}.Encode()
 }
 
@@ -243,7 +290,7 @@ func (d *XEDriver) checkStandardLocalPackage(ctx context.Context, source string)
 	if err != nil {
 		return err
 	}
-	exists, regular, err := d.standardStageFile(ctx, standardFileQuery(partition, name), name)
+	exists, regular, err := d.standardStageFile(ctx, d.standardFileQuery(partition, name), name)
 	if err != nil {
 		return err
 	}
@@ -253,7 +300,38 @@ func (d *XEDriver) checkStandardLocalPackage(ctx context.Context, source string)
 	return nil
 }
 
+// The projected collection uses absolute native paths. A malformed,
+// empty, ambiguous or unreadable listing cannot establish absence.
+func (d *XEDriver) standardBootflashFile(ctx context.Context, statPath, name string) (bool, bool, error) {
+	var reply struct {
+		Partitions []struct {
+			Name    string          `json:"name"`
+			Primary bool            `json:"is-primary"`
+			Entries []standardEntry `json:"partition-content"`
+		} `json:"Cisco-IOS-XE-platform-software-oper:partitions"`
+	}
+	if err := d.client.Get(ctx, statPath, &reply, json.Unmarshal); err != nil {
+		return false, false, fmt.Errorf("read C8000V bootflash inventory: %w", err)
+	}
+	if len(reply.Partitions) != 1 || reply.Partitions[0].Name != "bootflash:" || !reply.Partitions[0].Primary || len(reply.Partitions[0].Entries) == 0 {
+		return false, false, fmt.Errorf("unconfirmed C8000V bootflash inventory")
+	}
+	const root = "/bootflash/"
+	seen := make(map[string]string, len(reply.Partitions[0].Entries))
+	for _, entry := range reply.Partitions[0].Entries {
+		if !strings.HasPrefix(entry.Name, root) || path.Clean(entry.Name) != entry.Name || (entry.Type != "file" && entry.Type != "directory") || seen[entry.Name] != "" {
+			return false, false, fmt.Errorf("invalid C8000V bootflash entry")
+		}
+		seen[entry.Name] = entry.Type
+	}
+	typ, exists := seen[root+name]
+	return exists, typ == "file", nil
+}
+
 func (d *XEDriver) standardStageFile(ctx context.Context, statPath, name string) (exists bool, regular bool, err error) {
+	if d.standardC8000V() {
+		return d.standardBootflashFile(ctx, statPath, name)
+	}
 	var info standardFileInfo
 	if err := d.client.Get(ctx, statPath, &info, json.Unmarshal); err != nil {
 		// Qualified exact-key response after validating the parent flash partition.
@@ -283,7 +361,7 @@ func (d *XEDriver) allocateStandardStage(ctx context.Context, operation *standar
 			return "", fmt.Errorf("allocate Standard staging identity: %w", err)
 		}
 		name := "cvk-stage-" + strings.ReplaceAll(id.String(), "-", "") + ".tar"
-		statPath := standardFileQuery(partition, name)
+		statPath := d.standardFileQuery(partition, name)
 		exists, _, err := d.standardStageFile(ctx, statPath, name)
 		if err != nil {
 			return d.unownedStandardStage(ctx, err)
@@ -291,7 +369,7 @@ func (d *XEDriver) allocateStandardStage(ctx context.Context, operation *standar
 		if exists {
 			continue
 		}
-		receipt := &standardStageReceipt{appID: operation.appID, path: "flash:/" + name, statPath: statPath, owner: operation}
+		receipt := &standardStageReceipt{appID: operation.appID, path: d.standardStageRoot() + name, statPath: statPath, owner: operation}
 		d.standardStagingMu.Lock()
 		if d.standardStaging == nil {
 			d.standardStaging = make(map[string]*standardStageReceipt)
@@ -303,7 +381,19 @@ func (d *XEDriver) allocateStandardStage(ctx context.Context, operation *standar
 	return "", fmt.Errorf("could not allocate an unused Standard staging file")
 }
 
+func (d *XEDriver) standardStageRoot() string {
+	if d.standardC8000V() {
+		return "bootflash:/"
+	}
+	return "flash:/"
+}
+
 func (d *XEDriver) unownedStandardStage(ctx context.Context, cause error) (string, error) {
+	// On C8000V even the choice of filesystem depends on the observation.
+	// Do not guess where a copy will go when that observation fails.
+	if d.standardC8000V() {
+		return "", fmt.Errorf("cannot safely stage on C8000V: %w", cause)
+	}
 	if err := ctx.Err(); err != nil {
 		return "", err
 	}
@@ -443,8 +533,17 @@ func (d *XEDriver) removeStandardStage(ctx context.Context, r *standardStageRece
 		return err
 	}
 	name := path.Base(r.path)
-	if !standardStageName.MatchString(name) || r.path != "flash:/"+name {
+	if !standardStageName.MatchString(name) || r.path != d.standardStageRoot()+name {
 		return fmt.Errorf("refusing non-owned Standard staging path")
+	}
+	if d.standardC8000V() {
+		partition, err := d.standardFlashPartition(ctx)
+		if err != nil {
+			return err
+		}
+		if d.standardFileQuery(partition, name) != r.statPath {
+			return fmt.Errorf("C8000V staging partition changed")
+		}
 	}
 	exists, regular, err := d.standardStageFile(ctx, r.statPath, name)
 	if err != nil {

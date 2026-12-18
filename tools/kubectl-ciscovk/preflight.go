@@ -55,8 +55,8 @@ type observedPod struct {
 	}
 	Spec   struct{ NodeName string }
 	Status struct {
-		Phase      string
-		Conditions []struct{ Type, Status string }
+		Phase, Reason string
+		Conditions    []struct{ Type, Status string }
 	}
 }
 
@@ -70,7 +70,7 @@ func (r *appReport) observe(data []byte) error {
 		if meta.Name == "" || meta.UID == "" || meta.Namespace != r.Namespace || pod.Spec.NodeName != r.Node {
 			return errors.New("unexpected Pod in scoped inventory")
 		}
-		if pod.Status.Phase == "Succeeded" || pod.Status.Phase == "Failed" {
+		if pod.Status.Phase == "Succeeded" || (pod.Status.Phase == "Failed" && pod.Status.Reason != "ProviderFailed") {
 			continue
 		}
 		item := appObservation{Pod: meta.Name, UID: meta.UID, Ready: "Missing", Converged: "Missing", Terminating: meta.DeletionTimestamp != nil}
@@ -96,6 +96,16 @@ func (r *appReport) observe(data []byte) error {
 				return fmt.Errorf("invalid or duplicate %s on Pod %s", c.Type, meta.Name)
 			}
 			*dest = c.Status
+		}
+		// VK can publish a provider error with conditions from the previous
+		// image. Neither those conditions nor a Pending phase prove convergence.
+		if pod.Status.Reason == "ProviderFailed" || pod.Status.Phase == "Pending" {
+			if item.Ready == "True" {
+				item.Ready = "Unknown"
+			}
+			if item.Converged == "True" {
+				item.Converged = "Unknown"
+			}
 		}
 		r.Pods = append(r.Pods, item)
 	}

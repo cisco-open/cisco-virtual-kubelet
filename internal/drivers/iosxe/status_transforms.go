@@ -198,7 +198,7 @@ func (d *XEDriver) GetContainerStatus(ctx context.Context, pod *v1.Pod,
 // setStandardImageStatus reports a package identity only when it is supported
 // by device observations. Application readiness continues to reflect the app
 // that is actually running, even if a replacement has yet to converge.
-func setStandardImageStatus(pod *v1.Pod, ids map[string]string, configured []*Cisco_IOS_XEAppHostingCfg_AppHostingCfgData_Apps_App, oper map[string]*Cisco_IOS_XEAppHostingOper_AppHostingOperData_App) {
+func (d *XEDriver) setStandardImageStatus(ctx context.Context, pod *v1.Pod, ids map[string]string, configured []*Cisco_IOS_XEAppHostingCfg_AppHostingCfgData_Apps_App, oper map[string]*Cisco_IOS_XEAppHostingOper_AppHostingOperData_App) {
 	configs := make(map[string]*Cisco_IOS_XEAppHostingCfg_AppHostingCfgData_Apps_App, len(configured))
 	for _, app := range configured {
 		if app != nil && app.ApplicationName != nil {
@@ -229,7 +229,7 @@ func setStandardImageStatus(pod *v1.Pod, ids map[string]string, configured []*Ci
 		status := &pod.Status.ContainerStatuses[i]
 		id := ids[status.Name]
 		installed, _, nativeErr := standardNativePackageReference(oper[id])
-		changed, compareErr := standardAppImageChanged(status.Image, configs[id], oper[id])
+		changed, compareErr := d.standardAppImageChanged(ctx, status.Image, configs[id], oper[id])
 		if nativeErr == nil && ambiguous[standardPathKey(installed)] {
 			compareErr = fmt.Errorf("shared installed path has conflicting image bindings")
 		}

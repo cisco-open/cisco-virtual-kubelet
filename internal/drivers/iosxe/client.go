@@ -267,7 +267,7 @@ func (d *XEDriver) convergeExistingApp(ctx context.Context, appConfig *AppHostin
 				break
 			}
 		}
-		changed, err := standardAppImageChanged(appConfig.ImagePath(), configured, oper[appConfig.AppName()])
+		changed, err := d.standardAppImageChanged(ctx, appConfig.ImagePath(), configured, oper[appConfig.AppName()])
 		if err != nil || changed {
 			return true, fmt.Errorf("existing app %s does not have a confirmed matching image", appConfig.AppName())
 		}
