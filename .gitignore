@@ -9,7 +9,7 @@ __pycache__/
 site/
 /cisco-vk
 0001-fix-normalize-desired-through-yangFetchShape-before-.patch
-kubectl-ciscovk
+/kubectl-ciscovk
 
 # YANG source modules — downloaded in CI, not committed
 internal/drivers/iosxe/configdriver/schema/yang/*/

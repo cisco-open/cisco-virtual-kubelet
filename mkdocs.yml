@@ -111,6 +111,8 @@ nav:
   - Topology execution plan: 'topology-roadmap-execution.md'
 - Releases and archive:
   - Releases overview: 'releases/index.md'
+  - January release notes: 'releases/v2027.1.0.md'
+  - January preparation record: 'releases/v2027.1.0-readiness.md'
   - December release notes: 'releases/v2026.12.0.md'
   - December preparation record: 'releases/v2026.12.0-readiness.md'
   - December AP assessment: 'releases/2026-12-ap-readiness.md'

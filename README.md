@@ -7,17 +7,13 @@ A [Virtual Kubelet](https://github.com/virtual-kubelet/virtual-kubelet) provider
 
 ## Overview
 
-**Documentation for v2026.12.0.** December adds opt-in Alpha
-[Catalyst AP app hosting](docs/configuration-ap.md),
-security updates and CI reliability fixes. The AP driver uses the native IOx
-CAF HTTPS API. Physical AP qualification is pending. See the
-[AP assessment](docs/releases/2026-12-ap-readiness.md).
-
-Until December is published on the
-[Releases page](https://github.com/cisco-open/cisco-virtual-kubelet/releases),
-use the published November `v2026.11.1` artifacts and matching documentation.
-`v2026.11.0` was rejected after an embedded-source packaging check failed.
-Its staged artifacts must not be used. See [release records](docs/releases/index.md).
+**January release candidate · v2027.1.0** — Safer IOS-XE application updates
+and authenticated worker metrics. Before upgrading, read the
+[January migration notes](docs/releases/v2027.1.0.md#upgrade-from-december).
+Until the [release and its assets](https://github.com/cisco-open/cisco-virtual-kubelet/releases)
+are public, use the signed [December release](docs/releases/v2026.12.0.md).
+The rejected November `v2026.11.0` artifacts remain unsuitable for installation.
+See the [release records](docs/releases/index.md).
 
 This provider allows Kubernetes pods to be deployed as containers directly on Cisco devices, enabling edge computing scenarios where compute workloads run on network infrastructure. The provider communicates with Cisco devices over their native management APIs — RESTCONF on IOS-XE, NX-API (CLI and REST/DME) on NX-OS, and CAF over HTTPS for AP app hosting — to manage the full container and device lifecycle.
 
@@ -96,7 +92,7 @@ Read the [topology guide](docs/topology-awareness.md) and
 [gNOI upgrade/downgrade runbook](docs/gnoi-iosxe-upgrade-runbook.md) before opting
 in. The [October readiness ledger](docs/releases/v2026.10.0-readiness.md)
 preserves the checks and publication gates recorded during that release's
-preparation; it does not establish December candidate readiness.
+preparation; it does not establish January candidate readiness.
 
 </details>
 
@@ -146,26 +142,26 @@ The controller is deployed on a Kubernetes cluster and watches `CiscoDevice` Cus
 
 #### Step 1: Install the published chart (Recommended)
 
-The examples target December `v2026.12.0`. Run them only after that version and
+The examples target January `v2027.1.0`. Run them only after that version and
 its artifacts appear on the public
 [Releases page](https://github.com/cisco-open/cisco-virtual-kubelet/releases).
-Until then, use the published November `2026.11.1` chart and its matching
+Until then, use the published December `2026.12.0` chart and its matching
 documentation. Keep the selected chart, CRDs and runtime image together.
 
 The chart and its container image are published to GitHub Container Registry with every release — no clone or custom build required:
 
 ```bash
 helm install cvk oci://ghcr.io/cisco-open/charts/cisco-virtual-kubelet \
-  --version 2026.12.0 \
+  --version 2027.1.0 \
   --namespace cvk-system --create-namespace
 ```
 
-**NOTE:** This deploys the signed `ghcr.io/cisco-open/cisco-virtual-kubelet` image by default — no `--set image.*` needed. The chart `--version` matches the release's SemVer-compatible CalVer without the leading `v` (for example, `v2026.12.0` → `2026.12.0`); see [Releases](https://github.com/cisco-open/cisco-virtual-kubelet/releases) for the current version.
+**NOTE:** This deploys the signed `ghcr.io/cisco-open/cisco-virtual-kubelet` image by default — no `--set image.*` needed. The chart `--version` matches the release's SemVer-compatible CalVer without the leading `v` (for example, `v2027.1.0` → `2027.1.0`); see [Releases](https://github.com/cisco-open/cisco-virtual-kubelet/releases) for the current version.
 
 **Optionally:** Verify the chart signature before installing.
 
 ```bash
-cosign verify ghcr.io/cisco-open/charts/cisco-virtual-kubelet:2026.12.0 \
+cosign verify ghcr.io/cisco-open/charts/cisco-virtual-kubelet:2027.1.0 \
   --certificate-identity-regexp "https://github.com/cisco-open/cisco-virtual-kubelet/.github/workflows/release.yml@refs/tags/v.*" \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
 ```
@@ -174,7 +170,9 @@ cosign verify ghcr.io/cisco-open/charts/cisco-virtual-kubelet:2026.12.0 \
 <summary><strong>Upgrade From Earlier Releases</strong></summary>
 
 Helm does not upgrade files under `crds/`. Pull the new chart and apply its
-CRDs **before** `helm upgrade`. December adds `AP` to
+CRDs **before** `helm upgrade`. January adds `CiscoDevice.spec.appArtifacts`. Prepare
+[worker TLS and scraper access](docs/worker-endpoint-access.md#upgrade-and-verification)
+before rolling the workers. December added `AP` to
 the allowed values of `CiscoDevice.spec.driver`. Apply the updated CRD and
 upgrade the controller before enrolling an AP.
 For installations upgrading from October, November refreshed 18 existing CRD
@@ -185,7 +183,7 @@ explicit ownership handoff from Helm:
 
 ```bash
 helm pull oci://ghcr.io/cisco-open/charts/cisco-virtual-kubelet \
-  --version 2026.12.0 --untar
+  --version 2027.1.0 --untar
 kubectl get customresourcedefinitions.apiextensions.k8s.io -o yaml \
   > cvk-crds-before-upgrade.yaml
 kubectl diff --server-side --force-conflicts \
@@ -195,7 +193,7 @@ kubectl apply --server-side --force-conflicts \
 kubectl wait --for=condition=Established --timeout=60s \
   -f cisco-virtual-kubelet/crds/
 helm upgrade cvk oci://ghcr.io/cisco-open/charts/cisco-virtual-kubelet \
-  --version 2026.12.0 --namespace cvk-system
+  --version 2027.1.0 --namespace cvk-system
 ```
 
 `kubectl diff` returns status 1 when differences exist. The force flag applies

@@ -1,14 +1,12 @@
 # Release runbook
 
-This is the maintainer checklist for proposed December candidate **v2026.12.0**,
-compared with published **v2026.11.1**. Target release date: **1 December 2026**.
-The [canonical December notes](docs/releases/v2026.12.0.md) define the Alpha AP, security
-and CI reliability scope. The [preparation record](docs/releases/v2026.12.0-readiness.md)
-separates preflight from the required final-candidate checks. Preparation does
-not authorize publication or establish hardware qualification.
+Use this checklist for **v2027.1.0**, compared with published **v2026.12.0**.
+Target release date is **1 January 2027**. The [canonical January notes](docs/releases/v2027.1.0.md)
+define scope and migration. The [preparation record](docs/releases/v2027.1.0-readiness.md)
+distinguishes local rehearsal from hardware and final artifact verification.
 
 Tags use strict SemVer-compatible CalVer: `vYYYY.M.PATCH` (no leading zero in
-the month). For example, `v2026.12.0` uses packaged chart version `2026.12.0`.
+the month). For example, `v2027.1.0` uses packaged chart version `2027.1.0`.
 
 The release workflow deliberately cannot create or publish a GitHub Release.
 A maintainer creates a curated draft **before** pushing the tag, the workflow
@@ -29,7 +27,7 @@ Exact staged-image inspection found MPL-labelled embedded SD-WAN JSON without
 its copied source/attribution bundle. Never publish its draft, move or delete
 its tag, or replace its artifacts. The [rejected-candidate record](docs/releases/v2026.11.0-readiness.md)
 preserves that decision. Corrected November **v2026.11.1** was published on
-30 October with the packaging correction and is the December comparison baseline.
+30 October with the packaging correction and was the December comparison baseline.
 Historical preparation records do not qualify this candidate.
 
 Do not rerun the rejected `v2026.11.0`, `v2026.9.0` or `v2026.9.1` tag workflows.
@@ -70,11 +68,11 @@ publication, using the approved release-signing identity and the gates below.
   branch. Prepare the canonical release notes, version selectors, upgrade
   instructions, and scope/limitations in this PR before requesting approval.
 - [ ] Review the complete change set from the previous release:
-  `git log --oneline v2026.11.1..HEAD` and
-  `git diff --stat v2026.11.1..HEAD`.
+  `git log --oneline v2026.12.0..HEAD` and
+  `git diff --stat v2026.12.0..HEAD`.
 - [ ] Confirm the release-facing version and source chart `appVersion` are
-  `v2026.12.0`. The release workflow must stamp the packaged chart version as
-  `2026.12.0`; source `Chart.yaml` intentionally retains its local-development
+  `v2027.1.0`. The release workflow must stamp the packaged chart version as
+  `2027.1.0`; source `Chart.yaml` intentionally retains its local-development
   chart version. Historical examples must retain their original version.
 - [ ] Regenerate committed material and require a clean diff:
 
@@ -237,8 +235,8 @@ publication, using the approved release-signing identity and the gates below.
 ## 2. Verify the approved curated notes
 
 - [ ] Verify the already reviewed, committed
-  `docs/releases/v2026.12.0.md` notes from the final comparison
-  `v2026.11.1...<release_commit>`. Confirm they cover user-visible features,
+  `docs/releases/v2027.1.0.md` notes from the final comparison
+  `v2026.12.0...<release_commit>`. Confirm they cover user-visible features,
   compatibility and security changes, known limitations, upgrade steps, and
   links to the documentation. If corrections are needed, return to section 1
   for review before freezing a new commit. Use the approved committed file as
@@ -246,16 +244,11 @@ publication, using the approved release-signing identity and the gates below.
   site-relative links as tag-pinned GitHub links with the checked-in renderer
   before creating the curated GitHub draft; never edit the canonical MkDocs
   source just for GitHub.
-- [ ] Confirm the notes cover Alpha AP app hosting, security updates and CI
-  reliability. Review the added CiscoDevice driver enum in both generated CRD
-  copies. Confirm the [AP qualification record](docs/releases/2026-12-ap-readiness.md)
-  accurately describes the opt-in Alpha feature and its pending physical
-  qualification. Physical AP qualification is follow-up work and does not block
-  `v2026.12.0`; do not claim production readiness or a qualified model/firmware
-  combination without recorded evidence. Maintainer approval, protected
-  Cat8kv/Cat9k checks and artifact verification remain required. The separate
-  Standard/Verified lifecycle (#213), docs-CI redesign (#215) and Catalyst
-  Center (#204) proposals are outside this release.
+- [ ] Confirm the notes describe the worker TLS and authorization migration,
+  Standard image binding and recovery, opt-in Verified limits, disabled SPIFFE
+  issuance and unchanged AP Alpha status. Check both generated copies of the
+  CiscoDevice appArtifacts schema. Record the preserved-workload upgrade,
+  rollback, monitoring and device evidence in the preparation PR.
 - [ ] Do not claim the release is available until the draft has been published.
 
 ## 3. Create the draft before the tag
@@ -263,11 +256,11 @@ publication, using the approved release-signing identity and the gates below.
 Set these in a clean maintainer shell:
 
 ```sh
-release_version=v2026.12.0
+release_version=v2027.1.0
 release_name="Cisco Virtual Kubelet ${release_version}"
 repo=cisco-open/cisco-virtual-kubelet
 repo_root="$(git rev-parse --show-toplevel)"
-release_notes_source="${repo_root}/docs/releases/v2026.12.0.md"
+release_notes_source="${repo_root}/docs/releases/v2027.1.0.md"
 release_notes="$(mktemp)"
 test -s "$release_notes_source"
 python3 "${repo_root}/.github/scripts/render_github_release_notes.py" \
@@ -332,6 +325,10 @@ test -z "$(git status --porcelain=v1 --untracked-files=all)"
 
 ## 4. Push the tag and let automation stage the draft
 
+Schedule tagging during staffed recovery coverage. Staging can promote
+`latest` and `2027.1` while the release is still a draft. Record the previous
+digests and warn operators relying on mutable aliases before tagging.
+
 Only after the draft matches the approved preparation and the checks above pass:
 
 ```sh
@@ -366,14 +363,14 @@ git push origin "refs/tags/${release_version}"
   subject. Pin the expected GitHub Actions OIDC issuer and this repository's
   release-workflow certificate identity; do not use unconstrained keyless
   verification.
-- [ ] Pull Helm OCI chart `2026.12.0` by digest, verify its cosign signature,
+- [ ] Pull Helm OCI chart `2027.1.0` by digest, verify its cosign signature,
   inspect `Chart.yaml`, and confirm its package contains `LICENSE` identical to
   the repository root.
 - [ ] Require both the pre-merge and exact tagged-image Trivy scans to report
   zero fixed HIGH/CRITICAL findings. The tagged-image scan is a hard gate even
   though the image has already been pushed and signed. The root, Terraform and AP exporter
   `govulncheck` gates must also be green.
-- [ ] Confirm the mutable `2026.12` and `latest` image aliases were promoted
+- [ ] Confirm the mutable `2027.1` and `latest` image aliases were promoted
   only after both tagged-image platform scans passed and all chart, plugin, and
   16-asset draft staging completed. Both aliases must resolve to the exact
   signed image digest. During recovery, treat aliases that still resolve to an
@@ -386,24 +383,25 @@ abort rules below.
 ## 5. Helm upgrade: compare and apply the reviewed CRDs first
 
 Helm installs files under `crds/` on a fresh installation but does not update
-them during `helm upgrade`. December extends the CiscoDevice schema to accept
-`spec.driver: AP`. Apply the updated CRDs before enrolling an AP. Compare the complete directory, including `networkcontrollers.cisco.vk`,
-`networkcontrollerconfigs.config.cisco.vk` and all configuration/operations
-schemas. Installations older than November still need its schema and managed
-runtime migration; consult the historical November notes for those changes.
+them during `helm upgrade`. January adds `CiscoDevice.spec.appArtifacts`. Review the complete CRD
+directory, including `networkcontrollers.cisco.vk`,
+`networkcontrollerconfigs.config.cisco.vk` and the operations schemas.
+Check validation, defaults and compatibility with stored resources.
+Prepare the [worker access migration](docs/worker-endpoint-access.md#upgrade-and-verification)
+before rolling out the manager, workers and RBAC.
 
 Before the maintenance window, back up schemas, custom resources and Helm
 values. Review stored-object compatibility and unresolved campaigns, prepared
 receipts and mutation ownership. Do not overlap an installation migration with
 disruptive device work. Keep chart, CRDs, admission policies, manager and workers
-matched. The [December migration notes](docs/releases/v2026.12.0.md#upgrade-from-november)
+matched. The [January migration notes](docs/releases/v2027.1.0.md#upgrade-from-december)
 and [installation guide](docs/installation-maintenance.md) define the operator path.
 
 After publication, use the complete pinned chart CRD directory:
 
 ```sh
 helm pull oci://ghcr.io/cisco-open/charts/cisco-virtual-kubelet \
-  --version 2026.12.0 --untar
+  --version 2027.1.0 --untar
 kubectl get customresourcedefinitions.apiextensions.k8s.io -o yaml \
   > cvk-crds-before-upgrade.yaml
 # Save custom-resource instances and Helm values separately; schemas are not data.
@@ -417,7 +415,7 @@ kubectl wait --for=condition=Established --timeout=60s \
 
 helm upgrade <release> \
   oci://ghcr.io/cisco-open/charts/cisco-virtual-kubelet \
-  --version 2026.12.0 --namespace <namespace> \
+  --version 2027.1.0 --namespace <namespace> \
   -f <reviewed-values-file> --wait --timeout 5m
 kubectl rollout status deployment/<controller-deployment> \
   -n <namespace> --timeout=5m
@@ -439,6 +437,10 @@ records, claims or Leases as a rollback shortcut; follow
 
 ## 6. Publish and verify distribution
 
+- [ ] Before publication, repeat the clean install, December upgrade,
+  authenticated monitoring and rollback checks with the exact staged chart
+  and image digests. Verify the app version independently of Pod readiness.
+
 - [ ] After all verification passes, the release operator publishes the draft
   in the GitHub UI under the existing PR approval, without changing its tag or
   assets. Confirm the release becomes immutable. No further signoff is needed.
@@ -450,7 +452,7 @@ records, claims or Leases as a rollback shortcut; follow
   checksums from an unauthenticated session.
 - [ ] The public Krew index already contains `cisco-vk`; do not open an initial
   submission. The `krew-index` workflow should open the normal update-bot pull
-  request for `v2026.12.0`. Wait for it to merge, verify the official index has
+  request for `v2027.1.0`. Wait for it to merge, verify the official index has
   the four expected URLs and SHA-256 values, then run `kubectl krew update`,
   install/update `cisco-vk`, and execute `kubectl cisco-vk version`.
 - [ ] Exercise a fresh Helm install and the upgrade procedure above in a clean
@@ -464,11 +466,11 @@ records, claims or Leases as a rollback shortcut; follow
   has no assets and is still a draft. Then restart at section 1.
 - **After the tag is pushed:** do not delete, force-push, or move the tag. Image
   and chart tags may already be public and signed. Leave the draft unpublished,
-  diagnose the failed workflow, and use a new patch version (`v2026.12.1`) for
+  diagnose the failed workflow, and use a new patch version (`v2027.1.1`) for
   any source or artifact change.
 - **After publication:** the release and its assets are immutable. Never replace
   an asset or retag a commit; publish corrective notes if documentation alone
-  is wrong, or cut `v2026.12.1` for code/artifact changes.
+  is wrong, or cut `v2027.1.1` for code/artifact changes.
 - **Krew update failure:** an infrastructure-only failure may be rerun. A wrong
   URL, digest, platform, archive layout, or binary requires a new patch release.
 - **Helm rollback:** rolling the Deployment/chart back does not remove CRDs or

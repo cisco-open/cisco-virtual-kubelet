@@ -1,6 +1,6 @@
 # Worker endpoint identity and access
 
-The December identity/access change makes worker data endpoints require TLS,
+January worker data endpoints require TLS,
 authentication, and Kubernetes authorization. Upgrade collector credentials and
 worker RBAC with the worker image. Anonymous scrapes and plain HTTP on port 8080
 will stop working. This page describes worker endpoints; the manager's metrics

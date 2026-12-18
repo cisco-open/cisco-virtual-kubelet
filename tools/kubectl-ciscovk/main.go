@@ -96,6 +96,15 @@ func runCLI(args []string, stdout, stderr io.Writer) int {
 		return 2
 	}
 	switch args[1] {
+	case "preflight":
+		if len(args) == 3 && (args[2] == "--help" || args[2] == "-h") {
+			usage(stderr, invocation)
+			return 0
+		}
+		if err := runPreflight(args[2:], stdout); err != nil {
+			fmt.Fprintln(stderr, "error:", err)
+			return 1
+		}
 	case "exec":
 		if err := runExecWithIO(args[2:], stdout, stderr); err != nil {
 			fmt.Fprintln(stderr, "error:", err)
@@ -145,6 +154,13 @@ func usage(w io.Writer, invocation string) {
 	text := `{{COMMAND}} — operator plugin for cisco-virtual-kubelet
 
 Subcommands:
+  preflight -n NAMESPACE --node NODE [-o table|json|prometheus] [--require-converged]
+    Read the CiscoDevice schema and active Standard IOS-XE Pods in one workload
+    namespace on one virtual Node. Supports --context and --kubeconfig.
+    Strict mode requires the appArtifacts schema and nonempty Ready, converged
+    Pods without termination or reserved identity annotations. Check the
+    application version independently before promoting an update.
+
   exec <device> [-n <ns>] [flags] -- <show-command...>
     Run an IOS-XE operational ("show") command on the device's per-pod
     kubelet. Output is read-only — destructive commands (clear, reload,

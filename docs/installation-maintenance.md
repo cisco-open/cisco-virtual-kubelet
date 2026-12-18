@@ -9,13 +9,13 @@ device, use the [IOS-XE upgrade and downgrade runbook](gnoi-iosxe-upgrade-runboo
 ## Before you start
 
 - Confirm the Kubernetes context, Helm release and release namespace. Examples
-  use release `cvk`, namespace `cvk-system`, and target chart `2026.12.0`.
+  use release `cvk`, namespace `cvk-system`, and target chart `2027.1.0`.
   Check the [Releases page](https://github.com/cisco-open/cisco-virtual-kubelet/releases)
-  for publication and artifacts before running them. Use the published November
-  `2026.11.1` baseline until December is available. Substitute your installation's names.
+  for publication and artifacts before running them. Use the published December
+  `2026.12.0` baseline until January is available. Substitute your installation's names.
 - Read the target release's migration notes and verify the chart's provenance
   through your normal release-verification process. Keep its chart and image
-  versions aligned. December retains the features introduced in `v2026.11.1`
+  versions aligned. January retains the features introduced in `v2026.11.1`
   and their maturity limits. Keep the selected release's CRDs, admission
   policies, chart, manager and workers together.
 - Back up both CRD definitions and the custom resources in the `cisco.vk`,
@@ -25,6 +25,43 @@ device, use the [IOS-XE upgrade and downgrade runbook](gnoi-iosxe-upgrade-runboo
 - Have permission to update cluster-scoped CRDs and the namespaced Helm release.
   Review changes to stored resources and runtime gates before the maintenance
   window. Do not overlap controller migration with disruptive device work.
+
+## January upgrade preflight
+
+Follow the [December to January migration](releases/v2027.1.0.md#upgrade-from-december).
+Prepare worker serving certificates, client trust, collector permissions and
+audience-bound tokens before the image change. Existing plaintext or anonymous
+worker scrapes will fail. Check the [recovery procedure](releases/v2027.1.0.md#recovery)
+before changing either application references or controller versions.
+
+### Inspect a workload namespace
+
+Use the January plugin on the intended Kubernetes context. The first command
+inventories a single workload namespace and Standard IOS-XE virtual Node.
+Repeat for each scope. It needs `get` on the CiscoDevice CRD and `list` on
+Pods in the workload namespace. It reads no Secret objects and changes no state.
+
+```bash
+kubectl cisco-vk preflight --context lab -n apps --node edge-a
+kubectl cisco-vk preflight --context lab -n apps --node edge-a -o json --require-converged
+```
+
+- A missing `appArtifacts` schema is expected on December. Compare all CRDs
+  using the server-side diff below. The plugin checks this one field only.
+- Review fixed destinations before remote image replacement. Remove reserved
+  identity annotations before rolling workers. A missing image condition can
+  mean old software, an unsupported driver or incomplete observations.
+  Check the native path and source binding directly. The plugin cannot infer
+  device contents, validate credentials or approve a rollout.
+- The second command is a post-upgrade check for established Standard apps.
+  It requires the schema field and at least one active Pod. Every active Pod
+  must be Ready and image-converged, with no pending deletion or reserved
+  identity annotations. Check the report before treating a nonzero exit as
+  app drift. An API error or an empty scope also fails this check.
+- Separately inspect ongoing campaigns, device operations, staged receipts
+  and coordination Leases. Resolve outstanding work before migrating. Check
+  [worker RBAC, TLS and token rotation](worker-endpoint-access.md#upgrade-and-verification)
+  with the intended collector identity.
 
 ## Upgrade the CRDs and chart
 
@@ -37,7 +74,7 @@ mistaken for the selected release.
 
 ```bash
 helm pull oci://ghcr.io/cisco-open/charts/cisco-virtual-kubelet \
-  --version 2026.12.0 --untar
+  --version 2027.1.0 --untar
 
 helm get values cvk --namespace cvk-system -o yaml \
   > cvk-values-before-upgrade.yaml
@@ -77,7 +114,8 @@ kubectl wait --for=condition=Established --timeout=60s \
 kubectl get -f cisco-virtual-kubelet/crds/
 ```
 
-December extends the November `CiscoDevice.spec.driver` enum with `AP`. Apply
+January adds `CiscoDevice.spec.appArtifacts`. Keep Standard as the default.
+December extended the November `CiscoDevice.spec.driver` enum with `AP`. Apply
 the updated CRD and upgrade to the matching controller before creating an AP
 `CiscoDevice`. See the [AP enrollment guide](configuration-ap.md). For installations
 upgrading from October, November refreshed 18 existing CRD manifests without
@@ -91,7 +129,7 @@ controller upgrade; retaining the October definitions is insufficient.
 
 ```bash
 helm upgrade cvk oci://ghcr.io/cisco-open/charts/cisco-virtual-kubelet \
-  --version 2026.12.0 \
+  --version 2027.1.0 \
   --namespace cvk-system \
   -f cvk-values-upgrade.yaml
 kubectl rollout status deployment/cvk-cisco-virtual-kubelet-controller \
@@ -125,7 +163,7 @@ missing CRDs can block startup.
 
 A CRD does not supply an adapter missing from the running image. The `sdwan` and
 `nexus-dashboard` adapters and `NetworkController.spec.deviceAdoption` are
-introduced in `v2026.11.1` and retained in December; use a matching chart and
+available since `v2026.11.1`. Use a matching chart and
 image from the selected release. Keep the adapters' Alpha qualification and
 supported-operation limits in view.
 
@@ -137,6 +175,12 @@ upgrade. Resolve incompatible fields or versions before starting an older
 controller. Reapplying an older schema can prune fields on subsequent writes;
 it is not a data-restoration procedure. Never delete a CRD to roll it back,
 because deleting the definition also deletes its custom resources.
+
+For a rollback to December, restrict network access before restoring older
+worker images. Roll back worker RBAC, collector settings, manager and workers
+as a unit. Confirm no Verified delivery intent is pending. A rollback to a
+controller that predates `appArtifacts` cannot enforce its policy. Keep
+Verified workloads isolated pending a reviewed migration.
 
 Pull the exact previous chart into a separate directory and prepare values
 compatible with it. The following assumes that the reviewed previous chart is
