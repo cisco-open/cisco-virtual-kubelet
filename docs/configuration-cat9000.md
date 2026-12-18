@@ -190,6 +190,8 @@ kubectl get node cat9000-1
 # STATUS should be Ready
 ```
 
+Replace `APP_ID` with the ID from `show app-hosting list`. The first container uses `cvk0000_` followed by the Pod UID with hyphens removed.
+
 ### On the device
 
 ```bash
@@ -204,7 +206,7 @@ show interface AppGigabitEthernet1/0/1
 
 # After a pod is scheduled: see the container
 show app-hosting list
-show app-hosting detail appid cvk00000_<pod-uid>
+show app-hosting detail appid APP_ID
 ```
 
 The container's `application-state` should transition through `DEPLOYED → ACTIVATED → RUNNING`.

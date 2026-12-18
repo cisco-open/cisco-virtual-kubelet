@@ -1,0 +1,18 @@
+apiVersion: cisco.vk/v1alpha1
+kind: CiscoDevice
+metadata:
+  name: ap-01
+  namespace: default
+spec:
+  driver: AP
+  address: ap-01.example.net
+  username: cvk-operator
+  credentialSecretRef:
+    name: ap-01-credentials
+  tls:
+    enabled: true
+  maxPods: 2
+  taints:
+    - key: cisco.io/ap
+      value: "true"
+      effect: NoSchedule

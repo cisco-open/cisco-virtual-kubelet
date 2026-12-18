@@ -43,6 +43,12 @@ nav:
   - Getting started: 'getting-started.md'
   - Feature availability: 'status.md'
   - Glossary: 'glossary.md'
+- Examples:
+  - Choose a manifest: 'examples/index.md'
+  - Configure IOS XE: 'examples/ios-xe.md'
+  - Configure NX-OS: 'examples/nx-os.md'
+  - Inspect and monitor a device: 'examples/observe.md'
+  - Host an application: 'examples/apps.md'
 - Guides:
   - Guides overview: 'guides.md'
   - App image distribution: 'image-distribution.md'

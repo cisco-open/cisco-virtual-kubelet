@@ -86,13 +86,48 @@ Use separate reader identities and network restrictions for tenant isolation.
 
 The [standalone reference chart](https://github.com/cisco-open/cisco-virtual-kubelet/tree/main/examples/observability/worker-collector)
 uses Collector Contrib 0.166.0 and requires no observability Operator CRDs. Copy
-its `values.example.yaml`, specify existing worker namespaces and manager
-identity, serving CA/name, and an HTTPS OTLP/HTTP gateway, then install:
+its `values.example.yaml` or save this as `worker-collector-values.yaml`
+for the [getting-started device](getting-started.md). In this example the
+manager runs in `cvk-system` and the device worker runs in `default`. Verify
+their labels before using these values. The worker must already have the
+matching [serving certificate and permissions](worker-endpoint-access.md).
+
+```yaml
+discovery:
+  namespaces: [default]
+  managerNamespace: cvk-system
+  managerName: cvk-cisco-virtual-kubelet
+kubeletResources:
+  enabled: true
+  nodeNames: [cat9000-1]
+tls:
+  servingCASecret:
+    name: cvk-worker-serving-ca
+  serverName: cvk-worker.example.internal
+export:
+  endpoint: https://otel-gateway.observability.svc:4318
+  caSecret:
+    name: otel-gateway-ca
+  authorizationSecret:
+    name: otel-gateway-authorization
+```
+
+These are Helm values. Replace the endpoint, server name and Secret names.
+In `monitoring`, provision the two CA Secrets with key `ca.crt` and the
+gateway credential with key `authorization` containing its complete header
+value. Omit `authorizationSecret` only if the gateway allows it. Run the
+install from the matching repository checkout.
 
 ```sh
 helm upgrade --install cvk-scraper examples/observability/worker-collector \
-  --namespace monitoring --create-namespace -f /path/to/worker-collector-values.yaml
+  --namespace monitoring --create-namespace -f worker-collector-values.yaml
 ```
+
+Look for `up=1` in the backend for both jobs on a combined worker. Check
+`cisco.device.name` and `cvk.virtual_node.name` against `cat9000-1`. When the
+worker is replaced, `k8s.pod.uid` should change. Verify fresh samples after
+the worker token lifetime. A healthy Collector process alone cannot prove
+that a scrape succeeded.
 
 Enable `kubeletResources` and supply `nodeNames` to include app-hosting-only
 workers and device resource metrics. The default collects process metrics.

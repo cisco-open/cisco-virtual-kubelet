@@ -24,7 +24,7 @@ This provider allows Kubernetes pods to be deployed as containers directly on Ci
 | **Native Kubernetes Integration** | GA | Deploy containers to Cisco devices using standard `kubectl` commands |
 | **Driver-Based Architecture** | GA | Extensible driver pattern supporting IOS-XE devices, with Beta support for NX-OS |
 | **Full App-Hosting Lifecycle** | GA | Create, monitor, and delete containers via RESTCONF (IOS-XE) or NX-API CLI (NX-OS) |
-| **Network as Code** | GA | Declare device configuration in Kubernetes (`IOSXEConfig`, plus `NXOSConfig` CRD) with continuous drift detection and transactional apply |
+| **Network as Code** | Beta | Declare device settings with [IOSXEConfig](docs/examples/ios-xe.md) or [NXOSConfig](docs/examples/nx-os.md), then monitor drift and verify changes |
 | **Health Monitoring**| GA | Continuous node health checks, kubelet metrics (`/stats/summary`, `/metrics/resource`), and device annotations |
 | **Resource Management** | GA | CPU, memory, and storage allocation per container |
 | **Flexible Networking** | GA | DHCP via Virtual Port Groups or AppGigabitEthernet; automatic IP discovery from device operational data |
@@ -125,6 +125,14 @@ preparation; it does not establish January candidate readiness.
 ## Quick Start
 
 Explore the [Getting Started](https://cisco-open.github.io/cisco-virtual-kubelet/docs/getting-started/) documentation for the full installation details.
+
+**Start with a manifest.** [Browse the examples](docs/examples/index.md) or
+[run a read-only command](docs/examples/observe.md). The
+[December release](docs/releases/v2026.12.0.md) introduced opt-in
+[Catalyst AP hosting](docs/configuration-ap.md) (Alpha) over CAF HTTPS.
+Use its [AP enrollment](docs/examples/manifests/ap-device.yaml) and
+[one-container Pod](docs/examples/manifests/ap-hello.yaml) together.
+The IOS XE steps below target a Catalyst 9000.
 
 **Prerequisites**
 
@@ -273,16 +281,21 @@ helm install cvk ./charts/cisco-virtual-kubelet \
 
 #### Step 2: Create Device Credentials
 
-Store device credentials in a Kubernetes Secret before creating the `CiscoDevice` CR:
+Create a protected file outside the repository containing only the device
+password, without a trailing newline. Replace the path below.
 
 ```bash
-kubectl create secret generic cat9000-1-creds \
-  --from-literal=password='replace-me'
+kubectl -n default create secret generic cat9000-1-creds \
+  --from-file=password=/secure/path/device-password
 ```
 
 #### Step 3: Create CiscoDevice CR
 
-Once the controller is running, create a `CiscoDevice` resource to provision a VK node:
+Save this as `ciscodevice.yaml` and adjust the address, username, trunk and
+DHCP VLAN for your [Catalyst 9000](docs/configuration-cat9000.md).
+The certificate must match the address and chain to a trusted CA. For private
+CAs see [TLS setup](docs/security-tls.md). Catalyst 8000V uses a
+[VirtualPortGroup](docs/configuration-cat8000v.md) instead.
 
 ```yaml
 apiVersion: cisco.vk/v1alpha1
@@ -299,16 +312,27 @@ spec:
     name: cat9000-1-creds
   tls:
     enabled: true
-    insecureSkipVerify: true    # lab only; do not use this transport for gNOI
+    insecureSkipVerify: false
   xe:
     networking:
       interface:
-        type: VirtualPortGroup
-        virtualPortGroup:
-          dhcp: true
-          interface: "0"
-          guestInterface: 0
+        type: AppGigabitEthernet
+        appGigabitEthernet:
+          mode: trunk
+          vlanIf:
+            dhcp: true
+            vlan: 200
+            guestInterface: 0
 ```
+
+```bash
+kubectl apply --dry-run=server -f ciscodevice.yaml
+kubectl apply -f ciscodevice.yaml
+kubectl -n default get ciscodevice cat9000-1
+kubectl get nodes -w
+```
+
+Stop the watch when `cat9000-1` is Ready.
 
 The controller creates a VK Deployment and a matching Kubernetes virtual node.
 Pods scheduled to that node are deployed to the device via App-Hosting. The
@@ -317,6 +341,60 @@ using a gNOI operation, configure
 [explicit verified gNOI TLS](docs/gnoi-software-lifecycle.md#secure-ios-xe-gnxi).
 For IOS-XE image changes, follow the complete
 [gNOI upgrade and downgrade runbook](docs/gnoi-iosxe-upgrade-runbook.md).
+
+#### Step 4: Run an application
+
+Verify your compatible signed package is on the device. Edit the Node name and
+path in [xe-hello.yaml](docs/examples/manifests/xe-hello.yaml), then run the
+following from the repository root.
+
+```bash
+kubectl apply --dry-run=server -f docs/examples/manifests/xe-hello.yaml
+kubectl apply -f docs/examples/manifests/xe-hello.yaml
+kubectl -n default get pod hello-app -o wide
+```
+
+Confirm the app is `RUNNING` with `show app-hosting list` and test its service
+from the guest network. See [verification and cleanup](docs/examples/apps.md).
+
+#### Configure IOS XE (Beta)
+
+This independent example uses the same CiscoDevice and needs no application Pod.
+Save [interface-loopback.yaml](docs/examples/manifests/interface-loopback.yaml).
+Check the interface number, address and routing policy on an isolated lab device.
+
+```yaml
+apiVersion: config.cisco.vk/v1alpha1
+kind: IOSXEConfig
+metadata:
+  name: lab-interface-loopback
+  namespace: default
+spec:
+  deviceRef:
+    name: cat9000-1
+  managedFamilies:
+    - interface_loopback
+  driftPolicy: report
+  writeStartup: false
+  source:
+    inline:
+      interface_loopback:
+        interfaces:
+          - name: "701"
+            description: cvk-lab
+            ipv4_address: "192.0.2.71"
+            ipv4_address_mask: "255.255.255.255"
+```
+
+```bash
+kubectl apply --dry-run=server -f interface-loopback.yaml
+```
+
+The dry run checks admission. A live apply writes running configuration even
+with `driftPolicy: report`. Follow the [IOS XE walkthrough](docs/examples/ios-xe.md)
+to preview the operations, apply the file, check `InSync` and clean up.
+The [family reference](docs/reference/families/README.md) includes complete
+manifests for the other supported settings.
 
 ## Documentation
 

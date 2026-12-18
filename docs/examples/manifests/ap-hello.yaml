@@ -1,0 +1,22 @@
+apiVersion: v1
+kind: Pod
+metadata:
+  name: ap-hello
+  namespace: default
+spec:
+  nodeSelector:
+    kubernetes.io/hostname: ap-01
+    platform: cisco-ap
+  tolerations:
+    - key: cisco.io/ap
+      operator: Equal
+      value: "true"
+      effect: NoSchedule
+  automountServiceAccountToken: false
+  enableServiceLinks: false
+  dnsPolicy: Default
+  restartPolicy: Always
+  containers:
+    - name: hello
+      image: https://artifacts.example.net/ap/hello-v1.tar
+      imagePullPolicy: IfNotPresent
