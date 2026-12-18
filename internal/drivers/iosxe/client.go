@@ -46,13 +46,26 @@ func (d *XEDriver) emitEvent(appConfig *AppHostingConfig, eventType, reason, mes
 // explicit device path before app configuration or installation. IOS-XE may
 // report a URL install as DEPLOYED after a failed download and reuse stale
 // package data, so operational state alone cannot establish transfer success.
-func (d *XEDriver) CreateAppHostingApp(ctx context.Context, appConfig *AppHostingConfig) (outcome error) {
+func (d *XEDriver) CreateAppHostingApp(ctx context.Context, appConfig *AppHostingConfig) error {
 	if err := workloadidentity.RejectSelection(appConfig.Metadata.Pod); err != nil {
 		return err
 	}
 	if err := common.RequireStandardAppArtifacts(d.config); err != nil {
 		return err
 	}
+	release, err := d.acquireStandardInstall(ctx, appConfig.AppName())
+	if err != nil {
+		return err
+	}
+	defer release()
+	if err := d.checkRecoveryPod(appConfig.Metadata.Pod); err != nil {
+		return err
+	}
+	return d.createStandardApp(ctx, appConfig)
+}
+
+// The caller owns the router install slot, including any wait for RUNNING.
+func (d *XEDriver) createStandardApp(ctx context.Context, appConfig *AppHostingConfig) (outcome error) {
 	operation := d.beginStandardStageOperation(appConfig.AppName())
 	defer func() {
 		d.finishStandardStageOperation(operation)
@@ -65,7 +78,13 @@ func (d *XEDriver) CreateAppHostingApp(ctx context.Context, appConfig *AppHostin
 	if err := addStandardImageIdentity(appConfig, packagePath); err != nil {
 		return err
 	}
-	return d.installStandardPackage(ctx, appConfig, packagePath, operation)
+	if err := d.installStandardPackage(ctx, appConfig, packagePath, operation); err != nil {
+		return err
+	}
+	if d.standardC8000V() && appConfig.Metadata.Pod != nil {
+		return d.confirmStandardInstall(ctx, appConfig, packagePath)
+	}
+	return nil
 }
 
 func (d *XEDriver) installStandardPackage(ctx context.Context, appConfig *AppHostingConfig, packagePath string, operation *standardStageOperation) (outcome error) {
@@ -267,7 +286,7 @@ func (d *XEDriver) convergeExistingApp(ctx context.Context, appConfig *AppHostin
 				break
 			}
 		}
-		changed, err := standardAppImageChanged(appConfig.ImagePath(), configured, oper[appConfig.AppName()])
+		changed, err := d.standardAppImageChanged(ctx, appConfig.ImagePath(), configured, oper[appConfig.AppName()])
 		if err != nil || changed {
 			return true, fmt.Errorf("existing app %s does not have a confirmed matching image", appConfig.AppName())
 		}

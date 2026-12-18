@@ -26,12 +26,16 @@ import (
 )
 
 func TestPreflightInventory(t *testing.T) {
-	pod := `{"metadata":{"namespace":"apps","uid":"uid-1","name":"a","annotations":{"cisco.io/apphost-package-dest":"sensitive"}},"spec":{"nodeName":"edge.test"},"status":{"conditions":[{"type":"Ready","status":"True"},{"type":"AppImageConverged","status":"True"}]}}`
+	pod := `{"metadata":{"namespace":"apps","uid":"uid-1","name":"a","annotations":{"cisco.io/apphost-package-dest":"sensitive"}},"spec":{"nodeName":"edge.test","containers":[{"name":"web","image":"a"}]},"status":{"containerStatuses":[{"name":"web","image":"a"}],"conditions":[{"type":"Ready","status":"True"},{"type":"AppImageConverged","status":"True"}]}}`
 	for _, tc := range []struct {
 		name, input         string
 		schema, valid, pass bool
 	}{
 		{"converged", pod, true, true, true},
+		{"previous spec still running", strings.Replace(pod, `"image":"a"`, `"image":"b"`, 1), true, true, false},
+		{"missing status", strings.Replace(pod, "containerStatuses", "missing", 1), true, true, false},
+		{"stale after update", strings.Replace(pod, `"conditions"`, `"phase":"Pending","reason":"ProviderFailed","conditions"`, 1), true, true, false},
+		{"failed with serving sibling", pod + "," + strings.Replace(strings.Replace(pod, `"uid-1"`, `"uid-2"`, 1), `"conditions"`, `"phase":"Failed","reason":"ProviderFailed","conditions"`, 1), true, true, false},
 		{"old CRD", pod, false, true, false},
 		{"missing", strings.Replace(pod, "AppImageConverged", "Other", 1), true, true, false},
 		{"pending", strings.Replace(pod, `"status":"True"}]`, `"status":"False"}]`, 1), true, true, false},
@@ -52,6 +56,31 @@ func TestPreflightInventory(t *testing.T) {
 			err := r.observe([]byte(fmt.Sprintf(`{"items":[%s]}`, tc.input)))
 			if (err == nil) != tc.valid || (err == nil && (r.requireConverged() == nil) != tc.pass) {
 				t.Fatalf("report=%+v err=%v", r, err)
+			}
+		})
+	}
+}
+
+func TestPreflightImageSet(t *testing.T) {
+	web, side := observedContainer{"web", "A.tar"}, observedContainer{"side", "B.tar"}
+	var pod observedPod
+	pod.Spec.Containers = []observedContainer{web, side}
+	for _, tc := range []struct {
+		name    string
+		status  []observedContainer
+		current bool
+	}{
+		{"reordered", []observedContainer{side, web}, true},
+		{"missing sibling", []observedContainer{web}, false},
+		{"duplicate", []observedContainer{web, web}, false},
+		{"wrong name", []observedContainer{web, {"unknown", "B.tar"}}, false},
+		{"case differs", []observedContainer{web, {"side", "b.tar"}}, false},
+		{"swapped", []observedContainer{{"web", "B.tar"}, {"side", "A.tar"}}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			pod.Status.ContainerStatuses = tc.status
+			if pod.imagesCurrent() != tc.current {
+				t.Fatal("unexpected image set comparison")
 			}
 		})
 	}

@@ -65,6 +65,7 @@ type XEDriver struct {
 	installInFlight map[string]bool                   // keyed by appID; prevents duplicate background recovery installs
 	statusPending   map[string]pendingStatusOperation // accepted status RPCs survive later status polls
 
+	routerInstall     chan struct{} // initialized under standardStagingMu
 	standardStagingMu sync.Mutex
 	standardStaging   map[string]*standardStageReceipt
 	standardPathUses  map[*standardStageOperation]standardPathUse
