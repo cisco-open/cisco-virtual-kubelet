@@ -63,7 +63,54 @@ reach a writer mutation. If `spec.targetYangVersion` is set, it must equal the
 normalized live release profile; it cannot be used to select a different DME
 shape than the running device.
 
+## Native configuration example
+
+Start with the [single VLAN walkthrough](../examples/nx-os.md). The following
+file illustrates how the five native families fit together. Save it as
+`nexus-families.yaml`. Remove every unneeded family from both `managedFamilies`
+and `inline`. Installing a feature set or changing the hostname affects the
+whole device. Use FEX only on a compatible platform with the required license.
+
+```yaml
+apiVersion: config.cisco.vk/v1alpha1
+kind: NXOSConfig
+metadata:
+  name: nexus-families
+  namespace: default
+spec:
+  deviceRef:
+    name: nexus9300v-01
+  managedFamilies: [system, feature, feature_set, vlan, interface_ethernet]
+  driftPolicy: report
+  writeStartup: false
+  source:
+    inline:
+      system:
+        hostname: lab-leaf-01
+      feature:
+        lldp: true
+      feature_set:
+        fex: true
+      vlan:
+        vlans:
+          - id: 3903
+            name: CVK_LAB
+      interface_ethernet:
+        interfaces:
+          - type: Ethernet
+            name: "1/1"
+            description: Lab test port
+```
+
+Run `kubectl apply --dry-run=server -f nexus-families.yaml`. Check the
+supported device release, current ownership, feature prerequisites and port
+name before any live apply. Follow the walkthrough for checks and recovery.
+Use the separate format below only with resolved NetAsCode data and real
+exporter provenance.
+
 ## Example
+
+The imported model uses `interfaces.ethernets` for Ethernet interfaces.
 
 ```yaml
 apiVersion: config.cisco.vk/v1alpha1

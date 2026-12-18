@@ -29,7 +29,7 @@ export default function Hero() {
           <a href="#architecture" className="inline-flex items-center justify-center gap-2 px-6 py-3.5 bg-surface/80 border border-border text-foreground font-medium rounded-xl hover:bg-surface-light hover:border-primary/50 transition-colors">See how it works<ArrowDown className="w-4 h-4" aria-hidden="true" /></a>
         </div>
         <div className="mt-9 flex flex-wrap items-center justify-center gap-x-6 gap-y-3 text-xs text-text-muted">
-          <span>IOS-XE app hosting</span><span className="hidden sm:block text-border" aria-hidden="true">/</span><span>NX-OS · Beta</span><span className="hidden sm:block text-border" aria-hidden="true">/</span>
+          <span>IOS-XE app hosting</span><span className="hidden sm:block text-border" aria-hidden="true">/</span><span>NX-OS · Beta</span><span className="hidden sm:block text-border" aria-hidden="true">/</span><a className="hover:text-primary" href="/cisco-virtual-kubelet/docs/configuration-ap/">Catalyst AP · Alpha</a><span className="hidden sm:block text-border" aria-hidden="true">/</span>
           <a href="https://github.com/cisco-open/cisco-virtual-kubelet" className="inline-flex items-center gap-1.5 hover:text-primary"><Github className="w-3.5 h-3.5" aria-hidden="true" />Explore on GitHub</a>
         </div>
       </div>

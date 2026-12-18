@@ -1,0 +1,20 @@
+apiVersion: config.cisco.vk/v1alpha1
+kind: IOSXETelemetry
+metadata:
+  name: lab-counters
+  namespace: default
+spec:
+  deviceRef:
+    name: cat9000-1
+  subscriptions:
+    - name: interface-counters
+      enabled: true
+      paths:
+        - /Cisco-IOS-XE-interfaces-oper:interfaces/interface/statistics
+      mode: STREAM
+      streamMode: SAMPLE
+      sampleInterval: 30s
+      encoding: PROTO
+      preservePathPrefix: true
+  output:
+    signal: [metrics]

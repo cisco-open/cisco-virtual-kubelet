@@ -1,0 +1,17 @@
+apiVersion: config.cisco.vk/v1alpha1
+kind: IOSXEConfig
+metadata:
+  name: lab-ntp
+  namespace: default
+spec:
+  deviceRef:
+    name: cat9000-1
+  managedFamilies:
+    - ntp
+  driftPolicy: report
+  writeStartup: false
+  source:
+    inline:
+      ntp:
+        servers:
+          - name: 192.0.2.1

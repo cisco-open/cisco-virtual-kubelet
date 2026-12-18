@@ -4,6 +4,11 @@ Cisco Virtual Kubelet is operated primarily through Kubernetes custom
 resources. This page maps the CRDs shipped by the chart to their purpose,
 controller boundary, and common operator workflow.
 
+Looking for YAML? [Choose a complete manifest](examples/index.md), including
+[IOSXEConfig](examples/ios-xe.md), [NXOSConfig](examples/nx-os.md),
+[DeviceOperation and IOSXETelemetry](examples/observe.md), or a
+[Catalyst AP CiscoDevice and Pod](configuration-ap.md#enroll-and-schedule).
+
 ## CRDs At A Glance
 
 ```bash

@@ -1,0 +1,411 @@
+# One lab intent per implemented family. Values follow the IOS XE 17.18 writer fixtures.
+aaa:
+  goal: Define a named login method for a lab line. Keep console recovery access and leave the default method untouched.
+  intent: |-
+    authentication:
+      login:
+        - name: LAB-CONSOLE
+          a1:
+            local: [null]
+access_list_extended:
+  goal: Permit one documentation subnet in a named IPv4 ACL. Attaching the list to a live interface needs a separate review.
+  intent: |-
+    extended:
+      - name: ACL-IN
+        rule:
+          - sequence: 10
+            action: permit
+            protocol: ip
+            source:
+              network: "10.0.0.0"
+              wildcard: "0.0.0.255"
+            destination:
+              any: {}
+access_list_standard:
+  goal: Match an IPv4 source subnet. The mask is a wildcard mask, so zero bits must match.
+  intent: |-
+    standard:
+      - name: ACL-MGMT
+        rule:
+          - sequence: 10
+            action: permit
+            std-ace:
+              ipv4-prefix: "10.0.0.0"
+              mask: "0.0.0.255"
+banner:
+  goal: Display a message before login. Replace the text with the notice approved for your lab.
+  intent: |-
+    motd: Authorized access only
+bgp:
+  goal: Describe a lab eBGP peer. Replace both AS numbers, the router ID and peer address before peering.
+  intent: |-
+    id: "65000"
+    bgp:
+      router-id:
+        ip-id: 10.255.255.1
+      log-neighbor-changes: null
+    neighbor:
+      - id: 192.0.2.2
+        remote-as: "65001"
+cdp:
+  goal: Enable Cisco Discovery Protocol on a trusted lab network. Check what device information the link should expose.
+  intent: |-
+    run: null
+    advertise_v2: null
+class_map:
+  goal: Match expedited forwarding traffic for a QoS policy. Define the class before referencing it in a policy map.
+  intent: |-
+    class_maps:
+      - name: MATCH-DSCP-EF
+        match-type: match-all
+        match:
+          dscp:
+            - ef
+clock:
+  goal: Set the display time zone to UTC. This controls the offset independently of time synchronization.
+  intent: |-
+    timezone:
+      zone: UTC
+      offset: 0
+crypto_ikev2_profile:
+  goal: Identify a test IKEv2 profile. Review identity matching, peer authentication and trust with the VPN operator before deployment.
+  intent: |-
+    profiles:
+      - name: LAB-IKE
+        match:
+          identity:
+            remote:
+              address: 192.0.2.2
+crypto_ipsec_profile:
+  goal: Bind a profile to an existing transform set. Replace the set name with your approved proposal.
+  intent: |-
+    profiles:
+      - name: LAB-IPSEC
+        set:
+          transform-set: [LAB-ESP]
+crypto_ipsec_transform_set:
+  goal: Describe a tunnel transform set. Confirm algorithm support and policy on both peers.
+  intent: |-
+    transform_sets:
+      - tag: LAB-ESP
+        esp:
+          encryption: esp-aes
+          hash: esp-sha256-hmac
+        mode:
+          tunnel: true
+crypto_map:
+  goal: Identify a static crypto map sequence. A working tunnel also needs an approved peer, proposal and traffic selector.
+  intent: |-
+    maps:
+      - name: CMAP1
+        sequences:
+          - seq: 10
+            type: ipsec-isakmp
+crypto_pki_trustpoint:
+  goal: Describe a lab CA trustpoint. Confirm enrollment and revocation services before changing trust on a device.
+  intent: |-
+    trustpoints:
+      - id: LAB-CA
+        enrollment: terminal
+        revocation-check: crl
+dhcp:
+  goal: Define an example DHCP pool. Check exclusions, address ownership and existing servers on the segment first.
+  intent: |-
+    pools:
+      - name: MGMT
+        network:
+          number: "10.0.0.0"
+          mask: "255.255.255.0"
+eigrp:
+  goal: Give a lab EIGRP process a unique router ID. Choose an autonomous system number that matches the planned domain.
+  intent: |-
+    processes:
+      - id: 100
+        router-id: "192.0.2.1"
+errdisable:
+  goal: Set a recovery timer for selected causes. Investigate the original port fault before permitting automatic recovery.
+  intent: |-
+    recovery:
+      cause:
+        - name: bpduguard
+          interval: 30
+        - name: udld
+          interval: 30
+event_manager:
+  goal: Describe the trigger for an Embedded Event Manager applet. Review the event and actions in a sandbox before enabling automation.
+  intent: |-
+    applet:
+      - name: LAB-COUNTER
+        event:
+          snmp:
+            oid: "1.3.6.1.2.1.1.3.0"
+            oid-type: counter
+            entry-op: gt
+            entry-val: 0
+interface_ethernet:
+  goal: Label an existing Ethernet port. Split the interface type from its number and copy the exact numbering from the device.
+  intent: |-
+    interfaces:
+      - name: "1"
+        type: GigabitEthernet
+        description: uplink
+interface_loopback:
+  goal: Create a numbered loopback with a host address. Choose an unused number and IP address on your lab device.
+  intent: |-
+    interfaces:
+      - name: "701"
+        description: cvk-lab
+        ipv4_address: "192.0.2.71"
+        ipv4_address_mask: "255.255.255.255"
+interface_port_channel:
+  goal: Label a port channel. Confirm the bundle ID and member configuration with the switch operator.
+  intent: |-
+    interfaces:
+      - name: "1"
+        description: bond0
+interface_switchport:
+  goal: Place a spare access port in VLAN 10. Verify the VLAN exists and that the port carries no management or trunk traffic.
+  intent: |-
+    interfaces:
+      - name: "1"
+        type: GigabitEthernet
+        mode: access
+        access:
+          vlan: 10
+interface_tunnel:
+  goal: Give a tunnel interface a description. Supply the correct tunnel number for the lab.
+  intent: |-
+    interfaces:
+      - name: "0"
+        description: mgmt-tunnel
+interface_virtual_port_group:
+  goal: Address a VirtualPortGroup for hosted applications. Check that the subnet does not overlap another interface.
+  intent: |-
+    interfaces:
+      - id: "0"
+        description: app-hosting
+        ipv4_address: "192.168.1.1"
+        ipv4_address_mask: "255.255.255.0"
+interface_vlan:
+  goal: Address a switched virtual interface. Create the corresponding VLAN first and confirm the gateway address is free.
+  intent: |-
+    interfaces:
+      - name: "110"
+        description: lab-gateway
+        ipv4_address: "192.0.2.1"
+        ipv4_address_mask: "255.255.255.0"
+ip_as_path_access_list:
+  goal: Match a route whose AS path begins with the lab AS. Check the expression before using it in route policy.
+  intent: |-
+    as_path_access_lists:
+      - name: "1"
+        action-list:
+          - seq_num: 10
+            action: permit
+            as-path: "^65001_"
+ip_community_list:
+  goal: Define a standard community list. Use the same community values as the peer policy.
+  intent: |-
+    standard:
+      - name: CL-ACCEPT
+        community-list-entry:
+          - action: permit
+            community: "65001:100"
+ip_domain:
+  goal: Set the DNS suffix for a lab router. Confirm the change will preserve access and certificate naming.
+  intent: |-
+    name: lab.example.net
+    lookup: true
+ip_http:
+  goal: Use HTTPS for the management endpoint. Verify certificate trust and an alternate management path before changing access.
+  intent: |-
+    server: false
+    secure-server: true
+ip_name_server:
+  goal: List DNS resolvers in the global routing table. Replace the documentation addresses with reachable resolvers.
+  intent: |-
+    no-vrf:
+      - "192.0.2.53"
+      - "192.0.2.54"
+ip_nat_inside_source:
+  goal: Translate addresses selected by an existing access list. Check the inside and outside interfaces before use.
+  intent: |-
+    list:
+      - id: "1"
+        interface:
+          name: GigabitEthernet1
+          overload: true
+ip_nat_pool:
+  goal: Reserve a translation range. Replace the example addresses with a pool assigned to your lab.
+  intent: |-
+    pools:
+      - id: NAT-POOL
+        start-address: "203.0.113.1"
+        end-address: "203.0.113.10"
+        prefix-length: 24
+ip_ssh:
+  goal: Set SSH version and login limits. Keep an independent console session available during management changes.
+  intent: |-
+    version: 2
+    time-out: 60
+    authentication-retries: 3
+ipv6_access_list_extended:
+  goal: Define a named IPv6 traffic rule. Review the complete ruleset and implicit deny before attachment.
+  intent: |-
+    acls:
+      - name: IPV6-ACL-IN
+        rule:
+          - sequence: 10
+            action: permit
+            protocol: ipv6
+ipv6_access_list_standard:
+  goal: Match one IPv6 documentation prefix by source. Verify the desired prefix length.
+  intent: |-
+    acls:
+      - name: IPV6-ACL-MGMT
+        rule:
+          - sequence: 10
+            action: permit
+            ipv6-prefix: "2001:db8::/32"
+ipv6_prefix_list:
+  goal: Permit an IPv6 prefix in a named list. Quote the sequence key to preserve it in YAML readers.
+  intent: |-
+    prefixes:
+      - name: PL6-TEST
+        sequences:
+          - "no": 10
+            action: permit
+            ipv6-prefix: "2001:db8::/32"
+isis:
+  goal: Identify a level 2 IS-IS process. Allocate a unique network entity title for this device.
+  intent: |-
+    processes:
+      - tag: "1"
+        net:
+          - "49.0000.0000.0001.00"
+        is-type: level-2-only
+line:
+  goal: Limit a lab VTY range to SSH. Verify local login and retain console access before changing terminal lines.
+  intent: |-
+    vty:
+      - first: 0
+        last: 4
+        login:
+          local: null
+        transport:
+          input:
+            ssh: null
+lldp:
+  goal: Advertise link information with a 30-second timer. Review the links on which discovery is permitted.
+  intent: |-
+    run: null
+    timer: 30
+    holdtime: 120
+logging:
+  goal: Set the local log buffer and severity threshold. Adjust the size for the device memory budget.
+  intent: |-
+    buffered:
+      size: 16384
+      severity: informational
+ntp:
+  goal: Add a time source. Replace the documentation address with an approved reachable server.
+  intent: |-
+    servers:
+      - name: 192.0.2.1
+ospf:
+  goal: Put one lab network in area zero. Check the process ID, wildcard mask and router ID before forming adjacencies.
+  intent: |-
+    processes:
+      - id: 1
+        router-id: "10.0.0.1"
+        network:
+          - ip: "10.0.0.0"
+            mask: "0.0.0.255"
+            area: 0
+policy_map:
+  goal: Reference an existing traffic class in a QoS policy. Confirm the class exists before scheduling traffic.
+  intent: |-
+    policy_maps:
+      - name: POLICY1
+        class:
+          - name: MATCH-DSCP-EF
+            actions:
+              priority:
+                level: 1
+prefix_list:
+  goal: Permit one documentation prefix. The quoted sequence key keeps YAML 1.1 readers from treating it as a Boolean.
+  intent: |-
+    prefixes:
+      - name: PL-TEST
+        sequences:
+          - "no": 10
+            action: permit
+            ip: "192.0.2.0/24"
+radius_server:
+  goal: Describe the server address and timeout. Provide credentials through a protected family secret before use.
+  intent: |-
+    servers:
+      - id: LAB-RADIUS
+        address:
+          ipv4: "192.0.2.50"
+        timeout: 5
+route_map:
+  goal: Describe one permit sequence. Add reviewed match conditions before attaching this policy to routing.
+  intent: |-
+    route_maps:
+      - name: RM-TEST
+        sequence:
+          - sequence: 10
+            operation: permit
+snmp_server:
+  goal: Set a location string for inventory. Keep authentication material out of this manifest.
+  intent: |-
+    location: lab-rack-1
+spanning_tree:
+  goal: Select Rapid PVST in an isolated switching lab. Coordinate the mode with neighboring switches to avoid topology changes.
+  intent: |-
+    mode: rapid-pvst
+static_route:
+  goal: Route a documentation subnet through a reachable next hop. Check existing routes before making a change.
+  intent: |-
+    routes:
+      - prefix: "198.51.100.0"
+        mask: "255.255.255.0"
+        fwd-list: ["192.0.2.1"]
+system:
+  goal: Set a lab hostname. Check dependencies on device identity, certificates and monitoring.
+  intent: |-
+    hostname: router1
+tacacs_server:
+  goal: Set a timeout for a named TACACS+ server. Supply the address and credentials through your approved AAA process.
+  intent: |-
+    servers:
+      - name: LAB-AAA
+        timeout: 5
+track:
+  goal: Track routing state on a named interface. Verify that the object number is free before linking it to failover.
+  intent: |-
+    tracks:
+      - name: "1"
+        interface:
+          name: GigabitEthernet1
+          protocol:
+            routing: {}
+username:
+  goal: Update the description on an existing lab account. Check the account first and keep credentials in a Secret.
+  intent: |-
+    users:
+      - name: lab-operator
+        description: Lab operator
+vlan:
+  goal: Name one unused VLAN on an IOS XE switch. Confirm the VLAN ID is free and the name fits your site policy.
+  intent: |-
+    vlans:
+      - id: 110
+        name: LAB-USERS
+vrf:
+  goal: Name a lab routing table and assign a route distinguisher. Coordinate this identifier with the routing design.
+  intent: |-
+    vrfs:
+      - name: LAB
+        rd: "65000:110"

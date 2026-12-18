@@ -1,0 +1,16 @@
+apiVersion: v1
+kind: Pod
+metadata:
+  name: lab-remote
+  namespace: default
+spec:
+  nodeName: cat9000-1
+  automountServiceAccountToken: false
+  enableServiceLinks: false
+  tolerations:
+    - key: virtual-kubelet.io/provider
+      operator: Exists
+  containers:
+    - name: hello
+      image: https://artifacts.example.net/iosxe/hello-v1.tar
+      imagePullPolicy: IfNotPresent

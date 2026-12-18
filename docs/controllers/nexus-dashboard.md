@@ -217,11 +217,21 @@ The Secret is mounted read-only; the worker reads one file per key:
 ```bash
 kubectl create secret generic nd-credentials \
   --from-literal=username=cvk-reader \
-  --from-literal=password='...' \
+  --from-file=password=/secure/path/nd-password \
   --from-literal=domain=local
 ```
 
+Use a protected password file without a trailing newline. Create the
+controller's CA ConfigMap in the same namespace using the trusted public
+certificate chain.
+
+```bash
+kubectl create configmap nd-ca --from-file=ca.crt=/secure/path/nd-ca.pem
+```
+
 ## Example
+
+Save this as `nd-lab.yaml` and replace the endpoint with a certificate-matching name.
 
 ```yaml
 apiVersion: cisco.vk/v1alpha1
@@ -238,6 +248,17 @@ spec:
       name: nd-ca
       key: ca.crt
 ```
+
+```bash
+kubectl apply --dry-run=server -f nd-lab.yaml
+kubectl apply -f nd-lab.yaml
+kubectl describe networkcontroller nd-lab
+```
+
+Inspect the inventory capability in status. With adoption omitted, the
+adapter reports inventory without creating CiscoDevices. For a dedicated
+lab, delete the example with `kubectl delete -f nd-lab.yaml` before removing
+the lab-only Secret and ConfigMap.
 
 TLS verification is on by default. Use `tls.caConfigMapRef` for a private CA.
 `tls.insecureSkipVerify: true` is for controlled labs only and cannot be

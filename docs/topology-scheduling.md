@@ -11,6 +11,52 @@ Choose a package and network configuration supported by the target platform.
 For a first application, use [Getting started](getting-started.md); in managed
 mode, replace direct `nodeName` placement with the scheduler rules below.
 
+## Try one site
+
+List eligible Nodes with `kubectl get nodes -l topology.cisco.vk/site=berlin-campus`.
+Use a lab site whose matching Nodes are all suitable IOS XE targets. Verify
+the signed package is already on **every** eligible device. Edit the site and
+filename together. This Pod uses hard placement and makes no drain-safety claim.
+
+[Download site-pod.yaml](examples/manifests/site-pod.yaml)
+
+```yaml
+apiVersion: v1
+kind: Pod
+metadata:
+  name: site-hello
+  namespace: default
+spec:
+  automountServiceAccountToken: false
+  enableServiceLinks: false
+  tolerations:
+    - key: virtual-kubelet.io/provider
+      operator: Exists
+  affinity:
+    nodeAffinity:
+      requiredDuringSchedulingIgnoredDuringExecution:
+        nodeSelectorTerms:
+          - matchExpressions:
+              - key: topology.cisco.vk/site
+                operator: In
+                values: [berlin-campus]
+  containers:
+    - name: hello
+      image: flash:/hello-app.iosxe.tar
+      imagePullPolicy: Never
+```
+
+```bash
+kubectl apply --dry-run=server -f site-pod.yaml
+kubectl apply -f site-pod.yaml
+kubectl -n default get pod site-hello -o wide
+```
+
+Check the selected Node's site label. If the Pod stays Pending, inspect
+`kubectl -n default describe pod site-hello` and the enrollment conditions.
+Keep maintenance and initialization taints in place. Delete the lab Pod with
+`kubectl delete -f site-pod.yaml` before trying another placement rule.
+
 ## Workload scheduling
 
 Use the default scheduler. Do not set `schedulerName`, and avoid direct

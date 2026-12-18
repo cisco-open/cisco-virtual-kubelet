@@ -1,0 +1,13 @@
+apiVersion: ops.cisco.vk/v1alpha1
+kind: DeviceOperation
+metadata:
+  name: show-version
+  namespace: default
+spec:
+  deviceRef:
+    name: cat9000-1
+  operation:
+    kind: ShowCommand
+    commands:
+      - show version
+  ttlSecondsAfterFinished: 300
