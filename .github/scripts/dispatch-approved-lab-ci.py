@@ -458,6 +458,10 @@ def dispatch_run_title(
         f"{target['run_title']} - {lifecycle_id(verified)} - "
         f"{dispatch_id(verified, target, attempt)}"
     )
+    # Only the router wrapper includes test_mode in its run-name. A
+    # diagnostic run must never suppress a full qualification dispatch.
+    if target["key"] == "cat8kv":
+        prefix += " - full"
     if upstream_traceparent is None:
         return prefix
     return f"{prefix} - {validate_traceparent(upstream_traceparent)}"

@@ -40,6 +40,22 @@ MERGE = "c" * 40
 TRACEPARENT = "00-" + "1" * 32 + "-" + "2" * 16 + "-01"
 
 
+def wrapper_title(target: dict[str, str], mode: str = "full") -> str:
+    """Render the checked-in wrapper's folded run-name for PR 7, attempt 1."""
+    wrapper = MODULE_PATH.parents[1] / "workflows" / target["workflow"]
+    template = wrapper.read_text().split("run-name: >-\n", 1)[1].split("\n\n", 1)[0]
+    title = " ".join(line.strip() for line in template.splitlines())
+    return (
+        title.replace("${{ inputs.cvk_lifecycle_id }}", f"cvk-pr7-h{HEAD}")
+        .replace(
+            "${{ inputs.dispatch_id }}",
+            f"{target['key']}-pr7-h{HEAD[:12]}-b{BASE[:12]}-m{MERGE[:12]}-a1",
+        )
+        .replace("${{ inputs.test_mode || 'full' }}", mode)
+        .replace("${{ inputs.cvk_upstream_traceparent }}", TRACEPARENT)
+    )
+
+
 def eligible_pull() -> dict[str, object]:
     return {
         "state": "open",
@@ -757,6 +773,39 @@ class DispatcherTests(unittest.TestCase):
             [TRACEPARENT, TRACEPARENT],
         )
 
+    def test_match_only_full_qualification_titles(self) -> None:
+        verified = dispatcher.VerifiedPullRequest(7, HEAD, BASE, MERGE)
+        for target in dispatcher.TARGETS:
+            title = wrapper_title(target)
+            with self.subTest(target=target["key"]):
+                self.assertEqual(
+                    dispatcher.dispatch_run_title(verified, target, 1, TRACEPARENT),
+                    title,
+                )
+                self.assertTrue(
+                    dispatcher.run_title_matches_dispatch(title, verified, target, 1)
+                )
+                self.assertFalse(
+                    dispatcher.run_title_matches_dispatch(title, verified, target, 2)
+                )
+                for invalid in (
+                    title.replace(TRACEPARENT, "invalid"),
+                    title + " - extra",
+                    title.replace(TRACEPARENT, "full - " + TRACEPARENT),
+                ):
+                    self.assertFalse(
+                        dispatcher.run_title_matches_dispatch(invalid, verified, target, 1)
+                    )
+
+        router = dispatcher.TARGETS[0]
+        for mode in ("targeted-restconf-repro", "unknown", ""):
+            with self.subTest(mode=mode):
+                self.assertFalse(
+                    dispatcher.run_title_matches_dispatch(
+                        wrapper_title(router, mode), verified, router, 1
+                    )
+                )
+
     def test_reconcile_suppresses_existing_context_independently(self) -> None:
         verified = dispatcher.VerifiedPullRequest(7, HEAD, BASE, MERGE)
         target = dispatcher.TARGETS[0]
@@ -769,9 +818,7 @@ class DispatcherTests(unittest.TestCase):
         }
         run = {
             "id": run_id,
-            "display_title": dispatcher.dispatch_run_title(
-                verified, target, 1, TRACEPARENT
-            ),
+            "display_title": wrapper_title(target),
             "event": "workflow_dispatch",
             "head_branch": "main",
             "head_sha": BASE,
@@ -895,9 +942,7 @@ class DispatcherTests(unittest.TestCase):
             return {
                 "workflow_runs": [
                     {
-                        "display_title": dispatcher.dispatch_run_title(
-                            verified, target, 1, TRACEPARENT
-                        ),
+                        "display_title": wrapper_title(target),
                         "status": "queued",
                     }
                 ]
@@ -1065,9 +1110,7 @@ class DispatcherTests(unittest.TestCase):
             return {
                 "workflow_runs": [
                     {
-                        "display_title": dispatcher.dispatch_run_title(
-                            verified, target, 1, TRACEPARENT
-                        ),
+                        "display_title": wrapper_title(target),
                         "status": "waiting",
                     }
                 ]
@@ -1106,9 +1149,7 @@ class DispatcherTests(unittest.TestCase):
         }
         trusted_run = {
             "id": run_id,
-            "display_title": dispatcher.dispatch_run_title(
-                verified, target, 1, TRACEPARENT
-            ),
+            "display_title": wrapper_title(target),
             "event": "workflow_dispatch",
             "head_branch": "main",
             "head_sha": BASE,
