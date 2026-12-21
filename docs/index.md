@@ -12,6 +12,7 @@ using familiar Kubernetes workflows. Start with device setup and app hosting.
 { .cvk-lead }
 
 [Get started](getting-started.md){ .md-button .md-button--primary }
+[Browse examples](examples/index.md){ .md-button }
 [Understand the basics](concepts.md){ .md-button }
 
 **Documentation for v2027.1.0.** The
@@ -31,6 +32,8 @@ delivery or worker monitoring.
 | --- | --- |
 | Understand the project and its boundaries | [How CVK works](concepts.md) |
 | Deploy an application on a Cisco device | [Getting started](getting-started.md) and [device setup](guides.md#prepare-a-device) |
+| Write an IOS XE manifest | [Configure a loopback, VLAN or NTP server](examples/ios-xe.md) |
+| Try December’s Catalyst AP driver | [Enroll an AP and run an IOx package](configuration-ap.md) (Alpha) |
 | Configure, observe or maintain devices | [Guides](guides.md) and [Operations](operator-guide.md) |
 | Review credentials, trust and access | [Security overview](security.md) |
 | Extend the provider or a controller adapter | [Architecture](ARCHITECTURE.md) and [extension contract](controller-extension-guide.md) |

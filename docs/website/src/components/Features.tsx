@@ -30,12 +30,12 @@ const foundations = [
       { icon: Box, label: "Run", text: "Device app hosting" },
     ],
     caption: "A Cisco device appears as a virtual node. Your application runs on the device.",
-    note: "For devices with supported app-hosting capabilities.",
+    note: "Catalyst AP hosting uses CAF HTTPS and is opt-in Alpha from December 2026.",
   },
   {
     id: "network-as-code", label: "Network as Code", shortLabel: "Configuration", icon: SlidersHorizontal, number: "02",
     title: "Declare supported device configuration.",
-    description: "Express supported device settings as Kubernetes resources, then follow their configuration and verification.",
+    description: "Use IOSXEConfig to create a loopback or NXOSConfig to name a VLAN. Inspect the result and track configuration drift from Kubernetes.",
     details: ["Keep configuration intent in version control.", "Detect drift and verify the resulting device state."],
     href: "/cisco-virtual-kubelet/docs/netascode-config/", link: "Explore Network as Code",
     steps: [

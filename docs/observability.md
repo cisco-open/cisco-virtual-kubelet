@@ -9,6 +9,14 @@ lets Grafana, Prometheus, Jaeger, Loki, Tempo, Splunk Observability, or another
 OTel backend join traces, metrics, and logs by device, pod, process role, and
 Kubernetes namespace without relying on log text.
 
+## First checks
+
+To read device counters, [create a gNMI subscription](examples/observe.md#collect-interface-counters).
+To monitor the CVK processes and hosted workloads, follow the
+[worker collector example](worker-metrics-discovery.md#opentelemetry-collector).
+Check the device name, virtual Node name and worker Pod UID in the backend
+so you can distinguish a replaced worker from a device outage.
+
 ## OTel Spine
 
 ### Process identity

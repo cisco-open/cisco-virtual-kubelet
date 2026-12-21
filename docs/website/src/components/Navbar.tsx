@@ -20,6 +20,7 @@ import { Menu, X, Github, BookOpen } from "lucide-react";
 const navLinks = [
   { name: "Explore", href: "#features" },
   { name: "How it works", href: "#architecture" },
+  { name: "Examples", href: "#examples" },
   { name: "Get Started", href: "#get-started" },
 ];
 
