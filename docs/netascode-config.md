@@ -21,6 +21,10 @@ resolved-source, model-version, adapter, ownership, and worker contracts. The
 shipped adapters are documented in [Catalyst SD-WAN](controllers/sdwan.md) and
 [Nexus Dashboard](controllers/nexus-dashboard.md).
 
+New to configuration? Start with [one IOS XE loopback](examples/ios-xe.md)
+or [one Nexus VLAN](examples/nx-os.md). Each [IOS XE family page](reference/families/README.md)
+shows where to place its keys in a complete resource.
+
 ## Concepts
 
 ### Families
@@ -75,7 +79,31 @@ triggers a `Drifted` phase. The `driftPolicy` field controls what happens:
 
 ## Quick start
 
+Use a disposable lab switch and confirm VLANs 100, 200 and 300 are free
+and outside the management and app-hosting paths. Replace `cat9300-floor1`
+with your enrolled device. `report` controls later drift. The initial apply
+writes running configuration.
+
+For an audit record, create a log **before** applying the configuration.
+Save this as `access-log.yaml` and apply with `kubectl apply -f access-log.yaml`.
+The worker appends entries for that device. This example omits configuration bodies.
+
+```yaml
+apiVersion: config.cisco.vk/v1alpha1
+kind: IOSXEConfigApplyLog
+metadata:
+  name: access-log
+  namespace: default
+spec:
+  deviceRef:
+    name: cat9300-floor1
+  maxEntries: 20
+  retainBody: false
+```
+
 ### 1. Write your first IOSXEConfig
+
+Save this as `access-vlans.yaml`.
 
 ```yaml
 apiVersion: config.cisco.vk/v1alpha1
@@ -89,7 +117,7 @@ spec:
   managedFamilies:
     - vlan
   driftPolicy: report
-  writeStartup: true
+  writeStartup: false
   source:
     inline:
       vlan:
@@ -103,6 +131,7 @@ spec:
 ```
 
 ```bash
+kubectl apply --dry-run=server -f access-vlans.yaml
 kubectl apply -f access-vlans.yaml
 ```
 
@@ -117,24 +146,17 @@ access-vlans   cat9300-floor1    InSync   none    12s
 ### 2. Inspect the apply log
 
 ```bash
-$ kubectl get iosxelog -l config.cisco.vk/config=access-vlans
-NAME                        DEVICE            FAMILIES   RESULT    AGE
-access-vlans-20260530       cat9300-floor1    vlan        Applied   12s
-
-$ kubectl describe iosxeconfigapplylog access-vlans-20260530
-...
-Status:
-  Applied At:   2026-05-30T10:00:12Z
-  Duration:     0.8s
-  Op Count:     3
-  Result:       Applied
-  Revision Ref:
-    Name:  access-vlans-v1
+kubectl -n default get iosxeconfigapplylog access-log -o yaml
 ```
 
-### 3. Introduce drift manually and observe
+Check `status.entries` for the latest reconciliation. If the list is empty,
+check the namespace and `deviceRef` on both objects.
 
-SSH to the device and rename VLAN 100 from `DATA` to `something-else`.
+### 3. Observe drift in a lab
+
+Only on the isolated switch, temporarily change the name of the test VLAN 100
+from `DATA` to `something-else`.
+
 Within the next `driftDetectInterval` cycle:
 
 ```bash
@@ -272,7 +294,7 @@ Each successful apply snapshots the resolved intent as an
 `IOSXEConfigRevision`. List them:
 
 ```bash
-$ kubectl get iosxeconfigrevision -l config.cisco.vk/config=cat9300-floor1-network
+$ kubectl get iosxeconfigrevision -l config.cisco.vk/source-name=cat9300-floor1-network
 NAME                          CONFIG                       AGE
 cat9300-floor1-network-v1     cat9300-floor1-network       1h
 cat9300-floor1-network-v2     cat9300-floor1-network       30m

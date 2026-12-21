@@ -10,6 +10,24 @@ This page covers installation on the **Cisco Catalyst 8000V virtual router**. Th
 
 Other IOS-XE versions with App Hosting may work but are not validated.
 
+### Check the package before deployment
+
+On a Catalyst 8000V running IOS XE 17.18.02, IOx can require `sh` to build
+its startup script even if the application has a compiled entry point.
+If installation leaves the app `DEPLOYED` and activation reports
+`sh not found in app rootfs`, rebuild with a compatible shell in the root
+filesystem. Verify and sign the new package, give it a new filename and
+follow the [flash deployment example](examples/apps.md). This error occurs
+after package installation, so repeating the download alone cannot fix it.
+
+!!! warning "January candidate on IOS XE 17.18.02"
+    Check `show file systems` and the native package path before testing a
+    change. In the January rehearsal, a router accepted `flash:` but reported
+    `bootflash:`. The worker could not confirm the installed image. If
+    `AppImageConverged` is false or unknown, keep the current workload in
+    place and verify its version independently. Pause updates until you can
+    establish the package identity. See [Standard lifecycle checks](CONFIGURATION.md#updating-standard-app-images).
+
 ## Device prerequisites
 
 Apply the following IOS-XE config on the device.
@@ -135,6 +153,8 @@ kubectl get node cat8kv-1
 # STATUS should be Ready
 ```
 
+Replace `APP_ID` with the ID from `show app-hosting list`. The first container uses `cvk0000_` followed by the Pod UID with hyphens removed.
+
 ### On the device
 
 ```bash
@@ -145,7 +165,7 @@ show iox-service
 
 # After a pod is scheduled: see the container
 show app-hosting list
-show app-hosting detail appid cvk00000_<pod-uid>
+show app-hosting detail appid APP_ID
 ```
 
 The container's `application-state` should transition through `DEPLOYED → ACTIVATED → RUNNING`.

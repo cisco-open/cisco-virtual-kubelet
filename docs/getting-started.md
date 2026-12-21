@@ -85,21 +85,13 @@ If the controller pod is not `Running`, see [Troubleshooting → CiscoDevice stu
 
 Device credentials are injected into the VK pod via a Kubernetes Secret — the controller never stores them in the ConfigMap. The Secret must be in the same namespace as the `CiscoDevice` and have a key named exactly `password`.
 
-Save this as `secret.yaml`, replacing the password placeholder:
-
-```yaml
-apiVersion: v1
-kind: Secret
-metadata:
-  name: cat9000-1-creds
-  namespace: default
-type: Opaque
-stringData:
-  password: <device-password>
-```
+Use a protected local file containing just the password, without a trailing
+newline. Keep it outside the repository. Substitute its path below. The key
+in the Secret is `password` regardless of the filename.
 
 ```bash
-kubectl apply -f secret.yaml
+kubectl -n default create secret generic cat9000-1-creds \
+  --from-file=password=/secure/path/device-password
 ```
 
 Need multiple devices with different credentials? See [Security → Managing credentials across multiple devices](security-credentials.md#managing-credentials-across-multiple-devices).
@@ -200,6 +192,11 @@ cat9000-1    Ready    agent   15s
 
 If `PHASE` stays on `Provisioning` or shows `Error`, see [Troubleshooting](troubleshooting.md#ciscodevice-stuck-in-provisioning).
 
+With a Ready device you can also [read the software version](examples/observe.md)
+or [configure IOS XE](examples/ios-xe.md) without scheduling a Pod.
+For a Catalyst AP, follow [AP enrollment and scheduling](configuration-ap.md)
+with the AP driver and a compatible package.
+
 ### Deploying to NX-OS (Beta)
 
 For a Cisco Nexus (NX-OS) switch, use the same controller installation in step 1.
@@ -249,21 +246,25 @@ families and an example. NX-OS is a Beta runtime slice; the
 
 ## 4. Deploy a pod
 
-Schedule a pod directly onto the virtual node.
+Save this as `pod.yaml`. Check the Node name and confirm the signed file is present on the device. See the [complete flash example](examples/apps.md) for a downloadable file and cleanup.
 
 ```yaml
 apiVersion: v1
 kind: Pod
 metadata:
   name: hello-app
+  namespace: default
 spec:
   nodeName: cat9000-1
+  automountServiceAccountToken: false
+  enableServiceLinks: false
   tolerations:
   - key: virtual-kubelet.io/provider
     operator: Exists
   containers:
   - name: hello
-    image: flash:/hello-app.iosxe.tar   # path on device flash (use bootflash: on IR1100)
+    image: flash:/hello-app.iosxe.tar
+    imagePullPolicy: Never
     resources:
       requests:
         memory: "512Mi"
@@ -277,7 +278,7 @@ The image reference is a path on the device's flash storage, not a container reg
 
 ```bash
 kubectl apply -f pod.yaml
-kubectl get pod hello-app -w
+kubectl -n default get pod hello-app -w
 ```
 
 If the pod stays in `Pending` for more than a minute or ends up `Failed`, see [Troubleshooting → Pod stuck in Pending](troubleshooting.md#pod-stuck-in-pending) or [PackagePolicyInvalid false positives](troubleshooting.md#packagepolicyinvalid-false-positives).
@@ -286,10 +287,12 @@ If the pod stays in `Pending` for more than a minute or ends up `Failed`, see [T
 
 ## 5. Verify on the device
 
+Replace `APP_ID` with the ID from `show app-hosting list`. The first container uses `cvk0000_` followed by the Pod UID with hyphens removed.
+
 ```bash
 ssh admin@192.168.1.100
 # show app-hosting list
-# show app-hosting detail appid cvk00000_<pod-uid>
+# show app-hosting detail appid APP_ID
 ```
 
 You should see the container transition through `DEPLOYED → ACTIVATED → RUNNING`. Typical output of `show app-hosting list`:
@@ -297,8 +300,19 @@ You should see the container transition through `DEPLOYED → ACTIVATED → RUNN
 ```
 App id                                    State
 ----------------------------------------------------
-cvk00000_a1b2c3d4...                      RUNNING
+cvk0000_a1b2c3d4...                      RUNNING
 ```
+
+Verify the guest service from its network. To find the exact ID for this
+single-container example, use the Pod's UID.
+
+```bash
+kubectl -n default get pod hello-app -o jsonpath='{.metadata.uid}'
+```
+
+When you are finished, run `kubectl -n default delete pod hello-app`.
+Check `show app-hosting list` again before retiring the worker. Leave the
+package on flash if it belongs to another operator.
 
 ## Upgrading an existing release
 

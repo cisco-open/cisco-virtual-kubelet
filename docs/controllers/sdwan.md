@@ -10,6 +10,83 @@ the NetAsCode module and provider are source references for porting the data mod
 schemas, defaults and API behavior. Terraform is not a build, test or deployment
 dependency of the SD-WAN integration.
 
+## Preview a banner template
+
+This example compares one unattached template in report mode. Use a lab
+Manager where no other configuration owns `edge_feature_templates`. Save
+the following as `sdwan-controller.yaml` and change the endpoint. Use a
+trusted system CA or add a private CA as shown in the
+[controller guide](../controller-extension-guide.md).
+
+```yaml
+apiVersion: cisco.vk/v1alpha1
+kind: NetworkController
+metadata:
+  name: sdwan-lab
+  namespace: sdwan-lab
+spec:
+  type: sdwan
+  endpoint: https://manager.example.net
+  credentialSecretRef:
+    name: sdwan-credentials
+  tls:
+    insecureSkipVerify: false
+```
+
+Create the namespace and `sdwan-credentials` Secret with `username` and
+`password` keys as described [below](#deploy-the-qualified-fixtures).
+Use a matching checkout and Go to resolve the bundled banner model first.
+The ConfigMap must contain resolved data under the exact key `model.yaml`.
+
+```bash
+kubectl apply --dry-run=server -f sdwan-controller.yaml
+kubectl apply -f sdwan-controller.yaml
+go run ./cmd/cvk-sdwan-resolve examples/configs/sdwan/banner.yaml > sdwan-banner.json
+kubectl -n sdwan-lab create configmap sdwan-banner-fixture --from-file=model.yaml=sdwan-banner.json
+```
+
+The corresponding `examples/configs/sdwan/banner-config.yaml` is a complete
+resource. The `controllerRef` names the controller above.
+
+```yaml
+apiVersion: config.cisco.vk/v1alpha1
+kind: NetworkControllerConfig
+metadata:
+  name: banner-fixture
+  namespace: sdwan-lab
+spec:
+  controllerRef:
+    name: sdwan-lab
+  scope: global
+  managedSections: [edge_feature_templates]
+  modelSource:
+    format: netascode-sdwan
+    modelVersion: 1.5.0
+    resolved: true
+    sourceRevision: fixture-banner-v1
+  source:
+    configMapRef:
+      name: sdwan-banner-fixture
+      key: model.yaml
+  mode: report
+  prunePolicy: Retain
+  deletionPolicy: Retain
+  driftDetectInterval: 30s
+```
+
+```bash
+kubectl apply --dry-run=server -f examples/configs/sdwan/banner-config.yaml
+kubectl apply -f examples/configs/sdwan/banner-config.yaml
+kubectl -n sdwan-lab describe networkcontrollerconfig banner-fixture
+```
+
+Review drift without switching to `apply`. For cleanup, delete the
+configuration first with `kubectl delete -f examples/configs/sdwan/banner-config.yaml`,
+then remove the example ConfigMap. Keep shared credentials and controllers
+in place. Follow [ownership and recovery](#ownership-and-recovery) for live changes.
+
+## Qualified resources
+
 This implementation is a **fixture-qualified increment, not full NetAsCode
 parity**. The pinned upstream module has 226 resource declarations. 181 resource declarations have fixture-level native live coverage on Manager 20.18.2.2:
 

@@ -6,6 +6,10 @@ Choose a task, then follow the guide for your platform. For a first deployment,
 the [getting-started guide](getting-started.md) takes you from installation to a
 running application.
 
+For a complete file you can edit, [choose an example](examples/index.md).
+Start with [show version](examples/observe.md) or
+[configure an IOS XE loopback](examples/ios-xe.md).
+
 ## Prepare a device
 
 | Platform | Start with |

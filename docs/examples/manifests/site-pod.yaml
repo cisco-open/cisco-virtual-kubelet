@@ -1,0 +1,23 @@
+apiVersion: v1
+kind: Pod
+metadata:
+  name: site-hello
+  namespace: default
+spec:
+  automountServiceAccountToken: false
+  enableServiceLinks: false
+  tolerations:
+    - key: virtual-kubelet.io/provider
+      operator: Exists
+  affinity:
+    nodeAffinity:
+      requiredDuringSchedulingIgnoredDuringExecution:
+        nodeSelectorTerms:
+          - matchExpressions:
+              - key: topology.cisco.vk/site
+                operator: In
+                values: [berlin-campus]
+  containers:
+    - name: hello
+      image: flash:/hello-app.iosxe.tar
+      imagePullPolicy: Never

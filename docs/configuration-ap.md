@@ -27,9 +27,22 @@ select plaintext. `insecureSkipVerify` is only suitable for an isolated lab.
 
 ## Enroll and schedule
 
-Apply the December CiscoDevice CRD and run the matching manager and worker
-images before enrollment. The CRD must accept `spec.driver: AP`. Create a credential
-Secret in the device namespace containing the `password` key, then configure:
+Use the matching CRD, manager and workers from
+[December v2026.12.0](releases/v2026.12.0.md) or later. When moving from a
+November install, [upgrade the CRDs and chart](installation-maintenance.md)
+first. Check `kubectl explain ciscodevice.spec.driver` for `AP`.
+
+Create a protected file containing only the CAF password, with no trailing
+newline. Keep the file outside the repository.
+
+```bash
+kubectl -n default create secret generic ap-01-credentials \
+  --from-file=password=/secure/path/ap-password
+```
+
+Replace the hostname and user, and configure your CA if needed.
+
+[Download ap-device.yaml](examples/manifests/ap-device.yaml)
 
 ```yaml
 apiVersion: cisco.vk/v1alpha1
@@ -52,6 +65,16 @@ spec:
       effect: NoSchedule
 ```
 
+```bash
+kubectl apply --dry-run=server -f ap-device.yaml
+kubectl apply -f ap-device.yaml
+kubectl -n default get ciscodevice ap-01
+kubectl get nodes -l platform=cisco-ap
+```
+
+Wait for `ap-01` to be Ready. If it is missing, check the worker events,
+the credential Secret, the CAF port and the certificate name.
+
 The initial and refreshed Node advertise at most **two Pods**, with one regular
 container per Pod. Set `maxPods: 1` to reserve an application slot. Values above
 two, including the shared CRD default of 16, are capped at two. CPU, memory and
@@ -62,6 +85,11 @@ slots do not guarantee that two arbitrary packages fit.
 Use a standalone or compatibility worker for APs. A managed-topology fleet
 selector that matches an AP reports `WorkerTopologyUnsupported` and holds
 enrollment. The node platform label for an AP worker is `platform: cisco-ap`.
+
+Replace the package URL. If you renamed the device, update the hostname
+selector to match.
+
+[Download ap-hello.yaml](examples/manifests/ap-hello.yaml)
 
 ```yaml
 apiVersion: v1
@@ -96,6 +124,26 @@ class. Admission policies that inject these settings make the Pod ineligible.
 IOx packages define their own runtime identity, resources, files and environment.
 Use IOx network mappings to access the app; this driver does not assign a CNI Pod
 IP or provide Kubernetes Service networking, exec, or application log streaming.
+
+## Verify and remove the app
+
+```bash
+kubectl apply --dry-run=server -f ap-hello.yaml
+kubectl apply -f ap-hello.yaml
+kubectl -n default get pod ap-hello -w
+```
+
+Stop the watch after startup. Check `kubectl -n default describe pod ap-hello`,
+match its UID to the CAF inventory and test a service through the IOx port
+mapping. If it stays Pending, compare the live Pod with the supported settings
+above and check free slots, package architecture and the worker's access to
+the download URL.
+
+When finished, run `kubectl delete -f ap-hello.yaml`. Confirm the application
+has disappeared from CAF before removing the worker. If the device and Secret
+belong only to this lab and no other Pod uses them, delete `ap-device.yaml`
+with `kubectl delete -f ap-device.yaml`, wait for the worker to terminate,
+then run `kubectl -n default delete secret ap-01-credentials`.
 
 ## Package and activation contract
 
@@ -140,8 +188,12 @@ SSH host key, CPU architecture, license bundle, network exposure and output
 formats need validation for the target AP. The driver does not provision SSH
 secrets into the application; use authenticated IOx configuration provisioning
 for credential-free distributable packages. Do not put real credentials in
-packages served by a shared artifact server. See its repository README for build
-instructions.
+packages served by a shared artifact server. Follow the
+[exporter packaging instructions](https://github.com/cisco-open/cisco-virtual-kubelet/tree/v2026.12.0/examples/ap-metrics).
+For this package, check the mapped `/readyz` and `/metrics` on port `9100`
+from a permitted management host. Confirm `ap_exporter_scrape_success` is
+`1` and the last successful timestamp advances. A healthy process can still
+fail to collect data if the pinned SSH host key or credentials are wrong.
 
 The [December AP assessment](releases/2026-12-ap-readiness.md) records code changes,
 offline checks and the remaining live tests. Passing mock tests does not qualify

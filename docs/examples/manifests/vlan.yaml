@@ -1,0 +1,18 @@
+apiVersion: config.cisco.vk/v1alpha1
+kind: IOSXEConfig
+metadata:
+  name: lab-vlan
+  namespace: default
+spec:
+  deviceRef:
+    name: cat9000-1
+  managedFamilies:
+    - vlan
+  driftPolicy: report
+  writeStartup: false
+  source:
+    inline:
+      vlan:
+        vlans:
+          - id: 110
+            name: LAB-USERS

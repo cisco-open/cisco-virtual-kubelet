@@ -5,6 +5,10 @@
 Look up resource fields, commands and supported interfaces. For an end-to-end
 workflow, start with [Guides](../guides.md) or [Operations](../operator-guide.md).
 
+Start with a [working manifest](../examples/index.md) and then check the
+[IOS XE families](families/README.md) or [NX-OS families](families-nxos.md)
+for supported fields and dependencies.
+
 <div class="grid cards" markdown>
 
 -   **Kubernetes resources**

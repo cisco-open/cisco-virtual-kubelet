@@ -25,6 +25,47 @@ device can fetch.
 The rest of this page covers the third option. The first two need nothing
 beyond [Image delivery](CONFIGURATION.md#image-delivery).
 
+## Try an HTTPS package
+
+Choose a signed package that fits the device and give each release a new,
+immutable URL. Replace the hostname and package path below. The device must
+be able to resolve, reach and trust the server. Do not put credentials in the
+URL. Use [the flash example](examples/apps.md) for a preloaded file.
+
+[Download xe-remote.yaml](examples/manifests/xe-remote.yaml)
+
+```yaml
+apiVersion: v1
+kind: Pod
+metadata:
+  name: lab-remote
+  namespace: default
+spec:
+  nodeName: cat9000-1
+  automountServiceAccountToken: false
+  enableServiceLinks: false
+  tolerations:
+    - key: virtual-kubelet.io/provider
+      operator: Exists
+  containers:
+    - name: hello
+      image: https://artifacts.example.net/iosxe/hello-v1.tar
+      imagePullPolicy: IfNotPresent
+```
+
+```bash
+kubectl apply --dry-run=server -f xe-remote.yaml
+kubectl apply -f xe-remote.yaml
+kubectl -n default describe pod lab-remote
+```
+
+Check the installed package with `show app-hosting detail appid APP_ID`
+and test the application over its guest network. A Ready Pod alone cannot
+verify the served version. When finished, run `kubectl delete -f xe-remote.yaml`.
+For an update on the January candidate, review
+[Standard image replacement](CONFIGURATION.md#updating-standard-app-images)
+first. Leave automatic staging enabled for in-place remote changes.
+
 ## How it fits
 
 ```mermaid

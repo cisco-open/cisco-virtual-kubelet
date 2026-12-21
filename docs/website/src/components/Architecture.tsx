@@ -150,7 +150,8 @@ export default function Architecture() {
 
           <figcaption className="max-w-3xl mx-auto mt-5 md:mt-7 text-center text-sm text-text-muted leading-relaxed">
             Kubernetes holds the desired state. The manager creates one worker
-            per device; each worker watches assigned Pods and manages app hosting.
+            per device. Each worker watches assigned Pods and manages app hosting.{" "}
+            <a href="/cisco-virtual-kubelet/docs/configuration-ap/" className="text-primary hover:underline">Catalyst AP (Alpha)</a> workers connect directly to the access point over CAF HTTPS.
             <span className="sr-only">
               {" "}IOS-XE devices use RESTCONF. Nexus NX-OS uses NX-API CLI, and
               its app-hosting support is Beta.

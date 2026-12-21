@@ -1,0 +1,20 @@
+apiVersion: config.cisco.vk/v1alpha1
+kind: IOSXEConfig
+metadata:
+  name: lab-interface-loopback
+  namespace: default
+spec:
+  deviceRef:
+    name: cat9000-1
+  managedFamilies:
+    - interface_loopback
+  driftPolicy: report
+  writeStartup: false
+  source:
+    inline:
+      interface_loopback:
+        interfaces:
+          - name: "701"
+            description: cvk-lab
+            ipv4_address: "192.0.2.71"
+            ipv4_address_mask: "255.255.255.255"
