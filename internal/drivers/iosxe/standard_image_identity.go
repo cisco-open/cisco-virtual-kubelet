@@ -162,7 +162,44 @@ func addStandardImageIdentity(appConfig *AppHostingConfig, packagePath string) e
 	return nil
 }
 
-func standardAppImageChanged(desired string, configuredApp *Cisco_IOS_XEAppHostingCfg_AppHostingCfgData_Apps_App, operApp *Cisco_IOS_XEAppHostingOper_AppHostingOperData_App) (bool, error) {
+// A v1 binding stores the digest of the installed path, so old workers
+// may have recorded the other spelling. Compare the entire path, including
+// case, before consulting the device. Source URL digests stay byte-exact.
+func alternateStandardFlash(ref string) string {
+	fs, name, ok := strings.Cut(ref, ":")
+	if !ok || name == "" || path.Clean(name) != name || strings.HasPrefix(name, "/") {
+		return ""
+	}
+	for _, segment := range strings.Split(name, "/") {
+		if segment == "." || segment == ".." || !isSafeIOSXEPackagePathSegment(segment) {
+			return ""
+		}
+	}
+	switch fs {
+	case "flash":
+		return "bootflash:" + name
+	case "bootflash":
+		return "flash:" + name
+	}
+	return ""
+}
+
+func (d *XEDriver) standardInstalledMatch(ctx context.Context, native, expectedDigest string) (bool, error) {
+	if standardImageDigest(native) == expectedDigest {
+		return true, nil
+	}
+	if !d.standardC8000V() {
+		return false, nil
+	}
+	alias := alternateStandardFlash(native)
+	if alias == "" || standardImageDigest(alias) != expectedDigest {
+		return false, nil
+	}
+	_, err := d.standardPartition(ctx, "bootflash:", false)
+	return err == nil, err
+}
+
+func (d *XEDriver) standardAppImageChanged(ctx context.Context, desired string, configuredApp *Cisco_IOS_XEAppHostingCfg_AppHostingCfgData_Apps_App, operApp *Cisco_IOS_XEAppHostingOper_AppHostingOperData_App) (bool, error) {
 	if desired == "" {
 		return false, fmt.Errorf("desired package reference is empty")
 	}
@@ -175,16 +212,43 @@ func standardAppImageChanged(desired string, configuredApp *Cisco_IOS_XEAppHosti
 		return false, err
 	}
 	if identity != nil {
-		if identity.installed != standardImageDigest(installed) {
+		matches, err := d.standardInstalledMatch(ctx, installed, identity.installed)
+		if err != nil {
+			return false, err
+		}
+		if !matches {
 			return false, fmt.Errorf("Standard image identity does not match the installed package")
 		}
-		return identity.source != standardImageDigest(desired), nil
+		if identity.source == standardImageDigest(desired) {
+			return false, nil
+		}
+		// A caller can use the other spelling of the same offline source.
+		// Never infer an original remote URL from its installation path.
+		if d.standardC8000V() && !installedRemote {
+			ref, remote, valid := standardPackageReference(desired)
+			alias := alternateStandardFlash(ref)
+			if valid && !remote && alias != "" && (ref == installed || alias == installed) {
+				for _, candidate := range []string{ref, alias} {
+					if standardImageDigest(candidate) == identity.source || standardImageDigest(strings.Replace(candidate, ":", ":/", 1)) == identity.source {
+						if _, err := d.standardPartition(ctx, "bootflash:", false); err != nil {
+							return false, err
+						}
+						return false, nil
+					}
+				}
+			}
+		}
+		return true, nil
 	}
 	desiredReference, desiredRemote, ok := standardPackageReference(desired)
 	if !ok {
 		return false, fmt.Errorf("desired package reference is unsupported")
 	}
-	if installed == desiredReference {
+	match, err := d.standardInstalledMatch(ctx, installed, standardImageDigest(desiredReference))
+	if err != nil {
+		return false, err
+	}
+	if match {
 		return false, nil
 	}
 	// An unbound local stage/destination cannot reveal the remote source used
@@ -202,7 +266,7 @@ func standardAppImageChanged(desired string, configuredApp *Cisco_IOS_XEAppHosti
 // A successful install RPC and RUNNING can precede publication of the new
 // native package path. Require both fresh inventories to describe this exact
 // installation before interrupting the next serving app.
-func (d *XEDriver) confirmStandardReplacement(ctx context.Context, cfg *AppHostingConfig, installed string) error {
+func (d *XEDriver) confirmStandardInstall(ctx context.Context, cfg *AppHostingConfig, installed string) error {
 	ref, _, valid := standardPackageReference(installed)
 	if !valid {
 		return fmt.Errorf("unrecognized replacement path")
@@ -238,7 +302,7 @@ func (d *XEDriver) confirmStandardReplacement(ctx context.Context, cfg *AppHosti
 			return err
 		}
 		if binding == nil || binding.source != standardImageDigest(cfg.ImagePath()) || binding.installed != standardImageDigest(ref) {
-			lastErr = fmt.Errorf("replacement image binding not confirmed")
+			lastErr = fmt.Errorf("installed image binding not confirmed")
 			continue
 		}
 		oper, err := d.GetAppOperationalData(ctx)
@@ -248,10 +312,16 @@ func (d *XEDriver) confirmStandardReplacement(ctx context.Context, cfg *AppHosti
 		}
 		app := oper[cfg.AppName()]
 		native, _, err := standardNativePackageReference(app)
-		if err == nil && native == ref && app.Details.State != nil && *app.Details.State == "RUNNING" {
-			return nil
+		if err == nil && app.Details.State != nil && *app.Details.State == "RUNNING" {
+			match, matchErr := d.standardInstalledMatch(ctx, native, binding.installed)
+			if matchErr != nil {
+				return matchErr
+			}
+			if match {
+				return nil
+			}
 		}
-		lastErr = fmt.Errorf("running replacement package path not confirmed")
+		lastErr = fmt.Errorf("running package path not confirmed")
 	}
 	return lastErr
 }

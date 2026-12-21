@@ -47,17 +47,47 @@ type appReport struct {
 	Pods           []appObservation `json:"pods"`
 }
 
+type observedContainer struct{ Name, Image string }
+
 type observedPod struct {
 	Metadata struct {
 		Name, Namespace, UID string
 		Annotations          map[string]string
 		DeletionTimestamp    *string
 	}
-	Spec   struct{ NodeName string }
-	Status struct {
-		Phase      string
-		Conditions []struct{ Type, Status string }
+	Spec struct {
+		NodeName   string
+		Containers []observedContainer
 	}
+	Status struct {
+		Phase, Reason     string
+		ContainerStatuses []observedContainer
+		Conditions        []struct{ Type, Status string }
+	}
+}
+
+// A status update queued before an image edit can arrive after it. IOS XE
+// reports the spec image used for its comparison in each container status.
+// Check the entire set by name before trusting a positive condition. The
+// strings may contain credentials and must never be copied into the report.
+func (pod *observedPod) imagesCurrent() bool {
+	if len(pod.Spec.Containers) == 0 || len(pod.Status.ContainerStatuses) != len(pod.Spec.Containers) {
+		return false
+	}
+	wanted := make(map[string]string, len(pod.Spec.Containers))
+	for _, c := range pod.Spec.Containers {
+		if c.Name == "" || c.Image == "" || wanted[c.Name] != "" {
+			return false
+		}
+		wanted[c.Name] = c.Image
+	}
+	for _, c := range pod.Status.ContainerStatuses {
+		if c.Image == "" || wanted[c.Name] != c.Image {
+			return false
+		}
+		delete(wanted, c.Name)
+	}
+	return len(wanted) == 0
 }
 
 func (r *appReport) observe(data []byte) error {
@@ -70,7 +100,7 @@ func (r *appReport) observe(data []byte) error {
 		if meta.Name == "" || meta.UID == "" || meta.Namespace != r.Namespace || pod.Spec.NodeName != r.Node {
 			return errors.New("unexpected Pod in scoped inventory")
 		}
-		if pod.Status.Phase == "Succeeded" || pod.Status.Phase == "Failed" {
+		if pod.Status.Phase == "Succeeded" || (pod.Status.Phase == "Failed" && pod.Status.Reason != "ProviderFailed") {
 			continue
 		}
 		item := appObservation{Pod: meta.Name, UID: meta.UID, Ready: "Missing", Converged: "Missing", Terminating: meta.DeletionTimestamp != nil}
@@ -96,6 +126,19 @@ func (r *appReport) observe(data []byte) error {
 				return fmt.Errorf("invalid or duplicate %s on Pod %s", c.Type, meta.Name)
 			}
 			*dest = c.Status
+		}
+		// VK can publish a provider error with conditions from the previous
+		// image. Neither those conditions nor a Pending phase prove convergence.
+		if pod.Status.Reason == "ProviderFailed" || pod.Status.Phase == "Pending" {
+			if item.Ready == "True" {
+				item.Ready = "Unknown"
+			}
+			if item.Converged == "True" {
+				item.Converged = "Unknown"
+			}
+		}
+		if item.Converged == "True" && !pod.imagesCurrent() {
+			item.Converged = "Unknown"
 		}
 		r.Pods = append(r.Pods, item)
 	}

@@ -138,7 +138,7 @@ func (d *XEDriver) reconcileStandardPod(ctx context.Context, pod *v1.Pod) (outco
 		}
 		switch state := *operData.Details.State; state {
 		case "RUNNING", "ACTIVATED", "DEPLOYED":
-			changed, err := standardAppImageChanged(containerImagePath(pod, containerName), byAppID[appID], operData)
+			changed, err := d.standardAppImageChanged(ctx, containerImagePath(pod, containerName), byAppID[appID], operData)
 			if err != nil {
 				return fmt.Errorf("UpdatePod: cannot establish installed image for app %s: %w", appID, err)
 			}
@@ -197,6 +197,14 @@ func (d *XEDriver) reconcileStandardPod(ctx context.Context, pod *v1.Pod) (outco
 			}
 		}
 	}
+	// Queue only work that actually needs an install. Take the slot before
+	// copying or removing any existing app, once for the whole Pod.
+	releaseInstall, err := d.acquireStandardInstall(ctx, "")
+	if err != nil {
+		return err
+	}
+	defer releaseInstall()
+
 	// Stage all affected packages while the current apps are still serving.
 	// Keep receipts owned across teardown so cleanup cannot remove a new file.
 	type stagedApp struct {
@@ -253,7 +261,7 @@ func (d *XEDriver) reconcileStandardPod(ctx context.Context, pod *v1.Pod) (outco
 		if err := d.installStandardPackage(ctx, app.config, app.path, app.operation); err != nil {
 			return fmt.Errorf("install app %s: %w", id, err)
 		}
-		if err := d.confirmStandardReplacement(ctx, app.config, app.path); err != nil {
+		if err := d.confirmStandardInstall(ctx, app.config, app.path); err != nil {
 			return fmt.Errorf("confirm replacement of app %s: %w", id, err)
 		}
 	}
@@ -268,7 +276,7 @@ func (d *XEDriver) reconcileStandardPod(ctx context.Context, pod *v1.Pod) (outco
 			return err
 		}
 		deviceWorkStarted = true
-		if err := d.CreateAppHostingApp(ctx, cfg); err != nil {
+		if err := d.createStandardApp(ctx, cfg); err != nil {
 			return fmt.Errorf("install missing app %s: %w", id, err)
 		}
 	}
@@ -624,7 +632,7 @@ func (d *XEDriver) GetPodStatus(ctx context.Context, pod *v1.Pod) (*v1.Pod, erro
 	if err := d.GetContainerStatus(ctx, statusPod, discoveredContainers, appOperDataMap); err != nil {
 		return nil, fmt.Errorf("failed to get container status: %w", err)
 	}
-	setStandardImageStatus(statusPod, discoveredContainers, configured, oper)
+	d.setStandardImageStatus(ctx, statusPod, discoveredContainers, configured, oper)
 
 	return statusPod, nil
 }
