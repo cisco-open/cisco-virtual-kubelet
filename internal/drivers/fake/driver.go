@@ -17,6 +17,8 @@ package fake
 import (
 	"context"
 	"fmt"
+	"slices"
+	"sync"
 
 	"github.com/cisco/virtual-kubelet-cisco/api/v1alpha1"
 	"github.com/cisco/virtual-kubelet-cisco/internal/drivers/common"
@@ -30,6 +32,7 @@ import (
 
 type FAKEDriver struct {
 	config *v1alpha1.DeviceSpec
+	mu     sync.RWMutex
 	pods   []v1.Pod
 }
 
@@ -121,11 +124,23 @@ func (d *FAKEDriver) DeployPod(ctx context.Context, pod *v1.Pod, _ corev1listers
 		}
 		pod.Status.ContainerStatuses = append(pod.Status.ContainerStatuses, containerStatus)
 	}
-	d.pods = append(d.pods, *pod)
+	d.storePod(pod)
 	log.G(ctx).WithFields(log.Fields{
 		"pod": pod.Name,
 	}).Info("Stored pod in FAKEDriver")
 	return nil
+}
+
+func (d *FAKEDriver) storePod(pod *v1.Pod) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	for i := range d.pods {
+		if d.pods[i].Namespace == pod.Namespace && d.pods[i].Name == pod.Name {
+			d.pods[i] = *pod.DeepCopy()
+			return
+		}
+	}
+	d.pods = append(d.pods, *pod.DeepCopy())
 }
 
 func (d *FAKEDriver) UpdatePod(ctx context.Context, pod *v1.Pod) error {
@@ -143,18 +158,26 @@ func (d *FAKEDriver) DeletePod(ctx context.Context, pod *v1.Pod) error {
 	log.G(ctx).WithFields(log.Fields{
 		"pod": pod.Name,
 	}).Info("Pod DeletePod request received")
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	// A delayed delete must not remove a replacement with the same name.
+	d.pods = slices.DeleteFunc(d.pods, func(stored v1.Pod) bool {
+		return stored.Namespace == pod.Namespace && stored.Name == pod.Name &&
+			(pod.UID == "" || stored.UID == pod.UID)
+	})
 	return nil
 }
 
 func (d *FAKEDriver) GetPodStatus(ctx context.Context, pod *v1.Pod) (*v1.Pod, error) {
-	// TODO
 	log.G(ctx).WithFields(log.Fields{
 		"namespace": pod.Namespace,
 		"pod":       pod.Name,
 	}).Info("Looking for pod")
+	d.mu.RLock()
+	defer d.mu.RUnlock()
 	statusPod := common.FindPod(d.pods, pod.Namespace, pod.Name)
-	if statusPod != nil {
-		return statusPod, nil
+	if statusPod != nil && (pod.UID == "" || statusPod.UID == pod.UID) {
+		return statusPod.DeepCopy(), nil
 	}
 
 	log.G(ctx).Info("FAKEDriver couldn't find pod")
@@ -162,9 +185,13 @@ func (d *FAKEDriver) GetPodStatus(ctx context.Context, pod *v1.Pod) (*v1.Pod, er
 }
 
 func (d *FAKEDriver) ListPods(ctx context.Context) ([]*v1.Pod, error) {
-	// TODO
-	log.G(ctx).Info("Pod ListContainers request received")
-	return nil, nil
+	d.mu.RLock()
+	defer d.mu.RUnlock()
+	pods := make([]*v1.Pod, len(d.pods))
+	for i := range d.pods {
+		pods[i] = d.pods[i].DeepCopy()
+	}
+	return pods, nil
 }
 
 func (d *FAKEDriver) GetGlobalOperationalData(ctx context.Context) (*common.AppHostingOperData, error) {
