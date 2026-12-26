@@ -19,6 +19,7 @@ import (
 	"strings"
 
 	"github.com/cisco/virtual-kubelet-cisco/api/v1alpha1"
+	"github.com/go-viper/mapstructure/v2"
 	"github.com/spf13/viper"
 )
 
@@ -50,6 +51,17 @@ func Load(filePath ...string) (*Config, error) {
 	var cfg Config
 	if err := viper.UnmarshalExact(&cfg); err != nil {
 		return nil, fmt.Errorf("unable to decode into struct: %w", err)
+	}
+
+	// UnmarshalExact enumerates leaf keys, so an explicit xe: {} (or
+	// xe: {networking: {}} from the controller) can disappear. Decode
+	// the original section only when there were no leaf values.
+	if cfg.Device.Driver == v1alpha1.DeviceDriverXE && cfg.Device.XE == nil && viper.InConfig("device::xe") {
+		if err := viper.UnmarshalKey("device::xe", &cfg.Device.XE, func(dc *mapstructure.DecoderConfig) {
+			dc.ErrorUnused = true
+		}); err != nil {
+			return nil, fmt.Errorf("unable to decode xe config: %w", err)
+		}
 	}
 
 	// Validate driver-specific config
