@@ -5,7 +5,7 @@
     "body": {
       "Cisco-IOS-XE-lldp:lldp": {
         "holdtime": 120,
-        "run": null,
+        "run": [null],
         "timer": 30
       }
     }

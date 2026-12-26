@@ -298,7 +298,7 @@ line:
 lldp:
   goal: Advertise link information with a 30-second timer. Review the links on which discovery is permitted.
   intent: |-
-    run: null
+    run: true
     timer: 30
     holdtime: 120
 logging:

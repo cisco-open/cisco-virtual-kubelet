@@ -236,6 +236,47 @@ func TestLLDPDiffNoChangeOnEqual(t *testing.T) {
 	}
 }
 
+func TestLLDPRunEmptyLeaf(t *testing.T) {
+	t.Parallel()
+	w := GetForRelease("lldp", "17.18.01")
+	cli, _ := newTestTransport(t, func(wt http.ResponseWriter, r *http.Request) {
+		_, _ = io.WriteString(wt, `{"Cisco-IOS-XE-lldp:lldp":{"run":[null],"timer":30}}`)
+	})
+	observed, err := w.Fetch(context.Background(), cli)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if observed.(map[string]any)["run"] != true {
+		t.Errorf("expected canonical run:true, got %v", observed)
+	}
+	for _, run := range []any{true, nil, []any{nil}} {
+		desired := map[string]any{"run": run}
+		if ops, err := w.Diff(desired, observed); err != nil || len(ops) != 0 {
+			t.Errorf("run=%v drifted: ops=%v err=%v", run, ops, err)
+		}
+		ops, err := w.Diff(desired, nil)
+		if err != nil || len(ops) != 1 || ops[0].Verb != transport.VerbMerge || string(ops[0].Body) != `{"Cisco-IOS-XE-lldp:lldp":{"run":[null]}}` {
+			t.Errorf("enable run=%v: ops=%v err=%v", run, ops, err)
+		}
+	}
+	if ops, err := w.Diff(map[string]any{"run": false}, nil); err != nil || len(ops) != 0 {
+		t.Errorf("already disabled: ops=%v err=%v", ops, err)
+	}
+	if ops, err := w.Diff(map[string]any{"timer": 30}, observed); err != nil || len(ops) != 0 {
+		t.Errorf("omitted run should be unmanaged: ops=%v err=%v", ops, err)
+	}
+	desired := map[string]any{"run": false, "timer": 60}
+	ops, err := w.Diff(desired, observed)
+	if err != nil || len(ops) != 2 || ops[0].Verb != transport.VerbDelete ||
+		ops[0].Path != "/Cisco-IOS-XE-native:native/lldp/run" || ops[1].Verb != transport.VerbMerge ||
+		string(ops[1].Body) != `{"Cisco-IOS-XE-lldp:lldp":{"timer":60}}` {
+		t.Errorf("disable and change timer: ops=%v err=%v", ops, err)
+	}
+	if desired["run"] != false {
+		t.Error("Diff modified the input")
+	}
+}
+
 func TestBannerDiffChangesSelectedLeaf(t *testing.T) {
 	t.Parallel()
 	w := Get("banner")

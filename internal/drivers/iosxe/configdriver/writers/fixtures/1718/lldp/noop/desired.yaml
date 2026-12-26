@@ -1,4 +1,4 @@
 # NetAsCode desired body for lldp on IOS-XE 17.18.
-run: null
+run: true
 timer: 30
 holdtime: 120
