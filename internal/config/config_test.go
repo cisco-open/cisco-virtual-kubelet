@@ -470,3 +470,40 @@ device:
 		t.Fatalf("expected workload label to be preserved, got %q", got)
 	}
 }
+
+func TestLoad_EmptyXESection(t *testing.T) {
+	for _, tt := range []struct {
+		name, section string
+		valid         bool
+	}{
+		{"explicit empty", "xe: {}", true},
+		{"empty networking", "xe: {networking: {}}", true},
+		{"missing", "", false},
+		{"null", "xe: null", false},
+		{"unknown field", "xe: {unexpected: true}", false},
+		{"unknown empty field", "xe: {unexpected: {}}", false},
+		{"empty interface", "xe: {networking: {interface: {}}}", false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			viper.Reset()
+			t.Cleanup(viper.Reset)
+			path := filepath.Join(t.TempDir(), "config.yaml")
+			if err := os.WriteFile(path, []byte("device:\n  driver: XE\n  "+tt.section+"\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			cfg, err := Load(path)
+			if !tt.valid {
+				if err == nil {
+					t.Fatal("accepted invalid XE configuration")
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if cfg.Device.XE == nil || cfg.Device.XE.Networking.Interface != nil {
+				t.Fatalf("expected XE without an interface, got %+v", cfg.Device.XE)
+			}
+		})
+	}
+}
