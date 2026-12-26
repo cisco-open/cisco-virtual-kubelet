@@ -18,6 +18,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 
 	"github.com/cisco/virtual-kubelet-cisco/internal/drivers/iosxe/configdriver/transport"
 )
@@ -43,6 +44,7 @@ type singletonWriter struct {
 	yangPath       string
 	envelopeKey    string
 	managedLeaves  []string
+	emptyLeaves    []string
 	yangBodyShape  func(flat map[string]any) map[string]any
 	yangFetchShape func(yang map[string]any) map[string]any
 	resolver       *OverrideResolver
@@ -90,7 +92,22 @@ func (w singletonWriter) Fetch(ctx context.Context, c transport.Interface) (any,
 	if w.yangFetchShape != nil {
 		out = w.yangFetchShape(out)
 	}
-	return out, nil
+	return w.normalizeEmptyLeaves(out), nil
+}
+
+// Accept the legacy null spelling as well as the RFC 7951 [null] form.
+// Diff can receive caller-owned maps, so do not rewrite them in place.
+func (w singletonWriter) normalizeEmptyLeaves(body map[string]any) map[string]any {
+	if len(w.emptyLeaves) == 0 {
+		return body
+	}
+	out := maps.Clone(body)
+	for _, key := range w.emptyLeaves {
+		if v, ok := out[key]; ok && (v == nil || isTrue(v)) {
+			out[key] = true
+		}
+	}
+	return out
 }
 
 func (w singletonWriter) Diff(desired, observed any) ([]transport.Op, error) {
@@ -116,16 +133,31 @@ func (w singletonWriter) Diff(desired, observed any) ([]transport.Op, error) {
 	if observedMap == nil {
 		observedMap = map[string]any{}
 	}
+	desiredMap = w.normalizeEmptyLeaves(desiredMap)
+	observedMap = w.normalizeEmptyLeaves(observedMap)
+	resolver := w.resolverForUse()
+	path := resolver.ResolvedYANGPath(w.family, w.yangPath)
+	var ops []transport.Op
+	// MERGE cannot clear an empty leaf by omission. Only an explicit
+	// false should remove it, leaving other container fields untouched.
+	for _, key := range w.emptyLeaves {
+		if isExplicitFalse(desiredMap[key]) {
+			if isTrue(observedMap[key]) {
+				ops = append(ops, transport.Op{Verb: transport.VerbDelete, Path: path + "/" + key})
+			}
+			delete(desiredMap, key)
+		}
+	}
 	if leavesEqual(desiredMap, observedMap, w.managedLeaves) {
-		return nil, nil
+		return ops, nil
 	}
 	proj := projectManagedLeaves(desiredMap, w.managedLeaves)
+	ApplyEmptyLeaves(proj, w.emptyLeaves)
 	if w.yangBodyShape != nil {
 		proj = w.yangBodyShape(proj)
 	}
 	// Apply version-conditional overrides (element renames,
 	// empty-leaf encoding, body transforms).
-	resolver := w.resolverForUse()
 	if o, ok := resolver.GetOverride(w.family); ok {
 		proj = ApplyOverrideToBody(proj, o)
 	}
@@ -134,11 +166,11 @@ func (w singletonWriter) Diff(desired, observed any) ([]transport.Op, error) {
 	if err != nil {
 		return nil, err
 	}
-	return []transport.Op{{
+	return append(ops, transport.Op{
 		Verb: transport.VerbMerge,
-		Path: resolver.ResolvedYANGPath(w.family, w.yangPath),
+		Path: path,
 		Body: body,
-	}}, nil
+	}), nil
 }
 
 func (w singletonWriter) Apply(ctx context.Context, c transport.Interface, ops []transport.Op) error {

@@ -28,7 +28,7 @@ spec:
   source:
     inline:
       lldp:
-        run: null
+        run: true
         timer: 30
         holdtime: 120
 ```

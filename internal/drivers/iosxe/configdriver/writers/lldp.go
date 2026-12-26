@@ -30,5 +30,6 @@ func init() {
 		yangPath:      "/Cisco-IOS-XE-native:native/lldp",
 		envelopeKey:   "Cisco-IOS-XE-lldp:lldp",
 		managedLeaves: []string{"run", "timer", "holdtime"},
+		emptyLeaves:   []string{"run"},
 	})
 }
